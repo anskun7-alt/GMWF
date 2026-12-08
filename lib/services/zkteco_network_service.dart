@@ -1,5 +1,6 @@
 // lib/services/zkteco_network_service.dart
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/cloud/cloud_db.dart';
 import 'package:gmwf/utils/ui_stall_monitor.dart';
 import 'dart:async';
@@ -173,7 +174,7 @@ class ZkTecoNetworkService {
         if (!Hive.isBoxOpen(LocalStorageService.biometricDevicesBox)) {
           await LocalStorageService.openBoxSafe(LocalStorageService.biometricDevicesBox);
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'zkteco_network_service#1'); }
       unawaited(BiometricEngine.instance.ensureState());
       BiometricSync.start();
 
@@ -1229,7 +1230,7 @@ class ZkTecoNetworkService {
           final isRecentlyActive = cfg.lastHeartbeat != null &&
               now.difference(cfg.lastHeartbeat!).inSeconds < 600;
           result.add(cfg.copyWith(status: isRecentlyActive ? 'Online' : 'Offline'));
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'zkteco_network_service#2'); }
       }
     }
 
@@ -1322,7 +1323,7 @@ class ZkTecoNetworkService {
         branchId: config.branchId,
         data: {'deviceId': config.deviceId, 'data': config.toMap()},
       ));
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'zkteco_network_service#3'); }
 
     SyncService().triggerUpload();
   }
@@ -1337,7 +1338,7 @@ class ZkTecoNetworkService {
           return list.map((e) => e.toString().trim().toLowerCase()).where((e) => e.isNotEmpty).toSet();
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'zkteco_network_service#4'); }
     return <String>{};
   }
 
@@ -1350,7 +1351,7 @@ class ZkTecoNetworkService {
       set.add(clean);
       await box.put('deleted_biometric_device_ids', set.toList());
       await box.flush();
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'zkteco_network_service#5'); }
   }
 
   static Future<void> removeDeletedDeviceTombstone(String identifier) async {
@@ -1362,7 +1363,7 @@ class ZkTecoNetworkService {
       set.remove(clean);
       await box.put('deleted_biometric_device_ids', set.toList());
       await box.flush();
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'zkteco_network_service#6'); }
   }
 
   static bool isDeviceDeleted(String? identifier) {
@@ -1459,7 +1460,7 @@ class ZkTecoNetworkService {
         branchId: branchId ?? 'karachi',
         data: {'deviceId': cleanId},
       ));
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'zkteco_network_service#7'); }
 
     SyncService().triggerUpload();
   }
@@ -1745,7 +1746,7 @@ class ZkTecoNetworkService {
               branchList.add(id);
             }
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'zkteco_network_service#8'); }
       }
       if (!branchList.contains('karachi')) branchList.add('karachi');
       if (!branchList.contains('gujrat')) branchList.add('gujrat');
@@ -1895,7 +1896,7 @@ class ZkTecoNetworkService {
             tcp.close();
           }
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'zkteco_network_service#9'); }
 
       if (session == null) {
         final udp = await _ZkUdpSession.create();
@@ -2463,7 +2464,7 @@ class ZkTecoNetworkService {
             if (cred.active && isMatch) {
               return cred;
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'zkteco_network_service#10'); }
         }
       }
     }
@@ -2618,7 +2619,7 @@ class ZkTecoNetworkService {
             if (cred.entityId.trim() == cleanEntityId && cred.active) {
               return cred;
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'zkteco_network_service#11'); }
         }
       }
     }
@@ -2744,7 +2745,7 @@ class ZkTecoNetworkService {
                 credsToUpdate[key] = updatedCred.toMap();
               }
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'zkteco_network_service#12'); }
         }
       }
       for (final k in keysToRemove) {
@@ -2793,7 +2794,7 @@ class ZkTecoNetworkService {
             byEntityId[cleanEntityId] = cred;
             if (cleanPin.isNotEmpty) seenPins.add(cleanPin);
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'zkteco_network_service#13'); }
       }
     }
     return byEntityId.values.toList();
@@ -2820,7 +2821,7 @@ class ZkTecoNetworkService {
           if (existing.entityId.trim() == cleanEntityId || (cleanPin.isNotEmpty && existing.biometricPin.trim() == cleanPin)) {
             keysToDelete.add(key);
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'zkteco_network_service#14'); }
       }
     }
     for (final k in keysToDelete) {
@@ -3309,7 +3310,7 @@ class ZkTecoNetworkService {
             }
           }
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'zkteco_network_service#15'); }
     }
 
     return true;
@@ -3406,7 +3407,7 @@ class ZkTecoNetworkService {
           'event_type': 'cross_branch_punch_status_update',
           'data': record,
         });
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'zkteco_network_service#16'); }
 
       debugPrint('[ZkTecoNetworkService] Cross-branch punch $pendingId APPROVED by $reviewerName');
       return true;
@@ -3443,7 +3444,7 @@ class ZkTecoNetworkService {
           'event_type': 'cross_branch_punch_status_update',
           'data': record,
         });
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'zkteco_network_service#17'); }
 
       debugPrint('[ZkTecoNetworkService] Cross-branch punch $pendingId REJECTED by $reviewerName');
       return true;
@@ -3520,7 +3521,7 @@ class ZkTecoNetworkService {
                 entityAssignedPin[cleanEntityId] = cleanPin;
               }
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'zkteco_network_service#18'); }
         }
       }
 
@@ -3638,7 +3639,7 @@ class ZkTecoNetworkService {
                   .doc(empId)
                   .set({'biometricPin': assignedPin, 'pin': assignedPin}, SetOptions(merge: true))
                   .catchError((_) {});
-            } catch (_) {}
+            } catch (e, st) { logQuiet(e, st, 'zkteco_network_service#19'); }
           }
         }
       }
@@ -3702,7 +3703,7 @@ class ZkTecoNetworkService {
                   .doc(stId)
                   .set({'biometricPin': assignedPin, 'pin': assignedPin}, SetOptions(merge: true))
                   .catchError((_) {});
-            } catch (_) {}
+            } catch (e, st) { logQuiet(e, st, 'zkteco_network_service#20'); }
           }
         }
       }
@@ -3766,7 +3767,7 @@ class ZkTecoNetworkService {
                   .doc(stId)
                   .set({'biometricPin': assignedPin, 'pin': assignedPin}, SetOptions(merge: true))
                   .catchError((_) {});
-            } catch (_) {}
+            } catch (e, st) { logQuiet(e, st, 'zkteco_network_service#21'); }
           }
         }
       }
@@ -4054,7 +4055,7 @@ class ZkTecoNetworkService {
           s.destroy();
           foundIps.add(ip);
           return;
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'zkteco_network_service#22'); }
 
         // 2. Fast UDP 4370 ZK handshake check
         _ZkUdpSession? udp;
@@ -4065,8 +4066,7 @@ class ZkTecoNetworkService {
           if (reply != null && reply.length >= 8) {
             foundIps.add(ip);
           }
-        } catch (_) {
-        } finally {
+        } catch (e, st) { logQuiet(e, st, 'zkteco_network_service#23'); } finally {
           udp?.close();
         }
       }
@@ -4229,7 +4229,7 @@ class _ZkTcpSession implements _ZkSession {
       framed[7] = (len >> 24) & 0xFF;
       framed.setRange(8, 8 + len, data);
       socket.add(framed);
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'zkteco_network_service#24'); }
   }
 
   @override
@@ -4283,7 +4283,7 @@ class _ZkUdpSession implements _ZkSession {
   void send(Uint8List data, String ip, int port) {
     try {
       socket.send(data, InternetAddress(ip), port);
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'zkteco_network_service#25'); }
   }
 
   @override

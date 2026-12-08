@@ -1,3 +1,4 @@
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:flutter/foundation.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -35,7 +36,7 @@ class UserLanguageService {
           return activeUser.toString().trim().toLowerCase().replaceAll(RegExp(r'[^a-zA-Z0-9_]'), '_');
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'user_language_service#1'); }
 
     try {
       final user = FirebaseAuth.instance.currentUser;
@@ -45,7 +46,7 @@ class UserLanguageService {
       if (user != null && user.email != null && user.email!.isNotEmpty) {
         return user.email!.trim().toLowerCase().replaceAll(RegExp(r'[^a-zA-Z0-9_]'), '_');
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'user_language_service#2'); }
 
     return 'default_guest';
   }
@@ -79,7 +80,7 @@ class UserLanguageService {
           return madrassaVal;
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'user_language_service#3'); }
     return defaultCode;
   }
 
@@ -100,7 +101,7 @@ class UserLanguageService {
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString('madrassa_locale_$userKey', cleanCode);
         await prefs.setString('madrassa_locale', cleanCode);
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'user_language_service#4'); }
 
       // Background cloud sync
       final user = FirebaseAuth.instance.currentUser;

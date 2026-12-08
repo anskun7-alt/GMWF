@@ -4,6 +4,7 @@
 // Each provider is intentionally narrow: it manages one piece of state so that
 // only the widgets that depend on it rebuild when it changes.
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/branch_records.dart';
 import 'package:gmwf/services/branch_desk_settings.dart';
 import 'dart:async';
@@ -122,12 +123,12 @@ final branchesListProvider =
     if (Hive.isBoxOpen(LocalStorageService.branchesBox)) {
       streams.add(Hive.box(LocalStorageService.branchesBox).watch());
     }
-  } catch (_) {}
+  } catch (e, st) { logQuiet(e, st, 'branches_providers#1'); }
   try {
     if (Hive.isBoxOpen('local_branches')) {
       streams.add(Hive.box('local_branches').watch());
     }
-  } catch (_) {}
+  } catch (e, st) { logQuiet(e, st, 'branches_providers#2'); }
 
   if (streams.isNotEmpty) {
     await for (final _ in Rx.merge(streams).debounceTime(const Duration(milliseconds: 200))) {
@@ -245,7 +246,7 @@ class DispensaryNotifier
           box.deleteAll(emptyKeys);
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'branches_providers#3'); }
   }
 
   // The branchId is available as `arg` from the family provider, normalized to lowercase.
@@ -456,10 +457,10 @@ class DispensaryNotifier
       if (Hive.isBoxOpen(LocalStorageService.dispensaryBox)) {
         streams.add(Hive.box(LocalStorageService.dispensaryBox).watch());
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'branches_providers#4'); }
     try {
       streams.add(RealtimeManager().messageStream);
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'branches_providers#5'); }
 
     if (streams.isNotEmpty) {
       _todaySubscription = Rx.merge(streams)
@@ -658,7 +659,7 @@ class DispensaryNotifier
           _cloudBranchIdsAt = DateTime.now();
           branchIds.addAll(_cloudBranchIds);
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'branches_providers#6'); }
     }
 
     branchIds.addAll(_dispensaryBranchIds());
@@ -852,7 +853,7 @@ class DispensaryNotifier
           mergeIntoCombined(map);
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'branches_providers#7'); }
 
     // 2. Local entriesBox (receptionist registered patient entries with full patient data)
     try {
@@ -878,7 +879,7 @@ class DispensaryNotifier
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'branches_providers#8'); }
 
     // 3. Local dispensaryBox (dispense records)
     try {
@@ -899,7 +900,7 @@ class DispensaryNotifier
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'branches_providers#9'); }
 
     // 4. Local prescriptionsBox (clinical consultation records & vitals)
     try {
@@ -922,7 +923,7 @@ class DispensaryNotifier
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'branches_providers#10'); }
 
     // 5. Enrich missing patient demographics from local_patients (patientsBox)
     try {
@@ -963,7 +964,7 @@ class DispensaryNotifier
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'branches_providers#11'); }
 
     if (localOnly) return combined.values.toList();
 
@@ -1044,7 +1045,7 @@ class DispensaryNotifier
             for (final doc in dispSnap.docs) {
               allFetchedDocs.add(MapEntry(firestoreBranch, doc));
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'branches_providers#12'); }
         }
 
         final List<Map<String, dynamic>> allCandidateDocs = [];
@@ -1118,7 +1119,7 @@ class DispensaryNotifier
                   }
                 }
               }
-            } catch (_) {}
+            } catch (e, st) { logQuiet(e, st, 'branches_providers#13'); }
           }
         }
       }
@@ -1147,7 +1148,7 @@ class DispensaryNotifier
     if (raw is String && raw.isNotEmpty) {
       try {
         return DateTime.parse(raw);
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'branches_providers#14'); }
     }
     try {
       return LocalStorageService.parseDdMMyy(dateKeyFallback);

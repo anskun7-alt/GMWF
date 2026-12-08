@@ -12,6 +12,7 @@
 // children whose family has no adult, children named like the adult, and a second child
 // with the same name as a sibling.
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'local_storage_service.dart';
 import 'patient_record_rules.dart';
 
@@ -30,7 +31,7 @@ DateTime? patientRegisteredAt(Map p) {
     } else if (v.runtimeType.toString() == 'Timestamp') {
       try {
         d = (v as dynamic).toDate() as DateTime;
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'family_name_rules#1'); }
     } else if (v is Map && v['_seconds'] is num) {
       d = DateTime.fromMillisecondsSinceEpoch(((v['_seconds'] as num) * 1000).round());
     } else {

@@ -1,3 +1,4 @@
+import 'package:gmwf/utils/quiet_log.dart';
 import '../services/local_storage_service.dart';
 import '../services/serials_service.dart';
 
@@ -45,7 +46,7 @@ class TokenOrder {
       final dynamic d = v;
       final ms = d.millisecondsSinceEpoch;
       if (ms is int) return ms;
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'token_order#1'); }
     return DateTime.tryParse(v.toString())?.millisecondsSinceEpoch;
   }
 

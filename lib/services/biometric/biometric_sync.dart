@@ -11,6 +11,7 @@
 //          and attendance days of the last 60 days that are marked uploaded without proof
 //          go back to pending.
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart' show SetOptions;
@@ -256,7 +257,7 @@ class BiometricSync {
           if (!LocalStorageService.hasCloudUploadProof(v)) unmappedNotUp++;
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'biometric_sync#1'); }
     return BiometricSyncStatus(
       attendancePending: attendancePending,
       unmappedWaiting: unmapped,

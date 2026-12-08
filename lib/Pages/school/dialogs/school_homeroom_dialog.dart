@@ -4,6 +4,7 @@
 // tokens and all configured sections A–D).
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 
 import '../constants/school_constants.dart';
@@ -106,41 +107,40 @@ class _SchoolHomeroomDialogState extends State<SchoolHomeroomDialog> {
                   // Class & Section
                   Row(children: [
                     Expanded(
-                      child: DropdownButtonFormField<String>(
-                        key: ValueKey('hr-grade-$_selectedGrade'),
-                        initialValue: _selectedGrade,
-                        isExpanded: true,
-                        decoration: const InputDecoration(labelText: 'Class / grade', isDense: true),
+                      child: GmwfSelect<String>(
+                        label: 'Class / grade',
+                        showLabel: false,
+                        value: _selectedGrade,
+                        expand: true,
+                        height: 44,
+                        searchAfter: 14,
                         items: [
-                          for (final g in SchoolConstants.grades) DropdownMenuItem(value: g, child: Text('Class $g')),
+                          for (final g in SchoolConstants.grades) GmwfSelectItem(g, 'Class $g'),
                         ],
                         onChanged: (v) {
-                          if (v != null) {
-                            setState(() {
-                              _selectedGrade = v;
-                              _selectedTeacherId = null;
-                            });
-                          }
+                          setState(() {
+                            _selectedGrade = v;
+                            _selectedTeacherId = null;
+                          });
                         },
                       ),
                     ),
                     const SizedBox(width: Gsp.sp3),
                     Expanded(
-                      child: DropdownButtonFormField<String>(
-                        key: ValueKey('hr-sec-$_selectedSection'),
-                        initialValue: _selectedSection,
-                        isExpanded: true,
-                        decoration: const InputDecoration(labelText: 'Section', isDense: true),
+                      child: GmwfSelect<String>(
+                        label: 'Section',
+                        showLabel: false,
+                        value: _selectedSection,
+                        expand: true,
+                        height: 44,
                         items: [
-                          for (final s in SchoolConstants.sections) DropdownMenuItem(value: s, child: Text('Section $s')),
+                          for (final s in SchoolConstants.sections) GmwfSelectItem(s, 'Section $s'),
                         ],
                         onChanged: (v) {
-                          if (v != null) {
-                            setState(() {
-                              _selectedSection = v;
-                              _selectedTeacherId = null;
-                            });
-                          }
+                          setState(() {
+                            _selectedSection = v;
+                            _selectedTeacherId = null;
+                          });
                         },
                       ),
                     ),
@@ -177,23 +177,18 @@ class _SchoolHomeroomDialogState extends State<SchoolHomeroomDialog> {
                   const SizedBox(height: Gsp.sp4),
 
                   // Teacher picker
-                  DropdownButtonFormField<String>(
+                  GmwfSelectField<String>(
                     key: ValueKey('hr-tch-$_selectedGrade-$_selectedSection-$_selectedTeacherId'),
-                    initialValue: selectedTeacher?.id,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Assign / transfer to teacher',
-                      hintText: 'Select a faculty member…',
-                      isDense: true,
-                    ),
+                    label: 'Teacher',
+                    hint: 'Select a faculty member…',
+                    value: selectedTeacher?.id,
+                    menuWidth: 380,
                     items: [
                       for (final t in activeTeachers)
-                        DropdownMenuItem(
-                          value: t.id,
-                          child: Text(
-                            '${t.name}${t.employeeId.isEmpty ? '' : ' (${t.employeeId})'}${t.isHomeroom ? ' · Currently ${t.homeroomClass}' : ''}',
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                        GmwfSelectItem(
+                          t.id,
+                          '${t.name}${t.employeeId.isEmpty ? '' : ' (${t.employeeId})'}',
+                          subtitle: t.isHomeroom ? 'Currently ${t.homeroomClass}' : null,
                         ),
                     ],
                     onChanged: (val) => setState(() => _selectedTeacherId = val),

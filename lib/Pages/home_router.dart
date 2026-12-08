@@ -1,4 +1,5 @@
 // lib/pages/home_router.dart
+import 'package:gmwf/widgets/gmwf_logout.dart';
 import 'package:gmwf/services/branch_records.dart';
 import '../utils/ui_stall_monitor.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
@@ -1521,8 +1522,8 @@ class _HomeRouterState extends State<HomeRouter> {
         // While we are fetching, show the loading view.
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const GmwfLoadingView(
-            message: 'Initializing...',
-            subMessage: 'Securely verifying your credentials',
+            message: 'Opening your workspace…',
+            subMessage: 'Loading your role and branch',
           );
         }
 
@@ -1580,8 +1581,9 @@ class _HomeRouterState extends State<HomeRouter> {
                           ),
                         ),
                         const SizedBox(width: 16),
-                        OutlinedButton.icon(
+                        GmwfLogoutButton(
                           onPressed: () async {
+                            if (!await confirmLogout(context)) return;
                             try {
                               await AuthService().signOut();
                             } catch (e) {
@@ -1595,14 +1597,6 @@ class _HomeRouterState extends State<HomeRouter> {
                               );
                             }
                           },
-                          icon: const Icon(Icons.logout_rounded),
-                          label: const Text("Log Out"),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: context.comfort.danger,
-                            side: BorderSide(color: context.comfort.danger),
-                            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                          ),
                         ),
                       ],
                     ),
@@ -2219,8 +2213,9 @@ class _UnassignedRoleRecoveryScreenState extends State<_UnassignedRoleRecoverySc
                           ),
                           const SizedBox(width: 10),
                           Expanded(
-                            child: OutlinedButton.icon(
+                            child: GmwfLogoutButton(
                               onPressed: () async {
+                                if (!await confirmLogout(context)) return;
                                 await AuthService().signOut();
                                 if (context.mounted) {
                                   Navigator.pushAndRemoveUntil(
@@ -2230,13 +2225,6 @@ class _UnassignedRoleRecoveryScreenState extends State<_UnassignedRoleRecoverySc
                                   );
                                 }
                               },
-                              icon: Icon(Icons.logout_rounded, color: c.danger, size: 18),
-                              label: Text('Log Out', style: TextStyle(color: c.danger, fontSize: 12.5)),
-                              style: OutlinedButton.styleFrom(
-                                side: BorderSide(color: c.danger, width: 0.8),
-                                padding: const EdgeInsets.symmetric(vertical: 11),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                              ),
                             ),
                           ),
                         ],

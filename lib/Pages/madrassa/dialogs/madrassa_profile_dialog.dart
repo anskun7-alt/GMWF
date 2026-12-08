@@ -16,6 +16,7 @@ import '../../../services/local_storage_service.dart';
 import '../../../widgets/app_feedback.dart' as feedback;
 import '../madrassa_strings.dart';
 import '../widgets/madrassa_common_widgets.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
 
 class MadrassaProfileDialog extends StatefulWidget {
   final String branchId;
@@ -202,61 +203,28 @@ class _MadrassaProfileDialogState extends State<MadrassaProfileDialog> {
     final c = context.comfort;
     final urdu = context.isUrdu;
 
-    return _urduSafe(Dialog(
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(14))),
-      backgroundColor: c.surface,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      clipBehavior: Clip.antiAlias,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 460),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Title
-            Container(
-              padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp5, Gsp.sp3, Gsp.sp2, Gsp.sp3),
-              decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
-              child: Row(
-                children: [
-                  Container(
-                    width: 34,
-                    height: 34,
-                    decoration: BoxDecoration(color: c.brandSoft, borderRadius: BorderRadius.circular(8)),
-                    child: Icon(GIcons.profile, color: c.brand, size: 18),
-                  ),
-                  const SizedBox(width: Gsp.sp3),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          urdu ? 'پروفائل اور پاس ورڈ' : 'Profile & password',
-                          style: GText.body1Bold(c.textPrimary),
-                        ),
-                        Text(
-                          '${widget.branchId.toUpperCase()} • ${widget.userRole}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: GText.caption(c.textMuted),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: urdu ? 'بند کریں' : 'Close',
-                    onPressed: _isSaving ? null : () => Navigator.pop(context),
-                    icon: Icon(GIcons.close, size: 20, color: c.textMuted),
-                  ),
-                ],
-              ),
-            ),
-
-            // Content
-            Flexible(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(Gsp.sp5, Gsp.sp4, Gsp.sp5, Gsp.sp4),
-                child: Column(
+    return _urduSafe(GmwfDialog(
+      icon: GIcons.profile,
+      title: urdu ? 'پروفائل اور پاس ورڈ' : 'Profile & password',
+      subtitle: '${widget.branchId.toUpperCase()} • ${widget.userRole}',
+      maxWidth: 460,
+      onClose: () {
+        if (!_isSaving) Navigator.pop(context);
+      },
+      actions: [
+        TextButton(
+          onPressed: _isSaving ? null : () => Navigator.pop(context),
+          child: Text(urdu ? 'منسوخ کریں' : 'Cancel'),
+        ),
+        GmwfPrimaryButton(
+          label: urdu ? 'محفوظ کریں' : 'Save changes',
+          icon: GIcons.save,
+          busy: _isSaving,
+          busyLabel: urdu ? 'محفوظ ہو رہا ہے...' : 'Saving...',
+          onPressed: _isSaving ? null : _handleSave,
+        ),
+      ],
+      body: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -341,38 +309,6 @@ class _MadrassaProfileDialogState extends State<MadrassaProfileDialog> {
                     ),
                   ],
                 ),
-              ),
-            ),
-
-            // Actions
-            Container(
-              padding: const EdgeInsets.fromLTRB(Gsp.sp4, Gsp.sp2 + 2, Gsp.sp4, Gsp.sp2 + 2),
-              decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton(
-                    onPressed: _isSaving ? null : () => Navigator.pop(context),
-                    child: Text(urdu ? 'منسوخ کریں' : 'Cancel'),
-                  ),
-                  const SizedBox(width: Gsp.sp2),
-                  FilledButton.icon(
-                    onPressed: _isSaving ? null : _handleSave,
-                    icon: _isSaving
-                        ? SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: c.onBrand))
-                        : const Icon(GIcons.save, size: 16),
-                    label: Text(
-                      _isSaving
-                          ? (urdu ? 'محفوظ ہو رہا ہے...' : 'Saving...')
-                          : (urdu ? 'محفوظ کریں' : 'Save changes'),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
     ));
   }
 }

@@ -1,3 +1,4 @@
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -159,7 +160,7 @@ class MadrassaLocalStorage {
               out[primary] = recompressed;
             }
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'madrassa_local_storage#1'); }
       }
     }
 
@@ -191,7 +192,7 @@ class MadrassaLocalStorage {
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'madrassa_local_storage#2'); }
 
     return out;
   }
@@ -764,7 +765,7 @@ class MadrassaLocalStorage {
               .catchError((_) {}));
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'madrassa_local_storage#3'); }
 
     // 4. Unenroll biometric PIN from device (background)
     unawaited(
@@ -1678,7 +1679,7 @@ class MadrassaLocalStorage {
               .doc(id)
               .get()
               .timeout(const Duration(seconds: 4));
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'madrassa_local_storage#4'); }
 
         // Fallback: check alternate branch (e.g. karachi if gujrat, or gujrat if karachi)
         if (doc == null || !doc.exists) {
@@ -1698,7 +1699,7 @@ class MadrassaLocalStorage {
                 doc = altDoc;
                 break;
               }
-            } catch (_) {}
+            } catch (e, st) { logQuiet(e, st, 'madrassa_local_storage#5'); }
           }
         }
 
@@ -2054,7 +2055,7 @@ class MadrassaLocalStorage {
     try {
       final d = (v as dynamic).toDate();
       if (d is DateTime) return d.toUtc();
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'madrassa_local_storage#6'); }
     final parsed = DateTime.tryParse(v.toString());
     return parsed?.toUtc();
   }
@@ -2700,7 +2701,7 @@ class MadrassaLocalStorage {
       if (Hive.isBoxOpen('app_flags')) {
         Hive.box('app_flags').put(_fetchKey(what), DateTime.now().toIso8601String());
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'madrassa_local_storage#7'); }
   }
 
   static bool _fetchDue(String what, Duration every) {
@@ -3592,7 +3593,7 @@ class MadrassaLocalStorage {
               .collection('users')
               .get();
           branchDocs.addAll(branchSnap.docs.where(isTeacherDoc));
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'madrassa_local_storage#8'); }
 
         // 2. Fetch from root users collection matching branch
         final rootIds = <String>{};
@@ -3605,7 +3606,7 @@ class MadrassaLocalStorage {
             docs.add(d);
             rootIds.add(d.id);
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'madrassa_local_storage#9'); }
 
         // 3. A copy under branches/<b>/users can be left over from before a move to another
         //    branch (Neelam, moved to Karachi, kept coming back in Gujrat). Its main record
@@ -3624,7 +3625,7 @@ class MadrassaLocalStorage {
                 .where(FieldPath.documentId, whereIn: ids.sublist(i, (i + 30).clamp(0, ids.length)))
                 .get();
             docs.addAll(snap.docs);
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'madrassa_local_storage#10'); }
         }
         docs.addAll(branchDocs);
       }

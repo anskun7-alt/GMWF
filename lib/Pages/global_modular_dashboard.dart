@@ -1,11 +1,13 @@
 // lib/pages/global_modular_dashboard.dart
 // ─────────────────────────────────────────────────────────────────────────────
 
+import 'package:gmwf/widgets/gmwf_logout.dart';
 import 'package:gmwf/services/branch_records.dart';
 import 'package:gmwf/services/branch_scope.dart';
 import 'package:gmwf/services/cloud/cloud_db.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf/widgets/photo_viewer.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
 import 'package:gmwf/services/photo_thumb_cache.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 import 'package:flutter/foundation.dart';
@@ -520,63 +522,27 @@ class _GlobalModularDashboardState extends State<GlobalModularDashboard>
                 ),
               ]),
             );
-        return Dialog(
-          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-          clipBehavior: Clip.antiAlias,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 440),
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Container(
-                padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 12, 14),
-                decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
-                child: Row(children: [
-                  Container(
-                    width: 32,
-                    height: 32,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(color: c.brandSoft, borderRadius: BorderRadius.circular(8)),
-                    child: Icon(Icons.cloud_upload_rounded, color: c.brand, size: 18),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      'Upload everything now?',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: c.textPrimary),
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Close',
-                    onPressed: () => Navigator.pop(ctx, false),
-                    icon: Icon(Icons.close_rounded, color: c.textSecondary, size: 20),
-                  ),
-                ]),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 18),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(
-                    'Every connected PC, phone and branch server sends what it has not uploaded yet.',
-                    style: TextStyle(fontSize: 14, height: 1.4, color: c.textPrimary),
-                  ),
-                  point(Icons.verified_user_outlined, 'Nothing is changed or deleted.'),
-                  point(Icons.schedule_rounded, 'It counts toward today\'s cloud limit. If the limit is used up, uploads wait for the reset.'),
-                ]),
-              ),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
-                child: Wrap(alignment: WrapAlignment.end, spacing: 10, runSpacing: 8, children: [
-                  TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-                  FilledButton.icon(
-                    onPressed: () => Navigator.pop(ctx, true),
-                    icon: const Icon(Icons.cloud_upload_rounded, size: 18),
-                    label: const Text('Upload now'),
-                  ),
-                ]),
-              ),
-            ]),
-          ),
+        return GmwfDialog(
+          icon: Icons.cloud_upload_rounded,
+          title: 'Upload everything now?',
+          maxWidth: 440,
+          onClose: () => Navigator.pop(ctx, false),
+          body: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(
+              'Every connected PC, phone and branch server sends what it has not uploaded yet.',
+              style: TextStyle(fontSize: 14, height: 1.4, color: c.textPrimary),
+            ),
+            point(Icons.verified_user_outlined, 'Nothing is changed or deleted.'),
+            point(Icons.schedule_rounded, 'It counts toward today\'s cloud limit. If the limit is used up, uploads wait for the reset.'),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            GmwfPrimaryButton(
+              label: 'Upload now',
+              icon: Icons.cloud_upload_rounded,
+              onPressed: () => Navigator.pop(ctx, true),
+            ),
+          ],
         );
       },
     );
@@ -1129,15 +1095,7 @@ class _SupervisorScaffoldState extends State<_SupervisorScaffold> {
               widget.state.refresh();
             },
           ),
-          IconButton(
-            tooltip: 'Sign Out',
-            icon: Icon(
-              Icons.logout_rounded,
-              color: context.comfort.danger,
-              size: 20,
-            ),
-            onPressed: widget.state._logout,
-          ),
+          Center(child: GmwfLogoutButton(compact: true, onPressed: widget.state._logout)),
           const SizedBox(width: 8),
         ],
         bottom: PreferredSize(
@@ -3921,37 +3879,16 @@ Future<void> _showEnlargedAvatarDialog(
         }
 
         Future<void> handleRemovePhoto() async {
-          final confirm = await showDialog<bool>(
-            context: context,
-            builder: (confirmCtx) {
-              final cc = confirmCtx.comfort;
-              return AlertDialog(
-                icon: Icon(Icons.delete_forever_rounded, color: cc.danger, size: 26),
-                title: const Text('Remove Profile Photo?', textAlign: TextAlign.center),
-                content: Text(
-                  'Are you sure you want to remove your custom profile photo? Monogram initials will be displayed instead.',
-                  style: TextStyle(color: cc.textSecondary, fontSize: 13, height: 1.4),
-                  textAlign: TextAlign.center,
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(confirmCtx, false),
-                    child: const Text('Cancel'),
-                  ),
-                  FilledButton(
-                    onPressed: () => Navigator.pop(confirmCtx, true),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: cc.danger,
-                      foregroundColor: cc.onBrand,
-                    ),
-                    child: const Text('Remove Photo'),
-                  ),
-                ],
-              );
-            },
+          final confirm = await confirmGmwf(
+            context,
+            title: 'Remove Profile Photo?',
+            message: 'Are you sure you want to remove your custom profile photo? Monogram initials will be displayed instead.',
+            confirmLabel: 'Remove Photo',
+            danger: true,
+            icon: Icons.delete_forever_rounded,
           );
 
-          if (confirm != true) return;
+          if (!confirm) return;
 
           await _updateUserProfilePhoto(
             state: state,
@@ -3971,63 +3908,13 @@ Future<void> _showEnlargedAvatarDialog(
           }
         }
 
-        return Dialog(
-          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-          clipBehavior: Clip.antiAlias,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 440),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // Header
-                Container(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
-                  decoration: BoxDecoration(
-                    border: Border(bottom: BorderSide(color: cardBorderColor)),
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        width: 32,
-                        height: 32,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: c.brand.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Icon(Icons.shield_outlined, color: c.brand, size: 18),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Profile Photo',
-                              style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: textPrimaryColor),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              'Executive Identity & Avatar',
-                              style: TextStyle(color: textSecondaryColor, fontSize: 12),
-                            ),
-                          ],
-                        ),
-                      ),
-                      IconButton(
-                        onPressed: () => Navigator.pop(dialogCtx),
-                        icon: Icon(Icons.close_rounded, color: textSecondaryColor),
-                      ),
-                    ],
-                  ),
-                ),
-
-                // Body
-                Flexible(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
+        return GmwfDialog(
+          icon: Icons.shield_outlined,
+          title: 'Profile Photo',
+          subtitle: 'Executive Identity & Avatar',
+          maxWidth: 440,
+          onClose: () => Navigator.pop(dialogCtx),
+          body: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                 // Avatar
@@ -4321,22 +4208,7 @@ Future<void> _showEnlargedAvatarDialog(
                 ],
                       ],
                     ),
-                  ),
-                ),
-
-                // Footer
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                  decoration: BoxDecoration(
-                    border: Border(top: BorderSide(color: cardBorderColor)),
-                  ),
-                  child: Wrap(
-                    alignment: WrapAlignment.end,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 12,
-                    runSpacing: 8,
-                    children: [
+          actions: [
                       // Secondary: Remove Photo (only if has photo)
                       if (hasPhoto)
                         OutlinedButton.icon(
@@ -4346,17 +4218,12 @@ Future<void> _showEnlargedAvatarDialog(
                           style: OutlinedButton.styleFrom(foregroundColor: c.danger),
                         ),
                       // Primary: Change Photo
-                      FilledButton.icon(
-                        onPressed: handlePickPhoto,
-                        icon: const Icon(Icons.photo_camera_outlined, size: 18),
-                        label: const Text('Change Photo'),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+            GmwfPrimaryButton(
+              label: 'Change Photo',
+              icon: Icons.photo_camera_outlined,
+              onPressed: handlePickPhoto,
             ),
-          ),
+          ],
         );
       },
     ),
@@ -5796,7 +5663,7 @@ class _HqCollapsibleRail extends StatelessWidget {
                 ),
                 _HqRailAction(
                   icon: Icons.logout_rounded,
-                  label: 'Sign Out',
+                  label: 'Log out',
                   color: context.comfort.danger,
                   collapsed: collapsed,
                   t: t,

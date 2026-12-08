@@ -1,10 +1,12 @@
 // lib/pages/branches_register.dart
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf/pages/home/home_module_host.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:gmwf/widgets/erp/office_erp.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
@@ -138,7 +140,7 @@ class _BranchesRegisterState extends State<BranchesRegister>
           );
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'branches_register#1'); }
   }
 
   @override
@@ -477,59 +479,14 @@ class _BranchesRegisterState extends State<BranchesRegister>
       barrierDismissible: false,
       builder: (ctx) {
         final c = ctx.comfort;
-        return Dialog(
-          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-          clipBehavior: Clip.antiAlias,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 540),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // Header
-                Container(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 14),
-                  decoration: BoxDecoration(
-                    border: Border(bottom: BorderSide(color: c.border)),
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        width: 32,
-                        height: 32,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: c.success.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Icon(Icons.check_circle_rounded, color: c.success, size: 18),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Branch Registered!',
-                              style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              'Saved locally & synced to cloud instantly',
-                              style: TextStyle(fontSize: 12, color: c.textSecondary),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                // Body
-                Flexible(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
+        return GmwfDialog(
+          icon: GIcons.checkCircle,
+          tone: c.success,
+          title: 'Branch Registered!',
+          subtitle: 'Saved locally & synced to cloud instantly',
+          maxWidth: 540,
+          showClose: false,
+          body: Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -603,22 +560,7 @@ class _BranchesRegisterState extends State<BranchesRegister>
                         ),
                       ],
                     ),
-                  ),
-                ),
-
-                // Footer
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                  decoration: BoxDecoration(
-                    border: Border(top: BorderSide(color: c.border)),
-                  ),
-                  child: Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              alignment: WrapAlignment.end,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
+              actions: [
                 OutlinedButton.icon(
                   icon: const Icon(Icons.tune_rounded, size: 16),
                   label: const Text('Configure Facilities'),
@@ -644,19 +586,14 @@ class _BranchesRegisterState extends State<BranchesRegister>
                     );
                   },
                 ),
-                FilledButton(
+                GmwfPrimaryButton(
+                  label: 'Done',
                   onPressed: () {
                     Navigator.pop(ctx);
                     Navigator.pop(context, true);
                   },
-                  child: const Text('Done'),
                 ),
               ],
-            ),
-                ),
-              ],
-            ),
-          ),
         );
       },
     );
@@ -1156,58 +1093,14 @@ class _BrDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.comfort;
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      clipBehavior: Clip.antiAlias,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: maxWidth),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 12, 14),
-              decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    width: 32,
-                    height: 32,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(color: c.brand.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
-                    child: Icon(icon, color: c.brand, size: 18),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 5),
-                      child: Text(
-                        title,
-                        style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary),
-                      ),
-                    ),
-                  ),
-                  if (onClose != null) IconButton(onPressed: onClose, icon: Icon(GIcons.close, color: c.textSecondary)),
-                ],
-              ),
-            ),
-            Flexible(child: SingleChildScrollView(padding: const EdgeInsets.all(20), child: body)),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-              decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
-              child: Wrap(
-                alignment: WrapAlignment.end,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 12,
-                runSpacing: 8,
-                children: actions,
-              ),
-            ),
-          ],
-        ),
-      ),
+    return GmwfDialog(
+      icon: icon,
+      title: title,
+      maxWidth: maxWidth,
+      showClose: onClose != null,
+      onClose: onClose,
+      body: body,
+      actions: actions,
     );
   }
 }

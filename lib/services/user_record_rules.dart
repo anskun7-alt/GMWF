@@ -1,3 +1,4 @@
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:hive/hive.dart';
 
@@ -196,7 +197,7 @@ class UserRecordRules {
           ..['cloudPushedAt'] = now;
       }
       if (puts.isNotEmpty) await box.putAll(puts);
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'user_record_rules#1'); }
   }
 
   /// Removes from this PC every copy of the accounts on the shared deleted list.

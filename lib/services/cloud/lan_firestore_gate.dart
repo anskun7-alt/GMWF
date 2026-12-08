@@ -10,6 +10,7 @@
 // only (no reads billed, no traffic), and CloudDb (our REST writer) refuses writes. When the
 // link drops for real (down for [offlineGrace]), the SDK goes back online so the desk can work alone.
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -54,7 +55,7 @@ class LanFirestoreGate {
     try {
       final user = await OfflineAuthService.getCachedUserData();
       _cachedRole = user?['role']?.toString();
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'lan_firestore_gate#1'); }
   }
 
   /// Updates the cached role when a user logs in or switches roles.

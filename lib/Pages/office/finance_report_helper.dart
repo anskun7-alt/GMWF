@@ -1,3 +1,4 @@
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -58,7 +59,7 @@ class FinanceReportHelper {
           return DateFormat('MMMM yyyy').format(dt);
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'finance_report_helper#1'); }
     return monthKey;
   }
 
@@ -153,7 +154,7 @@ class FinanceReportHelper {
           final docs = await getApplicationDocumentsDirectory();
           if (docs.existsSync()) initialDir = docs.path;
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'finance_report_helper#2'); }
     }
 
     String? path;
@@ -356,7 +357,7 @@ class FinanceReportHelper {
         bytes: pdfBytes,
         allowedExtensions: ['pdf'],
       );
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'finance_report_helper#3'); }
   }
 
   // ── 1b. Individual Employee Payment Report PDF ────────────────────────────────
@@ -633,7 +634,7 @@ class FinanceReportHelper {
         bytes: pdfBytes,
         allowedExtensions: ['pdf'],
       );
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'finance_report_helper#4'); }
   }
 
   // ── 1c. Individual Loan Statement PDF ────────────────────────────────────────
@@ -826,7 +827,7 @@ class FinanceReportHelper {
         bytes: pdfBytes,
         allowedExtensions: ['pdf'],
       );
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'finance_report_helper#5'); }
   }
 
 
@@ -1140,7 +1141,7 @@ class FinanceReportHelper {
           bytes: pdfBytes,
           allowedExtensions: ['pdf'],
         );
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'finance_report_helper#6'); }
 
       final result = {'path': path, 'bytes': pdfBytes, 'name': fileName};
       if (context != null && context.mounted) {
@@ -1172,7 +1173,7 @@ class FinanceReportHelper {
       try {
         await FinanceLocalStorage.downloadAttendance(branchId, monthKey: monthKey, force: false, camp: camp)
             .timeout(const Duration(seconds: 2));
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'finance_report_helper#7'); }
 
       final employees = FinanceLocalStorage.getEmployees(branchId).where((emp) {
         // Exclude executive level (CEO, Chairman, Directors, etc.)
@@ -1374,7 +1375,7 @@ class FinanceReportHelper {
           bytes: excelBytes,
           allowedExtensions: ['xlsx'],
         );
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'finance_report_helper#8'); }
 
       final result = {'path': path, 'bytes': excelBytes, 'name': fileName};
       if (context != null && context.mounted) {
@@ -1521,7 +1522,7 @@ class FinanceReportHelper {
           bytes: excelBytes,
           allowedExtensions: ['xlsx'],
         );
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'finance_report_helper#9'); }
 
       final result = {'path': path, 'bytes': excelBytes, 'name': fileName};
       if (context != null && context.mounted) {
@@ -1553,7 +1554,7 @@ class FinanceReportHelper {
       try {
         await FinanceLocalStorage.downloadAttendance(branchId, monthKey: monthKey, force: false, camp: camp)
             .timeout(const Duration(seconds: 2));
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'finance_report_helper#10'); }
 
       final employees = FinanceLocalStorage.getEmployees(branchId).where((emp) {
         // Exclude executive level (CEO, Chairman, Directors, etc.)
@@ -1907,7 +1908,7 @@ class FinanceReportHelper {
           bytes: pdfBytes,
           allowedExtensions: ['pdf'],
         );
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'finance_report_helper#11'); }
 
       final result = {'path': path, 'bytes': pdfBytes, 'name': fileName};
       if (context != null && context.mounted) {
@@ -2128,7 +2129,7 @@ class FinanceReportHelper {
           bytes: excelBytes,
           allowedExtensions: ['xlsx'],
         );
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'finance_report_helper#12'); }
 
       final result = {'path': path, 'bytes': excelBytes, 'name': fileName};
       if (context != null && context.mounted) {
@@ -2283,7 +2284,7 @@ class FinanceReportHelper {
           bytes: pdfBytes,
           allowedExtensions: ['pdf'],
         );
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'finance_report_helper#13'); }
 
       final result = {'path': path, 'bytes': pdfBytes, 'name': fileName};
       if (context != null && context.mounted) {

@@ -1,7 +1,10 @@
+import 'package:gmwf/widgets/gmwf_loading.dart';
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:gmwf_ui/gmwf_ui.dart'
     show AppEmptyState, GEmptyIllustration, GEmptyIllustrationKind, GText, Gsp;
 import 'package:gmwf/design/tokens/comfort_colors.dart';
@@ -74,7 +77,7 @@ class _DasterkhwaanStockState extends State<DasterkhwaanStock> {
           return;
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'stock#1'); }
 
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
@@ -171,15 +174,14 @@ class _DasterkhwaanStockState extends State<DasterkhwaanStock> {
                           v?.trim().isEmpty ?? true ? "Required" : null,
                     ),
                     const SizedBox(height: 14),
-                    DropdownButtonFormField<String>(
-                      initialValue: unit,
-                      decoration:
-                          _inputDeco(label: "Unit", icon: Icons.straighten),
-                      items: units
-                          .map((e) =>
-                              DropdownMenuItem(value: e, child: Text(e)))
-                          .toList(),
-                      onChanged: (v) => setModal(() => unit = v!),
+                    GmwfSelect<String>(
+                      label: "Unit",
+                      icon: Icons.straighten,
+                      value: unit,
+                      expand: true,
+                      height: 44,
+                      items: [for (final e in units) GmwfSelectItem(e, e)],
+                      onChanged: (v) => setModal(() => unit = v),
                     ),
                     const SizedBox(height: 24),
                     Row(children: [
@@ -365,21 +367,18 @@ class _DasterkhwaanStockState extends State<DasterkhwaanStock> {
                     ),
                     const SizedBox(height: 14),
 
-                    DropdownButtonFormField<String>(
-                      initialValue: reason,
-                      isExpanded: true,
-                      decoration: _inputDeco(
-                          label: "Deduction / Stock Reason *",
-                          icon: Icons.category_rounded),
-                      items: reasonLabels.entries
-                          .map((e) => DropdownMenuItem(
-                                value: e.key,
-                                child: Text(e.value,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontSize: 13)),
-                              ))
-                          .toList(),
-                      onChanged: (v) => setModal(() => reason = v!),
+                    GmwfSelect<String>(
+                      label: "Reason",
+                      icon: Icons.category_rounded,
+                      value: reason,
+                      expand: true,
+                      height: 44,
+                      menuWidth: 340,
+                      items: [
+                        for (final e in reasonLabels.entries)
+                          GmwfSelectItem(e.key, e.value),
+                      ],
+                      onChanged: (v) => setModal(() => reason = v),
                     ),
                     const SizedBox(height: 14),
 
@@ -700,9 +699,7 @@ class _DasterkhwaanStockState extends State<DasterkhwaanStock> {
 
     final Widget body;
     if (_loading) {
-      body = Center(
-        child: CircularProgressIndicator(color: c.brand, strokeWidth: 2),
-      );
+      body = GmwfLoading.inline(message: 'Loading kitchen stock…');
     } else {
       body = OfficeErpTable<StockItem>(
         rows: filtered,

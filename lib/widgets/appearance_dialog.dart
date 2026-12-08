@@ -131,7 +131,7 @@ abstract final class AppearanceDialog {
                     border: Border.all(color: rule),
                   ),
                   child: Row(
-                    children: [('new', 'New (drawn)'), ('classic', 'Classic (Font Awesome)')].map((opt) {
+                    children: [('new', 'New'), ('classic', 'Classic')].map((opt) {
                       final stored = Hive.isBoxOpen('app_settings')
                           ? Hive.box('app_settings').get(MedicineTypeIcon.styleKey, defaultValue: 'new')
                           : 'new';
@@ -158,12 +158,14 @@ abstract final class AppearanceDialog {
                                   ? Icon(Icons.medication_rounded, size: 16, color: selected ? activeColors.brand : muted)
                                   : Icon(Icons.draw_rounded, size: 16, color: selected ? activeColors.brand : muted),
                               const SizedBox(width: 6),
-                              Text(opt.$2,
+                              Flexible(child: Text(opt.$2,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                                     color: selected ? (dark ? strong : activeColors.brand) : muted,
-                                  )),
+                                  ))),
                             ]),
                           ),
                         ),

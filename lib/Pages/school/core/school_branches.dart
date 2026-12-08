@@ -6,6 +6,7 @@
 // refuses "all"), so HQ picks the branch to work in; the choice is remembered
 // on the device.
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/branch_records.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
@@ -28,7 +29,7 @@ abstract final class SchoolBranches {
           if (LocalStorageService.hasSchoolFacility(id)) out.add(id);
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'school_branches#1'); }
     if (LocalStorageService.hasSchoolFacility(fallback)) out.add(fallback);
     final list = out.toList()..sort();
     if (list.remove(fallback)) list.insert(0, fallback);
@@ -43,7 +44,7 @@ abstract final class SchoolBranches {
         final saved = SchoolBranchId.normalize(Hive.box('app_settings').get(_prefKey)?.toString());
         if (options.contains(saved)) return saved;
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'school_branches#2'); }
     return options.first;
   }
 
@@ -52,6 +53,6 @@ abstract final class SchoolBranches {
       if (Hive.isBoxOpen('app_settings')) {
         await Hive.box('app_settings').put(_prefKey, SchoolBranchId.normalize(branchId));
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'school_branches#3'); }
   }
 }

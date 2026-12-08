@@ -1,3 +1,4 @@
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/branch_records.dart';
 import '../utils/ui_stall_monitor.dart';
 import 'busy_status.dart';
@@ -201,7 +202,7 @@ class SyncService {
       final box = Hive.isBoxOpen(localBox) ? Hive.box(localBox) : await LocalStorageService.openBoxSafe(localBox);
       final v = box.get(id);
       if (v is Map) local = v;
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'sync_service#1'); }
     if (applyDecidedRequestStatus(data, local: local)) return;
     // REST first (the transport the upload itself uses): works where the SDK is offline
     // (LAN desk / server with its SDK network off) or its server read times out.
@@ -1082,7 +1083,7 @@ class SyncService {
                 }
               }
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'sync_service#2'); }
         }
         Logger().d('[SyncService] ✅ Cooperative background backfill pipeline finished.');
       } catch (e) {
@@ -2407,7 +2408,7 @@ class SyncService {
             if (userData != null) {
               _currentUserRole = userData['role'] as String?;
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'sync_service#3'); }
         }
 
         final currentRole = _currentUserRole;
@@ -2443,7 +2444,7 @@ class SyncService {
           if (userData != null) {
             _currentUserRole = userData['role'] as String?;
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'sync_service#4'); }
       }
 
       // Firestore rules need a signed-in session; without one every upload is rejected.
@@ -3250,7 +3251,7 @@ class SyncService {
                     }
                   }
                 }
-              } catch (_) {}
+              } catch (e, st) { logQuiet(e, st, 'sync_service#5'); }
             }
           }
           else if (type == 'save_patient') {
@@ -3267,7 +3268,7 @@ class SyncService {
             if (data['dob'] is String) {
               try {
                 data['dob'] = Timestamp.fromDate(DateTime.parse(data['dob'] as String));
-              } catch (_) {}
+              } catch (e, st) { logQuiet(e, st, 'sync_service#6'); }
             }
             final fsData = PatientRecordRules.forCloud(LocalStorageService.sanitizeForCloudUpload(data));
             await _db.collection('branches').doc(bId).collection('patients').doc(patientId).set(fsData, SetOptions(merge: true));
@@ -3333,10 +3334,10 @@ class SyncService {
               await _db.collection('branches').doc(bId).collection('patients').doc(pCnic).collection('prescriptions').doc(serial).delete();
               try {
                 await _db.collection('branches').doc(bId).collection('prescriptions').doc(pCnic).collection('prescriptions').doc(serial).delete();
-              } catch (_) {}
+              } catch (e, st) { logQuiet(e, st, 'sync_service#7'); }
               try {
                 await _db.collection('prescriptions').doc(pCnic).collection('prescriptions').doc(serial).delete();
-              } catch (_) {}
+              } catch (e, st) { logQuiet(e, st, 'sync_service#8'); }
             }
           }
           else if (type == 'delete_dispensary') {
@@ -3351,10 +3352,10 @@ class SyncService {
               await _db.collection('branches').doc(bId).collection('dispensary').doc(dateKey).collection(dateKey).doc(serial).delete();
               try {
                 await _db.collection('branches').doc(bId).collection('dispensary').doc(dateKey).collection('dispensed').doc(serial).delete();
-              } catch (_) {}
+              } catch (e, st) { logQuiet(e, st, 'sync_service#9'); }
               try {
                 await _db.collection('branches').doc(bId).collection('dispensary').doc(serial).delete();
-              } catch (_) {}
+              } catch (e, st) { logQuiet(e, st, 'sync_service#10'); }
             }
           }
           else if (type == 'save_entry') {
@@ -3403,7 +3404,7 @@ class SyncService {
                     }
                   }
                 }
-              } catch (_) {}
+              } catch (e, st) { logQuiet(e, st, 'sync_service#11'); }
 
               final campDocKey = CampSessionService.getCampDateDocId(
                 branchId: branchId,
@@ -3474,7 +3475,7 @@ class SyncService {
                     await eBox.put(canonicalKey, upd);
                   }
                 }
-              } catch (_) {}
+              } catch (e, st) { logQuiet(e, st, 'sync_service#12'); }
             }
           }
           else if (type == 'save_prescription') {
@@ -3516,7 +3517,7 @@ class SyncService {
                   if (localE['dispensedAt'] != null) updateMap['dispensedAt'] = localE['dispensedAt'];
                 }
               }
-            } catch (_) {}
+            } catch (e, st) { logQuiet(e, st, 'sync_service#13'); }
 
             for (final f in ['doctorName', 'doctorId', 'daysOfMedicine', 'extraCharge', 'vitals', 'prescription', 'medicines', 'diagnosis', 'complaints']) {
               if (data.containsKey(f) && data[f] != null) {
@@ -3560,7 +3561,7 @@ class SyncService {
                   await eBox.put(canonicalKey, upd);
                 }
               }
-            } catch (_) {}
+            } catch (e, st) { logQuiet(e, st, 'sync_service#14'); }
           }
           else if (type == 'update_serial_status') {
             final serial = action['serial'] as String?;
@@ -3579,7 +3580,7 @@ class SyncService {
                   data['status'] = 'completed';
                 }
               }
-            } catch (_) {}
+            } catch (e, st) { logQuiet(e, st, 'sync_service#15'); }
 
             final queueType = resolveQueueType(action['queueType']?.toString() ?? localEntry?['queueType']?.toString(), branchId: branchId);
             final dateKey   = action['dateKey']?.toString() ?? localEntry?['dateKey']?.toString() ?? LocalStorageService.getTodayDateKey();
@@ -3593,7 +3594,7 @@ class SyncService {
             await _db.collection('branches').doc(branchId).collection('serials').doc(campDocKey).collection(queueType).doc(serial).set(data, SetOptions(merge: true));
             try {
               await _db.collection('branches').doc(branchId).collection('dispensary').doc(dateKey).collection(dateKey).doc(serial).set(data, SetOptions(merge: true));
-            } catch (_) {}
+            } catch (e, st) { logQuiet(e, st, 'sync_service#16'); }
           }
           else if (type == 'save_dispensary_record') {
             final serial = action['serial'] as String?;
@@ -3804,7 +3805,7 @@ class SyncService {
               if (data[f] is String) {
                 try {
                   data[f] = Timestamp.fromDate(DateTime.parse(data[f] as String));
-                } catch (_) {}
+                } catch (e, st) { logQuiet(e, st, 'sync_service#17'); }
               }
             }
 
@@ -3833,7 +3834,7 @@ class SyncService {
                 if (data[f] is String) {
                   try {
                     data[f] = Timestamp.fromDate(DateTime.parse(data[f] as String));
-                  } catch (_) {}
+                  } catch (e, st) { logQuiet(e, st, 'sync_service#18'); }
                 }
               }
               await _db
@@ -3892,7 +3893,7 @@ class SyncService {
                 if (data[f] is String) {
                   try {
                     data[f] = Timestamp.fromDate(DateTime.parse(data[f] as String));
-                  } catch (_) {}
+                  } catch (e, st) { logQuiet(e, st, 'sync_service#19'); }
                 }
               }
               data.remove('type');
@@ -3930,7 +3931,7 @@ class SyncService {
                     return;
                   }
                 }
-              } catch (_) {}
+              } catch (e, st) { logQuiet(e, st, 'sync_service#20'); }
             }
             // Always UTC ISO strings. downloadAllDonations compares updatedAt as a string
             // watermark; a local-time value (no 'Z', from saveDonation) sorts ~5 h after UTC ones
@@ -4042,7 +4043,7 @@ class SyncService {
                   return;
                 }
               }
-            } catch (_) {}
+            } catch (e, st) { logQuiet(e, st, 'sync_service#21'); }
             final nowUtc = DateTime.now().toUtc().toIso8601String();
             fields['updatedAt'] ??= fields['lastUpdatedAt'] ?? nowUtc;
             fields['lastUpdatedAt'] ??= nowUtc;
@@ -4061,14 +4062,14 @@ class SyncService {
               if (bId.isNotEmpty && bId != 'all') {
                 try {
                   await _db.collection('branches').doc(bId).collection('donations').doc(firestoreId).delete();
-                } catch (_) {}
+                } catch (e, st) { logQuiet(e, st, 'sync_service#22'); }
               } else {
                 try {
                   final bSnap = await _db.collection('branches').get();
                   for (final bDoc in bSnap.docs) {
                     await _db.collection('branches').doc(bDoc.id).collection('donations').doc(firestoreId).delete().catchError((_) {});
                   }
-                } catch (_) {}
+                } catch (e, st) { logQuiet(e, st, 'sync_service#23'); }
               }
             }
           }
@@ -4112,13 +4113,13 @@ class SyncService {
               if (data[f] is String) {
                 try {
                   data[f] = Timestamp.fromDate(DateTime.parse(data[f] as String));
-                } catch (_) {}
+                } catch (e, st) { logQuiet(e, st, 'sync_service#24'); }
               }
             }
             if (data['createdAt'] is String) {
               try {
                 data['createdAt'] = Timestamp.fromDate(DateTime.parse(data['createdAt'] as String));
-              } catch (_) {}
+              } catch (e, st) { logQuiet(e, st, 'sync_service#25'); }
             }
 
             final fsData = LocalStorageService.sanitizeForCloudUpload(data);
@@ -4286,7 +4287,7 @@ class SyncService {
                 username: username,
                 branchId: bId,
               );
-            } catch (_) {}
+            } catch (e, st) { logQuiet(e, st, 'sync_service#26'); }
 
             if (uid.isNotEmpty) {
               await _db.collection('users').doc(uid).set(deletePayload, SetOptions(merge: true)).catchError((_) {});
@@ -4310,7 +4311,7 @@ class SyncService {
                 for (final doc in snap.docs) {
                   await _db.ref(doc.reference).set(deletePayload, SetOptions(merge: true)).catchError((_) {});
                 }
-              } catch (_) {}
+              } catch (e, st) { logQuiet(e, st, 'sync_service#27'); }
             } else {
               if (username.isNotEmpty) {
                 try {
@@ -4318,7 +4319,7 @@ class SyncService {
                   for (final doc in snap.docs) {
                     await _db.ref(doc.reference).set(deletePayload, SetOptions(merge: true)).catchError((_) {});
                   }
-                } catch (_) {}
+                } catch (e, st) { logQuiet(e, st, 'sync_service#28'); }
               }
               if (email.isNotEmpty) {
                 try {
@@ -4326,7 +4327,7 @@ class SyncService {
                   for (final doc in snap.docs) {
                     await _db.ref(doc.reference).set(deletePayload, SetOptions(merge: true)).catchError((_) {});
                   }
-                } catch (_) {}
+                } catch (e, st) { logQuiet(e, st, 'sync_service#29'); }
               }
             }
 
@@ -4338,7 +4339,7 @@ class SyncService {
                   await _db.ref(doc.reference).set(deletePayload, SetOptions(merge: true)).catchError((_) {});
                 }
               }
-            } catch (_) {}
+            } catch (e, st) { logQuiet(e, st, 'sync_service#30'); }
             // Fallback to iterating branches collection
             try {
               final branchDocs = await _db.collection('branches').get();
@@ -4347,7 +4348,7 @@ class SyncService {
                   await _db.ref(bDoc.reference).collection('users').doc(identifier).set(deletePayload, SetOptions(merge: true)).catchError((_) {});
                 }
               }
-            } catch (_) {}
+            } catch (e, st) { logQuiet(e, st, 'sync_service#31'); }
 
             // 4. Ensure purged from local Hive box
             try {
@@ -4359,7 +4360,7 @@ class SyncService {
                 }
                 await box.flush();
               }
-            } catch (_) {}
+            } catch (e, st) { logQuiet(e, st, 'sync_service#32'); }
           }
           else if (type == 'access_restore_request') {
             final uid = (action['userId'] ?? action['uid'])?.toString() ?? '';
@@ -4389,12 +4390,12 @@ class SyncService {
             if (data['effectiveDate'] is String) {
               try {
                 data['effectiveDate'] = Timestamp.fromDate(DateTime.parse(data['effectiveDate'] as String));
-              } catch (_) {}
+              } catch (e, st) { logQuiet(e, st, 'sync_service#33'); }
             }
             if (data['createdAt'] is String) {
               try {
                 data['createdAt'] = Timestamp.fromDate(DateTime.parse(data['createdAt'] as String));
-              } catch (_) {}
+              } catch (e, st) { logQuiet(e, st, 'sync_service#34'); }
             }
 
             final fsData = Map<String, dynamic>.from(data)..remove('syncStatus');
@@ -4434,12 +4435,12 @@ class SyncService {
             if (data['markedAt'] is String) {
               try {
                 data['markedAt'] = Timestamp.fromDate(DateTime.parse(data['markedAt'] as String));
-              } catch (_) {}
+              } catch (e, st) { logQuiet(e, st, 'sync_service#35'); }
             }
             if (data['timestamp'] is String) {
               try {
                 data['timestamp'] = Timestamp.fromDate(DateTime.parse(data['timestamp'] as String));
-              } catch (_) {}
+              } catch (e, st) { logQuiet(e, st, 'sync_service#36'); }
             }
 
             final fsData = LocalStorageService.sanitizeForCloudUpload(data);
@@ -4548,7 +4549,7 @@ class SyncService {
               if (data[f] is String) {
                 try {
                   data[f] = Timestamp.fromDate(DateTime.parse(data[f] as String));
-                } catch (_) {}
+                } catch (e, st) { logQuiet(e, st, 'sync_service#37'); }
               }
             }
 
@@ -4639,12 +4640,12 @@ class SyncService {
             if (data['effectiveDate'] is String) {
               try {
                 data['effectiveDate'] = Timestamp.fromDate(DateTime.parse(data['effectiveDate'] as String));
-              } catch (_) {}
+              } catch (e, st) { logQuiet(e, st, 'sync_service#38'); }
             }
             if (data['createdAt'] is String) {
               try {
                 data['createdAt'] = Timestamp.fromDate(DateTime.parse(data['createdAt'] as String));
-              } catch (_) {}
+              } catch (e, st) { logQuiet(e, st, 'sync_service#39'); }
             }
 
             final fsData = Map<String, dynamic>.from(data)..remove('syncStatus');
@@ -4683,11 +4684,11 @@ class SyncService {
               for (final cand in candidateBranches) {
                 try {
                   await _db.collection('branches').doc(cand).collection('biometric_devices').doc(deviceId).delete();
-                } catch (_) {}
+                } catch (e, st) { logQuiet(e, st, 'sync_service#40'); }
               }
               try {
                 await _db.collection('biometric_devices').doc(deviceId).delete();
-              } catch (_) {}
+              } catch (e, st) { logQuiet(e, st, 'sync_service#41'); }
               try {
                 final groupSnap = await _db.collectionGroup('biometric_devices').get();
                 for (final doc in groupSnap.docs) {
@@ -4696,7 +4697,7 @@ class SyncService {
                     await _db.ref(doc.reference).delete();
                   }
                 }
-              } catch (_) {}
+              } catch (e, st) { logQuiet(e, st, 'sync_service#42'); }
             }
           }
           else if (type == 'save_biometric_device') {
@@ -4717,12 +4718,12 @@ class SyncService {
             if (data['date'] is String) {
               try {
                 data['date'] = Timestamp.fromDate(DateTime.parse(data['date'] as String));
-              } catch (_) {}
+              } catch (e, st) { logQuiet(e, st, 'sync_service#43'); }
             }
             if (data['updatedAt'] is String) {
               try {
                 data['updatedAt'] = Timestamp.fromDate(DateTime.parse(data['updatedAt'] as String));
-              } catch (_) {}
+              } catch (e, st) { logQuiet(e, st, 'sync_service#44'); }
             }
 
             final fsData = Map<String, dynamic>.from(data)..remove('syncStatus');
@@ -4756,7 +4757,7 @@ class SyncService {
               if (data[f] is String) {
                 try {
                   data[f] = Timestamp.fromDate(DateTime.parse(data[f] as String));
-                } catch (_) {}
+                } catch (e, st) { logQuiet(e, st, 'sync_service#45'); }
               }
             }
 
@@ -4770,7 +4771,7 @@ class SyncService {
                     if (pMap[f] is String) {
                       try {
                         pMap[f] = Timestamp.fromDate(DateTime.parse(pMap[f] as String));
-                      } catch (_) {}
+                      } catch (e, st) { logQuiet(e, st, 'sync_service#46'); }
                     }
                   }
                   convertedPayments.add(pMap);
@@ -4830,7 +4831,7 @@ class SyncService {
               if (data[f] is String) {
                 try {
                   data[f] = Timestamp.fromDate(DateTime.parse(data[f] as String));
-                } catch (_) {}
+                } catch (e, st) { logQuiet(e, st, 'sync_service#47'); }
               }
             }
 
@@ -4961,7 +4962,7 @@ class SyncService {
                   }
                 }
               }
-            } catch (_) {}
+            } catch (e, st) { logQuiet(e, st, 'sync_service#48'); }
           }
           else if (type == 'reverse_dasterkhwan_tokens') {
             final data = Map<String, dynamic>.from(action['data'] ?? {});
@@ -5041,7 +5042,7 @@ class SyncService {
                     alreadyServed = true;
                   }
                 }
-              } catch (_) {}
+              } catch (e, st) { logQuiet(e, st, 'sync_service#49'); }
 
               final tokensColRef = dayDocRef.collection('tokens');
 
@@ -5095,7 +5096,7 @@ class SyncService {
                     );
                   }
                 }
-              } catch (_) {}
+              } catch (e, st) { logQuiet(e, st, 'sync_service#50'); }
             }
           }
           else if (type == 'save_madrassa_log' ||
@@ -5148,7 +5149,7 @@ class SyncService {
               newerEditQueued = q is Map &&
                   action['enqueuedAt'] != null &&
                   q['enqueuedAt']?.toString() != action['enqueuedAt']?.toString();
-            } catch (_) {}
+            } catch (e, st) { logQuiet(e, st, 'sync_service#51'); }
             if (!newerEditQueued && Hive.isBoxOpen(LocalStorageService.madrassaLogsBox)) {
               final mBox = Hive.box(LocalStorageService.madrassaLogsBox);
               final lKey = action['localKey'] ?? '${bId}__log__$dateKey';
@@ -5521,7 +5522,7 @@ class SyncService {
               if (data[f] is String) {
                 try {
                   data[f] = Timestamp.fromDate(DateTime.parse(data[f] as String));
-                } catch (_) {}
+                } catch (e, st) { logQuiet(e, st, 'sync_service#52'); }
               }
             }
 
@@ -5624,7 +5625,7 @@ class SyncService {
               if (data[f] is String) {
                 try {
                   data[f] = Timestamp.fromDate(DateTime.parse(data[f] as String));
-                } catch (_) {}
+                } catch (e, st) { logQuiet(e, st, 'sync_service#53'); }
               }
             }
             await docRef.set(LocalStorageService.sanitizeForCloudUpload(data), SetOptions(merge: true));
@@ -6384,7 +6385,7 @@ class SyncService {
         }
       }
       await settings.put('last_sweep_timestamp', DateTime.now().toIso8601String());
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'sync_service#54'); }
 
     try {
       debugPrint('[SyncService] 🧹 Starting comprehensive sweep of all pending local data...');

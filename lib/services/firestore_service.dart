@@ -10,6 +10,7 @@
 //   Previously the method only called enqueueSync(), which was silently
 //   dropped because SyncService had no 'save_patient' handler.
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -41,7 +42,7 @@ class FirestoreService {
     if (value is Timestamp) return value.toDate();
     if (value is DateTime)  return value;
     if (value is String) {
-      try { return DateTime.parse(value); } catch (_) {}
+      try { return DateTime.parse(value); } catch (e, st) { logQuiet(e, st, 'firestore_service#1'); }
     }
     return DateTime.now();
   }

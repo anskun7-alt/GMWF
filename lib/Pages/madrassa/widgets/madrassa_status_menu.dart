@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -25,24 +27,11 @@ Widget _urduSafe(Widget child) => Builder(builder: (context) {
       );
     });
 
-/// The shared dialog frame: theme surface, 1 px border, 14 px corners.
-ShapeBorder _dialogShape(BuildContext context) =>
-    RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: context.comfort.border));
-
 /// A small tinted icon square for dialog titles and menu rows.
 Widget _toneIcon(IconData icon, Color tone, {double size = 16}) => Container(
       padding: const EdgeInsets.all(6),
       decoration: BoxDecoration(color: tone.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
       child: Icon(icon, size: size, color: tone),
-    );
-
-ButtonStyle _compactOutlined() => OutlinedButton.styleFrom(visualDensity: VisualDensity.compact, minimumSize: const Size(0, 36));
-
-ButtonStyle _compactFilled(BuildContext context, Color tone) => FilledButton.styleFrom(
-      visualDensity: VisualDensity.compact,
-      minimumSize: const Size(0, 36),
-      backgroundColor: tone,
-      foregroundColor: context.comfort.onBrand,
     );
 
 class StatusActionMenu extends StatelessWidget {
@@ -155,26 +144,14 @@ class StatusActionMenu extends StatelessWidget {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDs) {
           final c = ctx.comfort;
-          return _urduSafe(AlertDialog(
-            backgroundColor: c.surface,
-            surfaceTintColor: Colors.transparent,
-            shape: _dialogShape(ctx),
-            titlePadding: const EdgeInsetsDirectional.fromSTEB(18, 18, 18, 8),
-            contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
-            actionsPadding: const EdgeInsetsDirectional.fromSTEB(18, 8, 18, 14),
-            title: Row(children: [
-              _toneIcon(titleIcon, confirmColor, size: 18),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  dialogTitle,
-                  style: context.urduStyle(style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: c.textPrimary)),
-                ),
-              ),
-            ]),
-            content: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
-              child: SingleChildScrollView(
+          return _urduSafe(GmwfDialog(
+            icon: titleIcon,
+            tone: confirmColor,
+            title: dialogTitle,
+            maxWidth: 480,
+            onClose: () => Navigator.pop(ctx, false),
+            body: SizedBox(
+              child: SizedBox(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -285,14 +262,13 @@ class StatusActionMenu extends StatelessWidget {
               ),
             ),
             actions: [
-              OutlinedButton(
-                  style: _compactOutlined(),
+              TextButton(
                   onPressed: () => Navigator.pop(ctx, false),
                   child: Text(context.l.cancel, style: context.urduStyle())),
-              FilledButton(
+              GmwfPrimaryButton(
+                label: context.l.confirm,
+                danger: newStatus == 'left' || newStatus == 'dropped',
                 onPressed: () => Navigator.pop(ctx, true),
-                style: _compactFilled(ctx, confirmColor),
-                child: Text(context.l.confirm, style: context.urduStyle()),
               ),
             ],
           ));
@@ -484,25 +460,13 @@ class StatusActionMenu extends StatelessWidget {
       context: context,
       builder: (ctx) {
         final c = ctx.comfort;
-        return _urduSafe(AlertDialog(
-          backgroundColor: c.surface,
-          surfaceTintColor: Colors.transparent,
-          shape: _dialogShape(ctx),
-          titlePadding: const EdgeInsetsDirectional.fromSTEB(18, 18, 18, 8),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
-          actionsPadding: const EdgeInsetsDirectional.fromSTEB(18, 8, 18, 14),
-          title: Row(children: [
-            _toneIcon(Icons.history_rounded, c.brand, size: 18),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                context.l.auditLog,
-                style: context.urduStyle(style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: c.textPrimary)),
-              ),
-            ),
-          ]),
-          content: SizedBox(
-            width: 460,
+        return _urduSafe(GmwfDialog(
+          icon: Icons.history_rounded,
+          title: context.l.auditLog,
+          maxWidth: 500,
+          // The history list scrolls by itself.
+          scrollBody: false,
+          body: SizedBox(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -610,8 +574,7 @@ class StatusActionMenu extends StatelessWidget {
             ),
           ),
           actions: [
-            OutlinedButton(
-              style: _compactOutlined(),
+            TextButton(
               onPressed: () => Navigator.pop(ctx),
               child: Text(ctx.isUrdu ? 'بند کریں' : 'Close'),
             ),
@@ -643,27 +606,13 @@ class StatusActionMenu extends StatelessWidget {
       context: context,
       builder: (ctx) {
         final c = ctx.comfort;
-        return _urduSafe(AlertDialog(
-          backgroundColor: c.surface,
-          surfaceTintColor: Colors.transparent,
-          shape: _dialogShape(ctx),
-          titlePadding: const EdgeInsetsDirectional.fromSTEB(18, 18, 18, 8),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
-          actionsPadding: const EdgeInsetsDirectional.fromSTEB(18, 8, 18, 14),
-          title: Row(
-            children: [
-              _toneIcon(Icons.delete_forever, c.danger, size: 18),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  ctx.isUrdu ? 'طالب علم ڈیلیٹ کریں؟' : 'Delete Student?',
-                  style: ctx.urduStyle(style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: c.textPrimary)),
-                ),
-              ),
-            ],
-          ),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
+        return _urduSafe(GmwfDialog(
+          icon: Icons.delete_forever,
+          tone: c.danger,
+          title: ctx.isUrdu ? 'طالب علم ڈیلیٹ کریں؟' : 'Delete Student?',
+          maxWidth: 460,
+          onClose: () => Navigator.pop(ctx, false),
+          body: SizedBox(
             child: Text(
               ctx.isUrdu
                   ? 'کیا آپ واقعی $studentName کو مستقل طور پر ڈیلیٹ کرنا چاہتے ہیں؟ یہ عمل واپس نہیں لیا جا سکتا۔'
@@ -672,15 +621,14 @@ class StatusActionMenu extends StatelessWidget {
             ),
           ),
           actions: [
-            OutlinedButton(
-              style: _compactOutlined(),
+            TextButton(
               onPressed: () => Navigator.pop(ctx, false),
               child: Text(ctx.isUrdu ? 'منسوخ کریں' : 'Cancel'),
             ),
-            FilledButton(
-              style: _compactFilled(ctx, c.danger),
+            GmwfPrimaryButton(
+              label: ctx.isUrdu ? 'ڈیلیٹ کریں' : 'Delete',
+              danger: true,
               onPressed: () => Navigator.pop(ctx, true),
-              child: Text(ctx.isUrdu ? 'ڈیلیٹ کریں' : 'Delete'),
             ),
           ],
         ));
@@ -726,27 +674,13 @@ class StatusActionMenu extends StatelessWidget {
           builder: (dialogCtx, setDialogState) {
             final isUrdu = ctx.isUrdu;
             final c = dialogCtx.comfort;
-            return _urduSafe(AlertDialog(
-              backgroundColor: c.surface,
-              surfaceTintColor: Colors.transparent,
-              shape: _dialogShape(dialogCtx),
-              titlePadding: const EdgeInsetsDirectional.fromSTEB(18, 18, 18, 8),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
-              actionsPadding: const EdgeInsetsDirectional.fromSTEB(18, 8, 18, 14),
-              title: Row(
-                children: [
-                  _toneIcon(Icons.undo_rounded, c.warning, size: 18),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      isUrdu ? 'قاعدہ تکمیل منسوخ کریں' : 'Revert Qaida Completion',
-                      style: ctx.urduStyle(style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: c.textPrimary)),
-                    ),
-                  ),
-                ],
-              ),
-              content: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 420),
+            return _urduSafe(GmwfDialog(
+              icon: Icons.undo_rounded,
+              tone: c.warning,
+              title: isUrdu ? 'قاعدہ تکمیل منسوخ کریں' : 'Revert Qaida Completion',
+              maxWidth: 460,
+              onClose: () => Navigator.pop(ctx, false),
+              body: SizedBox(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -763,51 +697,31 @@ class StatusActionMenu extends StatelessWidget {
                       style: ctx.urduStyle(style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: c.textMuted)),
                     ),
                     const SizedBox(height: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      decoration: BoxDecoration(
-                        color: c.surfaceSunken,
-                        border: Border.all(color: c.border),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<String>(
-                          value: selectedLesson,
-                          isExpanded: true,
-                          dropdownColor: c.surface,
-                          items: [
-                            for (int i = 21; i >= 1; i--)
-                              DropdownMenuItem<String>(
-                                value: '$i',
-                                child: Text(
-                                  isUrdu ? 'سبق $i (تختی $i)' : 'Lesson $i',
-                                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: c.textPrimary),
-                                ),
-                              ),
-                          ],
-                          onChanged: (val) {
-                            if (val != null) {
-                              setDialogState(() {
-                                selectedLesson = val;
-                              });
-                            }
-                          },
-                        ),
-                      ),
+                    GmwfSelect<String>(
+                      label: isUrdu ? 'سبق' : 'Lesson',
+                      showLabel: false,
+                      value: selectedLesson,
+                      items: [
+                        for (int i = 21; i >= 1; i--)
+                          GmwfSelectItem<String>('$i', isUrdu ? 'سبق $i (تختی $i)' : 'Lesson $i'),
+                      ],
+                      onChanged: (val) {
+                        setDialogState(() {
+                          selectedLesson = val;
+                        });
+                      },
                     ),
                   ],
                 ),
               ),
               actions: [
-                OutlinedButton(
-                  style: _compactOutlined(),
+                TextButton(
                   onPressed: () => Navigator.pop(ctx, false),
                   child: Text(isUrdu ? 'منسوخ' : 'Cancel'),
                 ),
-                FilledButton(
-                  style: _compactFilled(dialogCtx, c.warning),
+                GmwfPrimaryButton(
+                  label: isUrdu ? 'منسوخ اور محفوظ کریں' : 'Revert & Save',
                   onPressed: () => Navigator.pop(ctx, true),
-                  child: Text(isUrdu ? 'منسوخ اور محفوظ کریں' : 'Revert & Save'),
                 ),
               ],
             ));

@@ -9,6 +9,9 @@
 // A switch works at once on this PC, over the LAN for the branch, and through the cloud for
 // the other branches. Hiding never deletes stock or history.
 
+import 'package:gmwf/utils/quiet_log.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:gmwf/design/components/app_toast.dart' as toast; // the app's notification host
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
@@ -382,12 +385,11 @@ class _ProformaAccessPageState extends State<ProformaAccessPage> {
       builder: (ctx) {
         final c = ctx.comfort;
         return StatefulBuilder(builder: (ctx, setD) {
-          return AlertDialog(
-            backgroundColor: c.surface,
-            title: Text('Change ${rows.length} listed medicines', style: GText.h3(c.textPrimary)),
-            content: SizedBox(
-              width: 420,
-              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          return GmwfDialog(
+            icon: GIcons.visibility,
+            title: 'Change ${rows.length} listed medicines',
+            maxWidth: 460,
+            body: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Text('The medicines now in the table (search and filters applied).', style: GText.caption(c.textMuted)),
                 const SizedBox(height: Gsp.sp3),
                 _branchPicker(c, editable, picked, setD),
@@ -405,12 +407,11 @@ class _ProformaAccessPageState extends State<ProformaAccessPage> {
                 const SizedBox(height: Gsp.sp2),
                 Text('Stock and history are kept. Only the proforma list of the branch changes.', style: GText.caption(c.textMuted)),
               ]),
-            ),
             actions: [
               TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-              FilledButton(
+              GmwfPrimaryButton(
                 onPressed: picked.isEmpty ? null : () => Navigator.pop(ctx, true),
-                child: Text(show ? 'Show all' : 'Hide all'),
+                label: show ? 'Show all' : 'Hide all',
               ),
             ],
           );
@@ -635,17 +636,20 @@ class _ProformaAccessPageState extends State<ProformaAccessPage> {
         final c = ctx.comfort;
         return StatefulBuilder(builder: (ctx, setD) {
           final count = _codesOfType(type).length;
-          return AlertDialog(
-            backgroundColor: c.surface,
-            title: Text('Show or hide a whole type', style: GText.h3(c.textPrimary)),
-            content: SizedBox(
-              width: 460,
-              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                DropdownButtonFormField<String>(
-                  initialValue: type,
-                  decoration: const InputDecoration(labelText: 'Type'),
-                  items: [for (final t in types) DropdownMenuItem(value: t, child: Text('$t (${_codesOfType(t).length})'))],
-                  onChanged: (v) => setD(() => type = v ?? type),
+          return GmwfDialog(
+            icon: GIcons.visibility,
+            title: 'Show or hide a whole type',
+            maxWidth: 500,
+            body: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: GmwfSelect<String>(
+                    label: 'Type',
+                    value: type,
+                    height: 44,
+                    items: [for (final t in types) GmwfSelectItem(t, t, count: _codesOfType(t).length)],
+                    onChanged: (v) => setD(() => type = v),
+                  ),
                 ),
                 const SizedBox(height: Gsp.sp3),
                 _branchPicker(c, editable, picked, setD),
@@ -667,12 +671,11 @@ class _ProformaAccessPageState extends State<ProformaAccessPage> {
                   style: GText.caption(c.textMuted),
                 ),
               ]),
-            ),
             actions: [
               TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-              FilledButton(
+              GmwfPrimaryButton(
                 onPressed: picked.isEmpty ? null : () => Navigator.pop(ctx, true),
-                child: Text('${show ? 'Show' : 'Hide'} in ${picked.length} branch${picked.length == 1 ? '' : 'es'}'),
+                label: '${show ? 'Show' : 'Hide'} in ${picked.length} branch${picked.length == 1 ? '' : 'es'}',
               ),
             ],
           );
@@ -697,7 +700,7 @@ class _ProformaAccessPageState extends State<ProformaAccessPage> {
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'proforma_access_page#1'); }
     return sum;
   }
 
@@ -814,16 +817,15 @@ class _ProformaAccessPageState extends State<ProformaAccessPage> {
       final note = TextEditingController();
       final ok = await showDialog<bool>(
         context: context,
-        builder: (ctx) => AlertDialog(
-          backgroundColor: ctx.comfort.surface,
-          title: Text(approve ? 'Approve request' : 'Reject request', style: GText.h3(ctx.comfort.textPrimary)),
-          content: SizedBox(
-            width: 400,
-            child: TextField(controller: note, maxLines: 2, decoration: const InputDecoration(labelText: 'Note (optional, kept in the audit)')),
-          ),
+        builder: (ctx) => GmwfDialog(
+          icon: approve ? GIcons.check : GIcons.close,
+          tone: approve ? null : ctx.comfort.danger,
+          title: approve ? 'Approve request' : 'Reject request',
+          maxWidth: 440,
+          body: TextField(controller: note, maxLines: 2, decoration: const InputDecoration(labelText: 'Note (optional, kept in the audit)')),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(approve ? 'Approve' : 'Reject')),
+            GmwfPrimaryButton(label: approve ? 'Approve' : 'Reject', danger: !approve, onPressed: () => Navigator.pop(ctx, true)),
           ],
         ),
       );

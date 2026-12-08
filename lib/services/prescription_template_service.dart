@@ -1,4 +1,5 @@
 // lib/services/prescription_template_service.dart
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
@@ -212,7 +213,7 @@ class PrescriptionTemplateService {
           branchId: effectiveBranch,
           data: template,
         ));
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'prescription_template_service#1'); }
     } catch (e) {
       debugPrint('[TemplateService] saveTemplate error: $e');
       rethrow;
@@ -260,7 +261,7 @@ class PrescriptionTemplateService {
           branchId: effectiveBranch,
           data: {'id': templateId, if (doctorId != null) 'doctorId': doctorId},
         ));
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'prescription_template_service#2'); }
     } catch (e) {
       debugPrint('[TemplateService] deleteTemplate error: $e');
     }

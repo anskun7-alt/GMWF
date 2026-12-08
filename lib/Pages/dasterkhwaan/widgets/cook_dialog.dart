@@ -10,9 +10,11 @@
 //  • For Saved Food: used + saved + wasted cannot exceed available stock qty
 //  • For Cooked Food: saved + wasted cannot exceed used (total output)
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -255,7 +257,7 @@ void showSavedFoodDialog(
     final dishName = existing['dish'] as String? ?? '';
     try {
       selectedItem = allStockItems.firstWhere((i) => i.name == dishName);
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'cook_dialog#1'); }
   }
 
   final formKey    = GlobalKey<FormState>();
@@ -1608,29 +1610,24 @@ class _IngredientRowState extends State<_IngredientRow> {
           const SizedBox(width: 6),
 
           SizedBox(
-            width: 68,
-            child: DropdownButtonFormField<String>(
-              // Rebuilt when the unit changes (initialValue is only read once).
-              key: ValueKey('unit_${_stockUnit ?? ''}_$_unit'),
-              initialValue: _unit,
-              isDense: true,
-              decoration: kInputDeco('', Icons.straighten, context).copyWith(
-                prefixIcon: null,
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
-              ),
-              items: <String>{'kg', 'gram', 'liter', 'piece', 'packet', _unit}
-                  .map((u) => DropdownMenuItem(
-                      value: u,
-                      child: Text(u, style: TextStyle(fontSize: 12))))
-                  .toList(),
+            width: 92,
+            child: GmwfSelect<String>(
+              label: 'Unit',
+              showLabel: false,
+              value: _unit,
+              expand: true,
+              height: 44,
+              menuWidth: 160,
+              items: [
+                for (final u in <String>{'kg', 'gram', 'liter', 'piece', 'packet', _unit})
+                  GmwfSelectItem(u, u),
+              ],
               // Locked to the stock item's unit once an item from stock is chosen.
-              onChanged: _stockUnit != null
-                  ? null
-                  : (v) {
-                      setState(() => _unit = v!);
-                      _notify();
-                    },
+              enabled: _stockUnit == null,
+              onChanged: (v) {
+                setState(() => _unit = v);
+                _notify();
+              },
             ),
           ),
           const SizedBox(width: 4),

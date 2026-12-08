@@ -1,5 +1,6 @@
 // lib/widgets/app_skeleton.dart
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:shimmer/shimmer.dart';
@@ -17,7 +18,7 @@ class AppSkeleton extends StatelessWidget {
         final dark = Hive.box('app_settings').get('is_dark_mode');
         if (dark != null) return dark == true;
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'app_skeleton#1'); }
     return Theme.of(context).brightness == Brightness.dark;
   }
 

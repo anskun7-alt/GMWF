@@ -1,5 +1,6 @@
 // lib/pages/dispensary/doctor/patient_info.dart (updated)
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hive/hive.dart';
@@ -802,7 +803,7 @@ class PatientInfo extends StatelessWidget {
                         data: updatedEntry,
                       ),
                     });
-                  } catch (_) {}
+                  } catch (e, st) { logQuiet(e, st, 'patient_info#1'); }
                 }
               }
 
@@ -845,7 +846,7 @@ class PatientInfo extends StatelessWidget {
         final gName = (list.first['patientName'] ?? list.first['name'] ?? list.first['fullName'])?.toString().trim();
         if (gName != null && gName.isNotEmpty) return gName;
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'patient_info#2'); }
     return null;
   }
 

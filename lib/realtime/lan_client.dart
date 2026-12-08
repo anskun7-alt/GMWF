@@ -1,3 +1,4 @@
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
@@ -206,7 +207,7 @@ class LanClient {
     try {
       _channelSub?.cancel();
       _channel?.sink.close();
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'lan_client#1'); }
 
     _channelSub = null;
     _channel = null;
@@ -246,7 +247,7 @@ class LanClient {
     try {
       await _channelSub?.cancel();
       await _channel?.sink.close();
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'lan_client#2'); }
 
     await _messageController.close();
     await _connectionController.close();

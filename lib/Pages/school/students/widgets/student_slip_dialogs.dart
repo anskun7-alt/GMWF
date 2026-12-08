@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 
 import '../../../../services/local_storage_service.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
 import '../../../../widgets/media_upload_tile.dart';
 import '../../models/school_student.dart';
 import '../../utils/school_admission_pdf_service.dart';
@@ -22,19 +23,12 @@ void showStudentDocumentsDialog(BuildContext context, SchoolStudent student) {
     context: context,
     builder: (ctx) {
       final c = ctx.comfort;
-      return AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: Gr.modal),
-        title: Row(children: [
-          Icon(GIcons.layers, color: c.brand),
-          const SizedBox(width: Gsp.sp2 + 2),
-          Expanded(
-            child: Text('Student documents ($docCount) — ${student.name}', style: GText.h3(c.textPrimary)),
-          ),
-        ]),
-        content: SizedBox(
-          width: 580,
-          child: SingleChildScrollView(
-            child: Column(
+      return GmwfDialog(
+        icon: GIcons.layers,
+        title: 'Student documents ($docCount)',
+        subtitle: student.name,
+        maxWidth: 620,
+        body: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -80,8 +74,6 @@ void showStudentDocumentsDialog(BuildContext context, SchoolStudent student) {
                   ),
               ],
             ),
-          ),
-        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
         ],

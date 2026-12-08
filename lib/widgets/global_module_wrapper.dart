@@ -10,6 +10,7 @@
 //    role theme's light surface.
 // ─────────────────────────────────────────────────────────────────────────────
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/branch_records.dart';
 import 'package:gmwf/services/branch_scope.dart';
 import 'package:flutter/material.dart';
@@ -379,7 +380,7 @@ class _GlobalModuleWrapperState extends State<GlobalModuleWrapper>
           'status': data['status'] ?? (isOffboarded ? 'offboarded' : 'active'),
         });
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'global_module_wrapper#1'); }
   }
 
   Future<void> _refreshAllBranchesBackground() async {
@@ -403,7 +404,7 @@ class _GlobalModuleWrapperState extends State<GlobalModuleWrapper>
           'status': data['status'] ?? (isOffboarded ? 'offboarded' : 'active'),
         });
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'global_module_wrapper#2'); }
   }
 
   /// Start sync for executive roles that don't have a single branchId.

@@ -146,6 +146,24 @@ class SupervisorRoles {
   }
 }
 
+/// How often a task comes round: every working day, once a week, once a month.
+enum DutyFrequency {
+  daily,
+  weekly,
+  monthly;
+
+  static DutyFrequency fromString(String? value) {
+    switch (value) {
+      case 'weekly':
+        return DutyFrequency.weekly;
+      case 'monthly':
+        return DutyFrequency.monthly;
+      default:
+        return DutyFrequency.daily;
+    }
+  }
+}
+
 /// A single assigned duty definition (permanent, temporary, or one-day).
 class DutyItem {
   final String id;
@@ -161,6 +179,19 @@ class DutyItem {
   final bool isOnTimeArrival;
   final bool isActive;
 
+  /// Daily (default), weekly or monthly. A one-day duty ignores it.
+  final DutyFrequency frequency;
+
+  /// Weekly tasks: the day it is due, 1 = Monday … 7 = Sunday.
+  final int? dueWeekday;
+
+  /// Monthly tasks: the day of the month it is due (1–31; a short month uses
+  /// its last day; a Sunday moves to the Saturday before).
+  final int? dueDayOfMonth;
+
+  /// Name of the person who assigned it ([assignedBy] holds the id).
+  final String? assignedByName;
+
   const DutyItem({
     required this.id,
     required this.titleEn,
@@ -174,10 +205,49 @@ class DutyItem {
     required this.assignedAt,
     this.isOnTimeArrival = false,
     this.isActive = true,
+    this.frequency = DutyFrequency.daily,
+    this.dueWeekday,
+    this.dueDayOfMonth,
+    this.assignedByName,
   });
+
+  /// The day a monthly task is due in [year]-[month].
+  static DateTime monthlyDueDate(int year, int month, int dayOfMonth) {
+    final last = DateTime(year, month + 1, 0).day;
+    var d = DateTime(year, month, dayOfMonth.clamp(1, last));
+    if (d.weekday == DateTime.sunday && d.day > 1) {
+      d = d.subtract(const Duration(days: 1));
+    }
+    return d;
+  }
 
   /// Whether this duty applies on [yyyyMmDd].
   bool isActiveOnDate(String yyyyMmDd) {
+    if (!_inDuration(yyyyMmDd)) return false;
+    if (durationType == DutyDurationType.oneDay) return true;
+    if (frequency == DutyFrequency.daily) return true;
+    final day = DateTime.tryParse(yyyyMmDd);
+    if (day == null) return true;
+    if (frequency == DutyFrequency.weekly) {
+      return day.weekday == (dueWeekday ?? DateTime.monday);
+    }
+    final due = monthlyDueDate(day.year, day.month, dueDayOfMonth ?? 1);
+    return due.day == day.day;
+  }
+
+  /// The next day on or after [from] this task is due (within 62 days), or null.
+  DateTime? nextDueOnOrAfter(DateTime from) {
+    final fmt = (DateTime d) =>
+        '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+    var d = DateTime(from.year, from.month, from.day);
+    for (var i = 0; i < 62; i++) {
+      if (isActiveOnDate(fmt(d))) return d;
+      d = DateTime(d.year, d.month, d.day + 1);
+    }
+    return null;
+  }
+
+  bool _inDuration(String yyyyMmDd) {
     if (!isActive) return false;
     switch (durationType) {
       case DutyDurationType.permanent:
@@ -211,8 +281,16 @@ class DutyItem {
     DateTime? assignedAt,
     bool? isOnTimeArrival,
     bool? isActive,
+    DutyFrequency? frequency,
+    int? dueWeekday,
+    int? dueDayOfMonth,
+    String? assignedByName,
   }) {
     return DutyItem(
+      frequency: frequency ?? this.frequency,
+      dueWeekday: dueWeekday ?? this.dueWeekday,
+      dueDayOfMonth: dueDayOfMonth ?? this.dueDayOfMonth,
+      assignedByName: assignedByName ?? this.assignedByName,
       id: id ?? this.id,
       titleEn: titleEn ?? this.titleEn,
       titleUr: titleUr ?? this.titleUr,
@@ -241,10 +319,19 @@ class DutyItem {
         'assignedAt': assignedAt.toIso8601String(),
         'isOnTimeArrival': isOnTimeArrival,
         'isActive': isActive,
+        if (frequency != DutyFrequency.daily) 'frequency': frequency.name,
+        if (dueWeekday != null) 'dueWeekday': dueWeekday,
+        if (dueDayOfMonth != null) 'dueDayOfMonth': dueDayOfMonth,
+        if (assignedByName != null && assignedByName!.isNotEmpty)
+          'assignedByName': assignedByName,
       };
 
   factory DutyItem.fromMap(Map<String, dynamic> map) {
     return DutyItem(
+      frequency: DutyFrequency.fromString(map['frequency']?.toString()),
+      dueWeekday: (map['dueWeekday'] as num?)?.toInt(),
+      dueDayOfMonth: (map['dueDayOfMonth'] as num?)?.toInt(),
+      assignedByName: map['assignedByName']?.toString(),
       id: (map['id'] ?? '').toString(),
       titleEn: (map['titleEn'] ?? '').toString(),
       titleUr: (map['titleUr'] ?? '').toString(),
@@ -381,6 +468,15 @@ class DutyTaskClaim {
     return approvedPoints > maxPoints ? maxPoints : approvedPoints;
   }
 
+  /// Share of this task that counts (0 … 1): 1 when approved, the approved part
+  /// of a partial approval, 0 otherwise. Scores use this, not [maxPoints]
+  /// (user, 2026-12-08: every task of a day weighs the same).
+  double get approvedFraction {
+    if (!status.countsTowardScore) return 0.0;
+    if (maxPoints <= 0) return status == DutyApprovalStatus.approved ? 1.0 : 0.0;
+    return (effectiveApprovedPoints / maxPoints).clamp(0.0, 1.0);
+  }
+
   DutyTaskClaim copyWith({
     String? dutyId,
     String? dutyTitleEn,
@@ -476,19 +572,29 @@ class DailyDutySheet {
   bool get isWorkingDay =>
       !nonWorkingStatuses.contains(attendanceStatus.trim().toLowerCase());
 
+  /// Points a working day is worth, shared EQUALLY by that day's tasks
+  /// (user, 2026-12-08: "each employee has a separate number of tasks"): 3 tasks
+  /// = 33.3 each, 10 tasks = 10 each. Every working day with tasks weighs the
+  /// same in the year score, whatever the number of tasks. The points typed on
+  /// older tasks are no longer used for the score.
+  static const double dayPoints = 100.0;
+
+  /// Points one task of this day is worth.
+  double get taskShare => tasks.isEmpty ? 0.0 : dayPoints / tasks.length;
+
   double get possiblePoints {
-    if (!isWorkingDay) return 0.0;
-    return tasks.fold(0.0, (sum, t) => sum + t.maxPoints);
+    if (!isWorkingDay || tasks.isEmpty) return 0.0;
+    return dayPoints;
   }
 
   double get claimedPoints {
     if (!isWorkingDay) return 0.0;
-    return tasks.fold(0.0, (sum, t) => sum + (t.claimedDone ? t.maxPoints : 0.0));
+    return taskShare * tasks.where((t) => t.claimedDone).length;
   }
 
   double get approvedPoints {
     if (!isWorkingDay) return 0.0;
-    return tasks.fold(0.0, (sum, t) => sum + t.effectiveApprovedPoints);
+    return taskShare * tasks.fold(0.0, (sum, t) => sum + t.approvedFraction);
   }
 
   bool get hasPendingApprovals =>

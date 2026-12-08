@@ -1,5 +1,6 @@
 // lib/theme/role_theme_provider.dart
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' as ui show GTheme;
 import 'package:hive/hive.dart';
@@ -43,7 +44,7 @@ class RoleThemeScope extends InheritedNotifier<ValueNotifier<bool>> {
     if (raw != null && raw.isNotEmpty) {
       try {
         _accentParsed = Color(int.parse('FF${raw.replaceAll('#', '')}', radix: 16));
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'role_theme_provider#1'); }
     }
     return _accentParsed;
   }

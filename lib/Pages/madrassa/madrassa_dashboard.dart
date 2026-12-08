@@ -1,3 +1,5 @@
+import 'package:gmwf/pages/office/duty/my_tasks_panel.dart';
+import 'package:gmwf/widgets/gmwf_logout.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/services.dart';
@@ -218,7 +220,7 @@ class _MadrassaDashboardState extends State<MadrassaDashboard> {
           return Scaffold(
             body: Center(
               child: CircularProgressIndicator(
-                color: context.adapt(SoftPalette.teal550),
+                color: context.comfort.brand,
               ),
             ),
           );
@@ -552,7 +554,7 @@ class _MadrassaDashboardState extends State<MadrassaDashboard> {
             'assets/images/islamic_pattern.webp',
             fit: BoxFit.cover,
             repeat: ImageRepeat.repeat,
-            color: SoftPalette.yellow300,
+            color: context.comfort.warning,
             colorBlendMode: BlendMode.srcIn,
           ),
         ),
@@ -578,7 +580,7 @@ class _MadrassaDashboardState extends State<MadrassaDashboard> {
           border: Border(bottom: BorderSide(color: borderColor, width: 1)),
           boxShadow: [
             BoxShadow(
-              color: SoftPalette.gray900.withValues(alpha: isDark ? 0.3 : 0.03),
+              color: Colors.black.withValues(alpha: isDark ? 0.3 : 0.03),
               blurRadius: 10,
               offset: const Offset(0, 2),
             ),
@@ -655,17 +657,17 @@ class _MadrassaDashboardState extends State<MadrassaDashboard> {
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
                             decoration: BoxDecoration(
-                              color: context.adapt(SoftPalette.teal550).withValues(alpha: 0.12),
+                              color: context.comfort.brand.withValues(alpha: 0.12),
                               borderRadius: BorderRadius.circular(6),
                               border: Border.all(
-                                color: context.adapt(SoftPalette.teal550).withValues(alpha: 0.25),
+                                color: context.comfort.brand.withValues(alpha: 0.25),
                                 width: 0.8,
                               ),
                             ),
                             child: Text(
                               widget.branchId.toUpperCase(),
                               style: TextStyle(
-                                color: context.adapt(SoftPalette.teal550),
+                                color: context.comfort.brand,
                                 fontWeight: FontWeight.bold,
                                 fontSize: 9,
                               ),
@@ -677,7 +679,7 @@ class _MadrassaDashboardState extends State<MadrassaDashboard> {
                               currentTitle,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                color: context.adapt(SoftPalette.teal550),
+                                color: context.comfort.brand,
                                 fontWeight: FontWeight.bold,
                                 fontSize: 10.5,
                               ),
@@ -749,15 +751,15 @@ class _MadrassaDashboardState extends State<MadrassaDashboard> {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                   decoration: BoxDecoration(
-                    color: context.adapt(SoftPalette.teal550).withValues(alpha: 0.1),
+                    color: context.comfort.brand.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: context.adapt(SoftPalette.teal550).withValues(alpha: 0.2)),
+                    border: Border.all(color: context.comfort.brand.withValues(alpha: 0.2)),
                   ),
                   child: Text(
                     currentTitle,
                     style: context.urduStyle(
                       style: TextStyle(
-                        color: context.adapt(SoftPalette.teal550),
+                        color: context.comfort.brand,
                         fontWeight: FontWeight.bold,
                         fontSize: 12.5,
                       ),
@@ -795,9 +797,9 @@ class _MadrassaDashboardState extends State<MadrassaDashboard> {
         selectedIndex: _selectedIndex,
         onDestinationSelected: (i) => setState(() => _selectedIndex = i),
         labelType: NavigationRailLabelType.none,
-        selectedIconTheme: IconThemeData(color: context.adapt(SoftPalette.teal550), size: 24),
+        selectedIconTheme: IconThemeData(color: context.comfort.brand, size: 24),
         unselectedIconTheme: IconThemeData(color: textMuted, size: 22),
-        indicatorColor: context.adapt(SoftPalette.teal550).withValues(alpha: 0.14),
+        indicatorColor: context.comfort.brand.withValues(alpha: 0.14),
         destinations: List.generate(navTitles.length, (idx) {
           return NavigationRailDestination(
             icon: Icon(navIcons[idx]),
@@ -932,7 +934,7 @@ class _MadrassaDashboardState extends State<MadrassaDashboard> {
         color: cardBg,
         boxShadow: [
           BoxShadow(
-            color: SoftPalette.gray900.withValues(alpha: isDark ? 0.3 : 0.03),
+            color: Colors.black.withValues(alpha: isDark ? 0.3 : 0.03),
             blurRadius: 10,
             offset: const Offset(2, 0),
           ),
@@ -1098,7 +1100,7 @@ class _MadrassaDashboardState extends State<MadrassaDashboard> {
                                     Icon(
                                       Icons.edit_outlined,
                                       size: 13,
-                                      color: context.adapt(SoftPalette.teal550).withValues(alpha: 0.7),
+                                      color: context.comfort.brand.withValues(alpha: 0.7),
                                     ),
                                   ],
                                 ),
@@ -1124,12 +1126,12 @@ class _MadrassaDashboardState extends State<MadrassaDashboard> {
                 ),
                 const SizedBox(width: 4),
                 // Sign Out Button
-                IconButton(
-                  icon: Icon(Icons.logout_rounded, color: context.adapt(SoftPalette.red400), size: 18),
-                  tooltip: 'Sign Out',
-                  splashRadius: 18,
+                GmwfLogoutButton(
+                  compact: true,
+                  urdu: context.isUrdu,
                   onPressed: () async {
                     final navigator = Navigator.of(context);
+                    if (!await confirmLogout(context, urdu: context.isUrdu)) return;
                     try {
                       await AuthService().signOut();
                     } catch (e) {
@@ -1154,13 +1156,13 @@ class _MadrassaDashboardState extends State<MadrassaDashboard> {
         width: 36,
         height: 36,
         decoration: BoxDecoration(
-          color: context.adapt(SoftPalette.teal550).withValues(alpha: 0.12),
+          color: context.comfort.brand.withValues(alpha: 0.12),
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: context.adapt(SoftPalette.teal550).withValues(alpha: 0.3), width: 1),
+          border: Border.all(color: context.comfort.brand.withValues(alpha: 0.3), width: 1),
         ),
         child: IconButton(
           padding: EdgeInsets.zero,
-          icon: Icon(Icons.person_add_rounded, size: 18, color: context.adapt(SoftPalette.teal550)),
+          icon: Icon(Icons.person_add_rounded, size: 18, color: context.comfort.brand),
           tooltip: 'Register New Teacher',
           onPressed: _openRegisterTeacherDialog,
         ),
@@ -1216,7 +1218,7 @@ class _MadrassaDashboardState extends State<MadrassaDashboard> {
             ?trailing,
           ]),
         );
-    Widget check(bool on) => on ? Icon(Icons.check_rounded, size: 18, color: context.adapt(SoftPalette.teal550)) : const SizedBox(width: 18);
+    Widget check(bool on) => on ? Icon(Icons.check_rounded, size: 18, color: context.comfort.brand) : const SizedBox(width: 18);
     PopupMenuItem<String> header(String text) => PopupMenuItem<String>(
           enabled: false,
           height: 26,
@@ -1229,7 +1231,9 @@ class _MadrassaDashboardState extends State<MadrassaDashboard> {
       color: cardBg,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: borderColor)),
       onSelected: (val) async {
-        if (val == 'register_teacher') {
+        if (val == 'my_tasks') {
+          await MyTasks.showForActiveUser(context);
+        } else if (val == 'register_teacher') {
           _openRegisterTeacherDialog();
         } else if (val == 'profile') {
           _openProfileDialog();
@@ -1243,22 +1247,7 @@ class _MadrassaDashboardState extends State<MadrassaDashboard> {
           await UserThemeService.setThemeChoice(picked);
         } else if (val == 'logout') {
           final navigator = Navigator.of(context);
-          final confirm = await showDialog<bool>(
-            context: context,
-            builder: (dCtx) => AlertDialog(
-              title: Text(urdu ? 'لاگ آؤٹ' : 'Sign Out', style: context.urduStyle(style: const TextStyle(fontWeight: FontWeight.bold))),
-              content: Text(urdu ? 'کیا آپ واقعی لاگ آؤٹ کرنا چاہتے ہیں؟' : 'Are you sure you want to sign out?', style: context.urduStyle()),
-              actions: [
-                TextButton(onPressed: () => Navigator.pop(dCtx, false), child: Text(context.l.cancel, style: context.urduStyle())),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(backgroundColor: context.adapt(SoftPalette.red500)),
-                  onPressed: () => Navigator.pop(dCtx, true),
-                  child: Text(urdu ? 'لاگ آؤٹ' : 'Sign Out',
-                      style: context.urduStyle(style: const TextStyle(color: SoftPalette.gray50, fontWeight: FontWeight.bold))),
-                ),
-              ],
-            ),
-          );
+          final confirm = await confirmLogout(context, urdu: urdu);
           if (confirm == true && mounted) {
             await FirebaseAuth.instance.signOut();
             navigator.pushNamedAndRemoveUntil('/login', (_) => false);
@@ -1267,24 +1256,24 @@ class _MadrassaDashboardState extends State<MadrassaDashboard> {
       },
       itemBuilder: (ctx) => [
         header(urdu ? 'زبان' : 'LANGUAGE'),
-        item('lang:ur', Icons.translate_rounded, ctx.adapt(SoftPalette.teal550), 'اردو', trailing: check(urdu)),
-        item('lang:en', Icons.translate_rounded, ctx.adapt(SoftPalette.teal550), 'English', trailing: check(!urdu)),
+        item('lang:ur', Icons.translate_rounded, ctx.comfort.brand, 'اردو', trailing: check(urdu)),
+        item('lang:en', Icons.translate_rounded, ctx.comfort.brand, 'English', trailing: check(!urdu)),
         const PopupMenuDivider(),
         header(urdu ? 'تھیم' : 'THEME'),
         for (final t in GThemeChoice.values)
-          item('theme:${t.name}', Icons.palette_rounded, ctx.adapt(SoftPalette.teal550), t.label, trailing: check(t == choice)),
+          item('theme:${t.name}', Icons.palette_rounded, ctx.comfort.brand, t.label, trailing: check(t == choice)),
         item(
           'dark',
           isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
-          ctx.adapt(SoftPalette.amber300),
+          ctx.comfort.warning,
           isDark ? (urdu ? 'لائٹ موڈ' : 'Light mode') : (urdu ? 'ڈارک موڈ' : 'Dark mode'),
         ),
         const PopupMenuDivider(),
         if (_effectiveIsAdmin)
-          item('register_teacher', Icons.person_add_rounded, ctx.adapt(SoftPalette.teal550), urdu ? 'نیا استاد درج کریں' : 'Register Teacher'),
-        item('profile', Icons.manage_accounts_rounded, ctx.adapt(SoftPalette.teal550), urdu ? 'پروفائل اور پاس ورڈ' : 'Profile & Password'),
-        item('logout', Icons.logout_rounded, ctx.adapt(SoftPalette.red500), urdu ? 'لاگ آؤٹ' : 'Sign Out',
-            textColor: ctx.adapt(SoftPalette.red500)),
+          item('register_teacher', Icons.person_add_rounded, ctx.comfort.brand, urdu ? 'نیا استاد درج کریں' : 'Register Teacher'),
+        item('my_tasks', Icons.checklist_rounded, ctx.comfort.brand, urdu ? 'میرے کام' : 'My tasks'),
+        item('profile', Icons.manage_accounts_rounded, ctx.comfort.brand, urdu ? 'پروفائل اور پاس ورڈ' : 'Profile & Password'),
+        PopupMenuItem<String>(value: 'logout', height: 42, child: GmwfLogoutMenuRow(urdu: urdu)),
       ],
     );
   }
@@ -1296,10 +1285,10 @@ class _MadrassaDashboardState extends State<MadrassaDashboard> {
       width: 36,
       height: 36,
       decoration: BoxDecoration(
-        color: isDark ? SoftPalette.slate800 : SoftPalette.slate100,
+        color: context.comfort.surfaceSunken,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: isDark ? SoftPalette.gray50A12 : SoftPalette.slate150,
+          color: context.comfort.border,
           width: 1,
         ),
       ),
@@ -1307,7 +1296,7 @@ class _MadrassaDashboardState extends State<MadrassaDashboard> {
         padding: EdgeInsets.zero,
         icon: Icon(
           Icons.sync_rounded,
-          color: context.adapt(SoftPalette.teal550),
+          color: context.comfort.brand,
           size: 18,
         ),
         tooltip: context.isUrdu ? 'کلاؤڈ سے معلومات اپ ڈیٹ کریں' : 'Sync / Download Cloud Data',

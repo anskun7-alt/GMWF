@@ -1,5 +1,8 @@
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:gmwf/services/photo_thumb_cache.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/services.dart';
@@ -488,25 +491,22 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
       builder: (ctx) {
         return StatefulBuilder(
           builder: (context, setDialogState) {
-            return AlertDialog(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-              title: Row(
-                children: [
-                  Icon(Icons.people_rounded, color: context.adapt(SoftPalette.blue400)),
-                  const SizedBox(width: 8),
-                  Text(
-                    context.isUrdu ? 'پی ٹی ایم حاضری کے دعوے' : 'PTM Attendance Claims',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                ],
-              ),
-              content: SizedBox(
+            return GmwfDialog(
+              icon: Icons.people_rounded,
+              tone: context.comfort.info,
+              title: context.isUrdu ? 'پی ٹی ایم حاضری کے دعوے' : 'PTM Attendance Claims',
+              maxWidth: 520,
+              // The claims list scrolls by itself.
+              scrollBody: false,
+              onClose: () => Navigator.pop(ctx),
+              body: SizedBox(
                 width: double.maxFinite,
                 child: claims.isEmpty
                     ? Center(
+                        heightFactor: 3,
                         child: Text(
                           context.isUrdu ? 'کوئی دعوے زیر التوا نہیں ہیں' : 'No claims pending',
-                          style: TextStyle(color: context.adapt(SoftPalette.gray350)),
+                          style: TextStyle(color: context.comfort.textMuted),
                         ),
                       )
                     : ListView.separated(
@@ -527,7 +527,7 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
                                       Text(name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                                      Text('Roll: $roll', style: TextStyle(color: context.adapt(SoftPalette.gray350), fontSize: 12)),
+                                      Text('Roll: $roll', style: TextStyle(color: context.comfort.textMuted, fontSize: 12)),
                                     ],
                                   ),
                                 ),
@@ -543,8 +543,8 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
                                     }
                                   },
                                   style: ElevatedButton.styleFrom(
-                                    backgroundColor: SoftPalette.green400,
-                                    foregroundColor: SoftPalette.gray50,
+                                    backgroundColor: context.comfort.success,
+                                    foregroundColor: context.comfort.onBrand,
                                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                                     minimumSize: Size.zero,
                                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -564,8 +564,8 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
                                     }
                                   },
                                   style: ElevatedButton.styleFrom(
-                                    backgroundColor: SoftPalette.red400,
-                                    foregroundColor: SoftPalette.gray50,
+                                    backgroundColor: context.comfort.danger,
+                                    foregroundColor: context.comfort.onBrand,
                                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                                     minimumSize: Size.zero,
                                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -680,9 +680,12 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
     final c = context.comfort;
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => _urduSafe(AlertDialog(
-        title: Text(context.isUrdu ? 'محفوظ نہ کی گئی تبدیلیاں' : 'Unsaved changes', style: GText.h3(c.textPrimary)),
-        content: Text(
+      builder: (ctx) => _urduSafe(GmwfDialog(
+        icon: Icons.warning_amber_rounded,
+        tone: c.danger,
+        title: context.isUrdu ? 'محفوظ نہ کی گئی تبدیلیاں' : 'Unsaved changes',
+        onClose: () => Navigator.pop(ctx, false),
+        body: Text(
           context.isUrdu
               ? '${_localChanges.length} طلباء کی تبدیلیاں محفوظ نہیں ہوئیں۔ چھوڑ دیں؟'
               : 'Changes for ${_localChanges.length} student(s) are not saved. Discard them?',
@@ -690,10 +693,10 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(context.isUrdu ? 'واپس' : 'Keep editing')),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: c.danger, foregroundColor: c.onBrand),
+          GmwfPrimaryButton(
+            label: context.isUrdu ? 'چھوڑ دیں' : 'Discard',
+            danger: true,
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text(context.isUrdu ? 'چھوڑ دیں' : 'Discard'),
           ),
         ],
       )),
@@ -824,49 +827,25 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
   Future<void> _showLeaveInbox(List<_LeaveRequest> requests) async {
     final c = context.comfort;
     final urdu = context.isUrdu;
+    // Shared dialog (user, 2026-12-08): one request per row with the day as a tag
+    // and the reason on its own line; History and Approve all are labelled buttons
+    // at the foot, so nothing is squeezed into the title on a phone.
     final picked = await showDialog<_LeaveRequest>(
       context: context,
-      builder: (ctx) => Dialog(
-        insetPadding: const EdgeInsets.all(Gsp.sp4),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Gr.r5)),
-        child: _urduSafe(ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 480, maxHeight: 560),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp4, Gsp.sp3, Gsp.sp2, Gsp.sp3),
-              child: Row(children: [
-                Icon(GIcons.notifications, size: 20, color: _amber),
-                const SizedBox(width: Gsp.sp2),
-                Expanded(
-                  child: Text(urdu ? 'رخصت کی درخواستیں' : 'Leave requests', style: GText.body1Bold(c.textPrimary)),
-                ),
-                if (requests.length > 1)
-                  TextButton.icon(
-                    style: TextButton.styleFrom(foregroundColor: c.success, visualDensity: VisualDensity.compact),
-                    onPressed: () {
-                      Navigator.pop(ctx);
-                      _approveAllLeaves(requests);
-                    },
-                    icon: const Icon(GIcons.checkCircle, size: 16),
-                    label: Text(urdu ? 'سب منظور' : 'Approve all (${requests.length})'),
-                  )
-                else
-                  Text('${requests.length}', style: GText.label(c.textMuted)),
-                TextButton.icon(
-                  style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
-                  onPressed: () {
-                    Navigator.pop(ctx);
-                    _showLeaveHistory();
-                  },
-                  icon: const Icon(GIcons.history, size: 16),
-                  label: Text(urdu ? 'ریکارڈ' : 'History'),
-                ),
-                IconButton(tooltip: urdu ? 'بند کریں' : 'Close', onPressed: () => Navigator.pop(ctx), icon: const Icon(GIcons.close)),
-              ]),
-            ),
-            Divider(height: 1, color: c.border),
-            if (requests.isEmpty)
-              Padding(
+      builder: (ctx) => _urduSafe(GmwfDialog(
+        icon: GIcons.notifications,
+        tone: _amber,
+        title: urdu ? 'رخصت کی درخواستیں' : 'Leave requests',
+        subtitle: requests.isEmpty
+            ? null
+            : (urdu
+                ? '${requests.length} منتظر · فیصلے کے لیے درخواست کھولیں'
+                : '${requests.length} waiting · open one to approve or deny'),
+        maxWidth: 480,
+        maxHeight: 620,
+        bodyPadding: EdgeInsets.zero,
+        body: requests.isEmpty
+            ? Padding(
                 padding: const EdgeInsets.all(Gsp.sp6),
                 child: AppEmptyState(
                   icon: GIcons.checkCircle,
@@ -875,49 +854,65 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
                   compact: true,
                 ),
               )
-            else
-              Flexible(
-                child: ListView.separated(
-                  shrinkWrap: true,
-                  itemCount: requests.length,
-                  separatorBuilder: (_, _) => Divider(height: 1, color: c.border),
-                  itemBuilder: (_, i) {
-                    final r = requests[i];
-                    final name = (r.student['name'] ?? '—').toString();
-                    final reason = (r.log['leaveReason'] ?? '').toString().trim();
-                    return InkWell(
-                      onTap: () => Navigator.pop(ctx, r),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: Gsp.sp4, vertical: Gsp.sp2 + 2),
-                        child: Row(children: [
-                          Container(
-                            width: 8,
-                            height: 8,
-                            decoration: BoxDecoration(color: _amber, shape: BoxShape.circle),
-                          ),
-                          const SizedBox(width: Gsp.sp3),
-                          Expanded(
-                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                              MadrassaUrduAwareText(name, color: c.textPrimary),
-                              Row(children: [
-                                Text(_friendlyDate(r.dateKey), style: GText.caption(c.textMuted)),
-                                if (reason.isNotEmpty) ...[
-                                  Text('  ·  ', style: GText.caption(c.textMuted)),
-                                  Flexible(child: MadrassaUrduAwareText(reason, color: c.textMuted, size: 12, bold: false)),
-                                ],
-                              ]),
+            : Column(mainAxisSize: MainAxisSize.min, children: [
+                for (final (i, r) in requests.indexed) ...[
+                  if (i > 0) Divider(height: 1, color: c.border),
+                  InkWell(
+                    onTap: () => Navigator.pop(ctx, r),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: Gsp.sp4, vertical: Gsp.sp3),
+                      child: Row(children: [
+                        Expanded(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                            Row(children: [
+                              Flexible(child: MadrassaUrduAwareText((r.student['name'] ?? '—').toString(), color: c.textPrimary)),
+                              const SizedBox(width: Gsp.sp2),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                decoration: BoxDecoration(color: c.warningBg, borderRadius: BorderRadius.circular(Gr.rFull)),
+                                child: Text(_friendlyDate(r.dateKey), style: GText.caption(_amberText).copyWith(fontWeight: FontWeight.w600)),
+                              ),
                             ]),
-                          ),
-                          Icon(GIcons.chevronRight, size: 18, color: c.textMuted),
-                        ]),
-                      ),
-                    );
-                  },
-                ),
-              ),
-          ]),
-        )),
-      ),
+                            if ((r.log['leaveReason'] ?? '').toString().trim().isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 2),
+                                child: MadrassaUrduAwareText(
+                                  (r.log['leaveReason'] ?? '').toString().trim(),
+                                  color: c.textSecondary,
+                                  size: 12,
+                                  bold: false,
+                                ),
+                              ),
+                          ]),
+                        ),
+                        const SizedBox(width: Gsp.sp2),
+                        Text(urdu ? 'کھولیں' : 'Open', style: GText.label(c.brand)),
+                        Icon(GIcons.chevronRight, size: 18, color: c.brand),
+                      ]),
+                    ),
+                  ),
+                ],
+              ]),
+        actions: [
+          OutlinedButton.icon(
+            onPressed: () {
+              Navigator.pop(ctx);
+              _showLeaveHistory();
+            },
+            icon: const Icon(GIcons.history, size: 16),
+            label: Text(urdu ? 'ریکارڈ' : 'History'),
+          ),
+          if (requests.length > 1)
+            GmwfPrimaryButton(
+              label: urdu ? 'سب منظور (${requests.length})' : 'Approve all (${requests.length})',
+              icon: GIcons.checkCircle,
+              onPressed: () {
+                Navigator.pop(ctx);
+                _approveAllLeaves(requests);
+              },
+            ),
+        ],
+      )),
     );
     if (picked != null && mounted) await _openLeaveRequest(picked);
   }
@@ -992,38 +987,28 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
                 onSelected: (_) => setD(() => filter = key),
               ),
             );
-        return Dialog(
-          insetPadding: const EdgeInsets.all(Gsp.sp4),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Gr.r5)),
-          child: _urduSafe(ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 640, maxHeight: 620),
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp4, Gsp.sp3, Gsp.sp2, Gsp.sp2),
-                child: Row(children: [
-                  Icon(GIcons.history, size: 20, color: c.info),
-                  const SizedBox(width: Gsp.sp2),
-                  Expanded(
-                    child: Text(urdu ? 'رخصت کا ریکارڈ' : 'Leave history', style: GText.body1Bold(c.textPrimary)),
-                  ),
-                  IconButton(tooltip: urdu ? 'بند کریں' : 'Close', onPressed: () => Navigator.pop(ctx), icon: const Icon(GIcons.close)),
-                ]),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(Gsp.sp4, 0, Gsp.sp4, Gsp.sp2),
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(children: [
-                    chip('decisions', urdu ? 'فیصلے' : 'Decisions'),
-                    chip('approved', urdu ? 'منظور' : 'Approved'),
-                    chip('denied', urdu ? 'مسترد' : 'Declined'),
-                    chip('all', urdu ? 'سب' : 'All'),
-                  ]),
-                ),
-              ),
-              Divider(height: 1, color: c.border),
-              if (list.isEmpty)
-                Padding(
+        return _urduSafe(GmwfDialog(
+          icon: GIcons.history,
+          tone: c.info,
+          title: urdu ? 'رخصت کا ریکارڈ' : 'Leave history',
+          subtitle: urdu ? 'اس مہینے اور پچھلے مہینے کا ریکارڈ' : 'This month and last month',
+          maxWidth: 640,
+          maxHeight: 640,
+          bodyPadding: EdgeInsets.zero,
+          belowHeader: Padding(
+            padding: const EdgeInsets.fromLTRB(Gsp.sp4, 0, Gsp.sp4, Gsp.sp2),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(children: [
+                chip('decisions', urdu ? 'فیصلے' : 'Decisions'),
+                chip('approved', urdu ? 'منظور' : 'Approved'),
+                chip('denied', urdu ? 'مسترد' : 'Declined'),
+                chip('all', urdu ? 'سب' : 'All'),
+              ]),
+            ),
+          ),
+          body: list.isEmpty
+              ? Padding(
                   padding: const EdgeInsets.all(Gsp.sp6),
                   child: AppEmptyState(
                     icon: GIcons.history,
@@ -1032,51 +1017,49 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
                     compact: true,
                   ),
                 )
-              else
-                Flexible(
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: list.length,
-                    separatorBuilder: (_, _) => Divider(height: 1, color: c.border),
-                    itemBuilder: (_, i) {
-                      final r = list[i];
+              : Column(mainAxisSize: MainAxisSize.min, children: [
+                  // One record per block: who it is about and the decision, then the
+                  // day and reason, then who decided and when. Fits a phone.
+                  for (final (i, r) in list.indexed) ...[
+                    if (i > 0) Divider(height: 1, color: c.border),
+                    Builder(builder: (_) {
                       final action = (r['action'] ?? '').toString();
                       final student = MadrassaLocalStorage.getStudentCached(_effectiveBranch, r['studentId'].toString());
                       final name = (student?['name'] ?? r['studentId']).toString();
                       final reason = (r['reason'] ?? '').toString().trim();
+                      final tone = actionColor(action);
                       return Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: Gsp.sp4, vertical: Gsp.sp2),
-                        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          SizedBox(
-                            width: 86,
-                            child: Text(actionLabel(action),
-                                style: GText.label(actionColor(action)).copyWith(fontWeight: FontWeight.w700)),
-                          ),
-                          Expanded(
-                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                              MadrassaUrduAwareText(name, color: c.textPrimary),
-                              Text(
-                                '${urdu ? 'رخصت کا دن' : 'Leave for'} ${_friendlyDate(r['dateKey'].toString())}'
-                                '${reason.isNotEmpty ? '  ·  $reason' : ''}',
-                                style: GText.caption(c.textMuted),
+                        padding: const EdgeInsets.symmetric(horizontal: Gsp.sp4, vertical: Gsp.sp2 + 2),
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                          Row(children: [
+                            Expanded(child: MadrassaUrduAwareText(name, color: c.textPrimary)),
+                            const SizedBox(width: Gsp.sp2),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: tone.withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(Gr.rFull),
                               ),
-                            ]),
-                          ),
-                          const SizedBox(width: Gsp.sp2),
-                          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                            Text((r['by'] ?? '—').toString(), style: GText.caption(c.textPrimary).copyWith(fontWeight: FontWeight.w600)),
-                            Text(when(r['at']), style: GText.caption(c.textMuted)),
-                            if (r['legacy'] == true)
-                              Text(urdu ? 'آخری فیصلہ' : 'last decision only', style: GText.micro(c.textMuted)),
+                              child: Text(actionLabel(action), style: GText.caption(tone).copyWith(fontWeight: FontWeight.w700)),
+                            ),
                           ]),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${urdu ? 'رخصت کا دن' : 'Leave for'} ${_friendlyDate(r['dateKey'].toString())}'
+                            '${reason.isNotEmpty ? '  ·  $reason' : ''}',
+                            style: GText.caption(c.textSecondary),
+                          ),
+                          Text(
+                            '${urdu ? 'از' : 'By'} ${(r['by'] ?? '—').toString()}  ·  ${when(r['at'])}'
+                            '${r['legacy'] == true ? (urdu ? '  ·  آخری فیصلہ' : '  ·  last decision only') : ''}',
+                            style: GText.caption(c.textMuted),
+                          ),
                         ]),
                       );
-                    },
-                  ),
-                ),
-            ]),
-          )),
-        );
+                    }),
+                  ],
+                ]),
+        ));
       }),
     );
   }
@@ -1106,20 +1089,12 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
 
     final decision = await showDialog<bool>(
       context: context,
-      builder: (ctx) => _urduSafe(AlertDialog(
-        titlePadding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp5, Gsp.sp4, Gsp.sp3, 0),
-        title: Row(children: [
-          Container(
-            width: 32,
-            height: 32,
-            decoration: BoxDecoration(color: _amber.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(Gr.r2)),
-            child: Icon(GIcons.event, size: 18, color: _amber),
-          ),
-          const SizedBox(width: Gsp.sp3),
-          Expanded(child: Text(urdu ? 'رخصت کی درخواست' : 'Leave request', style: GText.h3(c.textPrimary))),
-        ]),
-        content: SizedBox(
-          width: 400,
+      builder: (ctx) => _urduSafe(GmwfDialog(
+        icon: GIcons.event,
+        tone: _amber,
+        title: urdu ? 'رخصت کی درخواست' : 'Leave request',
+        maxWidth: 440,
+        body: SizedBox(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             MadrassaUrduAwareText(name, color: c.textPrimary, size: 16),
             Text('${urdu ? 'رول' : 'Roll'} $roll · $program', style: GText.caption(c.textMuted)),
@@ -1145,11 +1120,10 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
             icon: const Icon(GIcons.cancel, size: 16),
             label: Text(urdu ? 'مسترد' : 'Deny'),
           ),
-          FilledButton.icon(
-            style: FilledButton.styleFrom(backgroundColor: c.success, foregroundColor: c.onBrand),
+          GmwfPrimaryButton(
+            label: urdu ? 'منظور' : 'Approve',
+            icon: GIcons.checkCircle,
             onPressed: () => Navigator.pop(ctx, true),
-            icon: const Icon(GIcons.checkCircle, size: 16),
-            label: Text(urdu ? 'منظور' : 'Approve'),
           ),
         ],
       )),
@@ -1164,10 +1138,12 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
     final urdu = context.isUrdu;
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => _urduSafe(AlertDialog(
-        title: Text(urdu ? 'سب منظور کریں؟' : 'Approve all leave requests?', style: GText.h3(c.textPrimary)),
-        content: SizedBox(
-          width: 400,
+      builder: (ctx) => _urduSafe(GmwfDialog(
+        icon: GIcons.checkCircle,
+        title: urdu ? 'سب منظور کریں؟' : 'Approve all leave requests?',
+        maxWidth: 440,
+        onClose: () => Navigator.pop(ctx, false),
+        body: SizedBox(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Text(
               urdu
@@ -1193,11 +1169,10 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(urdu ? 'واپس' : 'Cancel')),
-          FilledButton.icon(
-            style: FilledButton.styleFrom(backgroundColor: c.success, foregroundColor: c.onBrand),
+          GmwfPrimaryButton(
+            label: urdu ? 'سب منظور' : 'Approve all (${requests.length})',
+            icon: GIcons.checkCircle,
             onPressed: () => Navigator.pop(ctx, true),
-            icon: const Icon(GIcons.checkCircle, size: 16),
-            label: Text(urdu ? 'سب منظور' : 'Approve all (${requests.length})'),
           ),
         ],
       )),
@@ -2774,29 +2749,28 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
 
 
   Widget _buildParaDropdown(BuildContext context, int? selectedValue, bool isEnabled, ValueChanged<int?>? onChanged) {
-    final isDark = Theme.of(context).brightness == Brightness.dark || UserThemeService.isDarkMode(widget.editorName);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6),
       height: 36,
       decoration: BoxDecoration(
-        color: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
-        border: Border.all(color: isDark ? SoftPalette.slate700 : SoftPalette.slate150),
+        color: context.comfort.surface,
+        border: Border.all(color: context.comfort.border),
         borderRadius: BorderRadius.circular(8),
       ),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<int>(
           value: (selectedValue == null || selectedValue == 0) ? null : selectedValue,
-          hint: Text('-', style: TextStyle(color: isDark ? SoftPalette.slate550 : SoftPalette.gray300, fontSize: 12)),
-          icon: Icon(Icons.arrow_drop_down, size: 16, color: context.adapt(SoftPalette.teal550)),
+          hint: Text('-', style: TextStyle(color: context.comfort.textMuted, fontSize: 12)),
+          icon: Icon(Icons.arrow_drop_down, size: 16, color: context.comfort.brand),
           isDense: true,
           isExpanded: true,
-          dropdownColor: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
-          style: TextStyle(fontSize: 12, color: isDark ? SoftPalette.gray50 : SoftPalette.gray900, fontWeight: FontWeight.bold),
+          dropdownColor: context.comfort.surface,
+          style: TextStyle(fontSize: 12, color: context.comfort.textPrimary, fontWeight: FontWeight.bold),
           items: [
             for (int i = 1; i <= 30; i++)
               DropdownMenuItem(
                 value: i,
-                child: Text('$i', style: TextStyle(fontWeight: FontWeight.bold, color: isDark ? SoftPalette.gray50 : SoftPalette.gray900)),
+                child: Text('$i', style: TextStyle(fontWeight: FontWeight.bold, color: context.comfort.textPrimary)),
               ),
           ],
           onChanged: isEnabled ? onChanged : null,
@@ -2806,30 +2780,29 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
   }
 
   Widget _buildRatioDropdown(BuildContext context, String? selectedValue, bool isEnabled, ValueChanged<String?>? onChanged) {
-    final isDark = Theme.of(context).brightness == Brightness.dark || UserThemeService.isDarkMode(widget.editorName);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6),
       height: 36,
       decoration: BoxDecoration(
-        color: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
-        border: Border.all(color: isDark ? SoftPalette.slate700 : SoftPalette.slate150),
+        color: context.comfort.surface,
+        border: Border.all(color: context.comfort.border),
         borderRadius: BorderRadius.circular(8),
       ),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<String>(
           value: (selectedValue == null || selectedValue.isEmpty || selectedValue == '-') ? null : selectedValue,
-          hint: Text('-', style: TextStyle(color: isDark ? SoftPalette.slate550 : SoftPalette.gray300, fontSize: 12)),
-          icon: Icon(Icons.arrow_drop_down, size: 16, color: context.adapt(SoftPalette.teal550)),
+          hint: Text('-', style: TextStyle(color: context.comfort.textMuted, fontSize: 12)),
+          icon: Icon(Icons.arrow_drop_down, size: 16, color: context.comfort.brand),
           isDense: true,
           isExpanded: true,
-          dropdownColor: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
-          style: TextStyle(fontSize: 12, color: isDark ? SoftPalette.gray50 : SoftPalette.gray900, fontWeight: FontWeight.bold),
+          dropdownColor: context.comfort.surface,
+          style: TextStyle(fontSize: 12, color: context.comfort.textPrimary, fontWeight: FontWeight.bold),
           items: [
-            DropdownMenuItem(value: '1/4', child: Text(context.isUrdu ? 'پاؤ' : 'Pao', style: TextStyle(color: isDark ? SoftPalette.gray50 : SoftPalette.gray900))),
-            DropdownMenuItem(value: '1/2', child: Text(context.isUrdu ? 'نصف' : 'Nisf', style: TextStyle(color: isDark ? SoftPalette.gray50 : SoftPalette.gray900))),
-            DropdownMenuItem(value: '3/4', child: Text(context.isUrdu ? 'ثلاثہ' : 'Salasa', style: TextStyle(color: isDark ? SoftPalette.gray50 : SoftPalette.gray900))),
-            DropdownMenuItem(value: '1', child: Text(context.isUrdu ? 'پارہ' : 'Para', style: TextStyle(color: isDark ? SoftPalette.gray50 : SoftPalette.gray900))),
-            DropdownMenuItem(value: 'nahi_sunaya', child: Text(context.isUrdu ? 'نہیں سنایا' : 'Nahi Sunaya', style: TextStyle(color: isDark ? SoftPalette.gray50 : SoftPalette.gray900))),
+            DropdownMenuItem(value: '1/4', child: Text(context.isUrdu ? 'پاؤ' : 'Pao', style: TextStyle(color: context.comfort.textPrimary))),
+            DropdownMenuItem(value: '1/2', child: Text(context.isUrdu ? 'نصف' : 'Nisf', style: TextStyle(color: context.comfort.textPrimary))),
+            DropdownMenuItem(value: '3/4', child: Text(context.isUrdu ? 'ثلاثہ' : 'Salasa', style: TextStyle(color: context.comfort.textPrimary))),
+            DropdownMenuItem(value: '1', child: Text(context.isUrdu ? 'پارہ' : 'Para', style: TextStyle(color: context.comfort.textPrimary))),
+            DropdownMenuItem(value: 'nahi_sunaya', child: Text(context.isUrdu ? 'نہیں سنایا' : 'Nahi Sunaya', style: TextStyle(color: context.comfort.textPrimary))),
           ],
           onChanged: isEnabled ? onChanged : null,
         ),
@@ -2867,7 +2840,7 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
           data: studentCache,
           branchId: _effectiveBranch,
         ));
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'daily_log_view#1'); }
 
       // Always enqueue sync
       await LocalStorageService.enqueueSync({
@@ -2896,7 +2869,7 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
       if (!mounted) return;
       setState(() => _uploadStates[studentId] = PhotoUploadStatus.error);
       AppToast.showSnackBar(context, 
-        SnackBar(content: Text('Failed to update photo: $e'), backgroundColor: SoftPalette.red400),
+        SnackBar(content: Text('Failed to update photo: $e'), backgroundColor: context.comfort.danger),
       );
     }
   }
@@ -2909,13 +2882,12 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
     showDialog(
       context: context,
       builder: (dContext) {
-        return AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: Text(
-            context.isUrdu ? 'سبق کی لائنیں درج کریں' : 'Enter Custom Sabak Lines',
-            style: context.urduStyle(style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-          ),
-          content: TextField(
+        return GmwfDialog(
+          icon: Icons.edit_note_rounded,
+          title: context.isUrdu ? 'سبق کی لائنیں درج کریں' : 'Enter Custom Sabak Lines',
+          maxWidth: 400,
+          onClose: () => Navigator.of(dContext).pop(),
+          body: TextField(
             controller: textCtrl,
             autofocus: true,
             keyboardType: TextInputType.number,
@@ -2924,7 +2896,7 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(8),
-                borderSide: BorderSide(color: dContext.adapt(SoftPalette.teal550), width: 2),
+                borderSide: BorderSide(color: dContext.comfort.brand, width: 2),
               ),
             ),
             onSubmitted: (val) {
@@ -2933,7 +2905,7 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
                 final clamped = newLines.clamp(0, 8640);
                 if (newLines > 8640) {
                   AppToast.showSnackBar(context, 
-                    SnackBar(content: Text(context.isUrdu ? 'زیادہ سے زیادہ 8640 لائنیں (حفظ مکمل)' : 'Maximum 8640 lines (Hifz complete)'), backgroundColor: SoftPalette.amber300),
+                    SnackBar(content: Text(context.isUrdu ? 'زیادہ سے زیادہ 8640 لائنیں (حفظ مکمل)' : 'Maximum 8640 lines (Hifz complete)'), backgroundColor: context.comfort.warning),
                   );
                 }
                 _updateSabakLines(studentId, clamped);
@@ -2946,32 +2918,24 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
               onPressed: () => Navigator.of(dContext).pop(),
               child: Text(
                 context.l.cancel,
-                style: context.urduStyle(style: TextStyle(color: dContext.adapt(SoftPalette.gray350))),
+                style: context.urduStyle(),
               ),
             ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: context.comfort.brand,
-                foregroundColor: SoftPalette.gray50,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-              ),
+            GmwfPrimaryButton(
+              label: context.l.save,
               onPressed: () {
                 final newLines = int.tryParse(textCtrl.text.trim());
                 if (newLines != null && newLines >= 0) {
                   final clamped = newLines.clamp(0, 8640);
                   if (newLines > 8640) {
                     AppToast.showSnackBar(context, 
-                      SnackBar(content: Text(context.isUrdu ? 'زیادہ سے زیادہ 8640 لائنیں (حفظ مکمل)' : 'Maximum 8640 lines (Hifz complete)'), backgroundColor: SoftPalette.amber300),
+                      SnackBar(content: Text(context.isUrdu ? 'زیادہ سے زیادہ 8640 لائنیں (حفظ مکمل)' : 'Maximum 8640 lines (Hifz complete)'), backgroundColor: context.comfort.warning),
                     );
                   }
                   _updateSabakLines(studentId, clamped);
                   Navigator.of(dContext).pop();
                 }
               },
-              child: Text(
-                context.l.save,
-                style: context.urduStyle(),
-              ),
             ),
           ],
         );
@@ -3269,20 +3233,12 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
     showDialog(
       context: context,
       builder: (ctx) {
-        return AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: Row(
-            children: [
-              Icon(Icons.share, color: ctx.adapt(SoftPalette.teal550)),
-              const SizedBox(width: 10),
-              Text(
-                context.isUrdu ? 'روزانہ رپورٹ شیئر کریں' : 'Share Daily Report',
-                style: context.urduStyle(style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-              ),
-            ],
-          ),
-          content: SizedBox(
-            width: 500,
+        return GmwfDialog(
+          icon: Icons.share,
+          title: context.isUrdu ? 'روزانہ رپورٹ شیئر کریں' : 'Share Daily Report',
+          maxWidth: 540,
+          onClose: () => Navigator.of(ctx).pop(),
+          body: SizedBox(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -3291,16 +3247,16 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
                   context.isUrdu 
                       ? 'رپورٹ کا ٹیکسٹ نیچے پیش نظارہ میں دیکھیں۔ آپ اسے کاپی کر سکتے ہیں یا واٹس ایپ پر براہ راست بھیج سکتے ہیں، یا پی ڈی ایف ڈاؤن لوڈ کر سکتے ہیں۔'
                       : 'Preview the report text below. You can copy it, send it directly to WhatsApp, or download/share the PDF.',
-                  style: context.urduStyle(style: TextStyle(fontSize: 13, color: ctx.adapt(SoftPalette.gray350))),
+                  style: context.urduStyle(style: TextStyle(fontSize: 13, color: ctx.comfort.textMuted)),
                 ),
                 const SizedBox(height: 12),
                 Container(
                   height: 200,
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: ctx.adapt(SoftPalette.gray100),
+                    color: ctx.comfort.surfaceSunken,
                     borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: ctx.adapt(SoftPalette.gray150)),
+                    border: Border.all(color: ctx.comfort.border),
                   ),
                   child: SingleChildScrollView(
                     child: SelectableText(
@@ -3312,8 +3268,6 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
               ],
             ),
           ),
-          actionsAlignment: MainAxisAlignment.spaceBetween,
-          actionsPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           actions: [
             OutlinedButton.icon(
               onPressed: () async {
@@ -3338,25 +3292,25 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
                   }
                 }
               },
-              icon: Icon(Icons.picture_as_pdf, color: ctx.adapt(SoftPalette.red400)),
+              icon: Icon(Icons.picture_as_pdf, color: ctx.comfort.danger),
               label: Text(
                 context.isUrdu ? 'پی ڈی ایف رپورٹ' : 'PDF Report',
-                style: context.urduStyle(style: TextStyle(color: ctx.adapt(SoftPalette.red400), fontWeight: FontWeight.bold)),
+                style: context.urduStyle(style: TextStyle(color: ctx.comfort.danger, fontWeight: FontWeight.bold)),
               ),
               style: OutlinedButton.styleFrom(
-                side: BorderSide(color: ctx.adapt(SoftPalette.red400)),
+                side: BorderSide(color: ctx.comfort.danger),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
               ),
             ),
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                IconButton(
-                  tooltip: context.isUrdu ? 'ٹیکسٹ کاپی کریں' : 'Copy Text',
-                  icon: Icon(Icons.copy, color: ctx.adapt(SoftPalette.teal550)),
+                TextButton.icon(
+                  icon: Icon(Icons.copy, size: 16, color: ctx.comfort.brand),
+                  label: Text(context.isUrdu ? 'ٹیکسٹ کاپی کریں' : 'Copy Text', style: context.urduStyle()),
                   onPressed: () {
                     Clipboard.setData(ClipboardData(text: reportText));
-                    AppToast.showSnackBar(context, 
+                    AppToast.showSnackBar(context,
                       SnackBar(content: Text(context.isUrdu ? 'ٹیکسٹ کاپی ہو گیا!' : 'Copied to clipboard!')),
                     );
                   },
@@ -3379,14 +3333,14 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
                       }
                     }
                   },
-                  icon: const FaIcon(FontAwesomeIcons.whatsapp, color: SoftPalette.gray50, size: 16),
+                  icon: FaIcon(FontAwesomeIcons.whatsapp, color: context.comfort.onBrand, size: 16),
                   label: Text(
                     context.isUrdu ? 'واٹس ایپ پر بھیجیں' : 'Send WhatsApp',
                     style: context.urduStyle(style: const TextStyle(fontWeight: FontWeight.bold)),
                   ),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: SoftPalette.green350,
-                    foregroundColor: SoftPalette.gray50,
+                    backgroundColor: context.comfort.success,
+                    foregroundColor: context.comfort.onBrand,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                   ),
                 ),
@@ -3427,7 +3381,7 @@ class SegmentedAttendanceToggle extends StatelessWidget {
     Widget toggle = Container(
       height: 36,
       decoration: BoxDecoration(
-        color: context.adapt(SoftPalette.slate100),
+        color: context.comfort.surfaceSunken,
         borderRadius: BorderRadius.circular(18),
       ),
       padding: const EdgeInsets.all(3),
@@ -3438,7 +3392,7 @@ class SegmentedAttendanceToggle extends StatelessWidget {
             context: context,
             label: 'P',
             isSelected: value == 'present',
-            activeColor: SoftPalette.emerald350, // Emerald green
+            activeColor: context.comfort.success, // Emerald green
             onTap: onChanged == null ? null : () => onChanged!('present'),
           ),
           if (showLeaveSegment) ...[
@@ -3447,7 +3401,7 @@ class SegmentedAttendanceToggle extends StatelessWidget {
               context: context,
               label: 'L',
               isSelected: value == 'leave' || value == 'leave_requested',
-              activeColor: SoftPalette.amber300, // Orange/yellow
+              activeColor: context.comfort.warning, // Orange/yellow
               onTap: (onChanged == null || !canUseLeave) ? null : () => onChanged!('leave'),
             ),
           ],
@@ -3456,7 +3410,7 @@ class SegmentedAttendanceToggle extends StatelessWidget {
             context: context,
             label: 'A',
             isSelected: value == 'absent',
-            activeColor: SoftPalette.red400, // Red
+            activeColor: context.comfort.danger, // Red
             onTap: onChanged == null ? null : () => onChanged!('absent'),
           ),
         ],
@@ -3473,7 +3427,7 @@ class SegmentedAttendanceToggle extends StatelessWidget {
             style: context.urduStyle(
               style: TextStyle(
                 fontSize: 10,
-                color: context.adapt(SoftPalette.slate400),
+                color: context.comfort.textMuted,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -3508,7 +3462,7 @@ class SegmentedAttendanceToggle extends StatelessWidget {
         child: Text(
           label,
           style: TextStyle(
-            color: isSelected ? SoftPalette.gray50 : context.adapt(SoftPalette.slate550),
+            color: isSelected ? context.comfort.onBrand : context.comfort.textSecondary,
             fontWeight: FontWeight.bold,
             fontSize: 13,
           ),
@@ -3541,7 +3495,6 @@ class SegmentedTimingToggle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isUrdu = context.isUrdu;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     final height = isCompact ? 30.0 : 36.0;
     final borderRadius = BorderRadius.circular(height / 2);
@@ -3560,10 +3513,10 @@ class SegmentedTimingToggle extends StatelessWidget {
         child: Container(
           height: height,
           decoration: BoxDecoration(
-            color: context.adapt(SoftPalette.slate100),
+            color: context.comfort.surfaceSunken,
             borderRadius: borderRadius,
             border: Border.all(
-              color: isDark ? SoftPalette.slate700 : SoftPalette.slate200,
+              color: context.comfort.border,
               width: 0.8,
             ),
           ),
@@ -3576,7 +3529,7 @@ class SegmentedTimingToggle extends StatelessWidget {
                 label: context.l.onTime,
                 icon: Icons.check_circle_outline_rounded,
                 isSelected: !isLate,
-                activeColor: SoftPalette.emerald350,
+                activeColor: context.comfort.success,
                 isEnabled: isEnabled,
                 padding: itemPadding,
                 fontSize: fontSize,
@@ -3590,7 +3543,7 @@ class SegmentedTimingToggle extends StatelessWidget {
                 label: context.l.late,
                 icon: Icons.access_time_rounded,
                 isSelected: isLate,
-                activeColor: SoftPalette.amber400,
+                activeColor: context.comfort.warning,
                 isEnabled: isEnabled,
                 padding: itemPadding,
                 fontSize: fontSize,
@@ -3618,29 +3571,29 @@ class SegmentedTimingToggle extends StatelessWidget {
               ? const EdgeInsets.symmetric(horizontal: 7, vertical: 2)
               : const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
           decoration: BoxDecoration(
-            color: context.adapt(SoftPalette.amber300).withValues(alpha: 0.12),
+            color: context.comfort.warning.withValues(alpha: 0.12),
             borderRadius: borderRadius,
             border: Border.all(
-              color: context.adapt(SoftPalette.amber300).withValues(alpha: 0.6),
+              color: context.comfort.warning.withValues(alpha: 0.6),
               width: 0.8,
             ),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.access_time_filled_rounded, size: iconSize, color: context.adapt(SoftPalette.amber400)),
+              Icon(Icons.access_time_filled_rounded, size: iconSize, color: context.comfort.warning),
               const SizedBox(width: 4),
               Text(
                 arrivalTime ?? '',
                 style: TextStyle(
                   fontSize: fontSize,
                   fontWeight: FontWeight.bold,
-                  color: context.adapt(SoftPalette.amber400),
+                  color: context.comfort.warning,
                 ),
               ),
               if (onPickTime != null && isEnabled) ...[
                 const SizedBox(width: 3),
-                Icon(Icons.edit_rounded, size: iconSize - 1, color: context.adapt(SoftPalette.amber400)),
+                Icon(Icons.edit_rounded, size: iconSize - 1, color: context.comfort.warning),
               ],
             ],
           ),
@@ -3669,7 +3622,7 @@ class SegmentedTimingToggle extends StatelessWidget {
             style: context.urduStyle(
               style: TextStyle(
                 fontSize: 10,
-                color: context.adapt(SoftPalette.slate400),
+                color: context.comfort.textMuted,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -3724,15 +3677,15 @@ class SegmentedTimingToggle extends StatelessWidget {
               icon,
               size: iconSize,
               color: isSelected
-                  ? SoftPalette.gray50
-                  : context.adapt(SoftPalette.slate550),
+                  ? context.comfort.onBrand
+                  : context.comfort.textSecondary,
             ),
             const SizedBox(width: 4),
             Text(
               label,
               style: context.urduStyle(
                 style: TextStyle(
-                  color: isSelected ? SoftPalette.gray50 : context.adapt(SoftPalette.slate550),
+                  color: isSelected ? context.comfort.onBrand : context.comfort.textSecondary,
                   fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
                   fontSize: fontSize,
                 ),
@@ -3818,17 +3771,17 @@ class _StudentLogCard extends StatelessWidget {
           final isPm = timeStr.toLowerCase().contains('pm');
           return TimeOfDay(hour: isPm && h < 12 ? h + 12 : h, minute: m);
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'daily_log_view#2'); }
       return TimeOfDay.now();
     }
   }
 
-  Widget _actionButton(String label, Color color, VoidCallback onTap) {
+  Widget _actionButton(BuildContext context, String label, Color color, VoidCallback onTap) {
     return ElevatedButton(
       onPressed: onTap,
       style: ElevatedButton.styleFrom(
         backgroundColor: color,
-        foregroundColor: SoftPalette.gray50,
+        foregroundColor: context.comfort.onBrand,
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         minimumSize: Size.zero,
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -3838,7 +3791,7 @@ class _StudentLogCard extends StatelessWidget {
     );
   }
 
-  Widget _attButton(String label, bool active, Color color, VoidCallback onTap, {bool isDark = false}) {
+  Widget _attButton(BuildContext context, String label, bool active, Color color, VoidCallback onTap, {bool isDark = false}) {
     return GestureDetector(
       onTap: onTap,
       child: AnimatedContainer(
@@ -3847,14 +3800,14 @@ class _StudentLogCard extends StatelessWidget {
         width: 32,
         height: 32,
         decoration: BoxDecoration(
-          color: active ? color : (isDark ? SoftPalette.slate700 : SoftPalette.gray150),
+          color: active ? color : context.comfort.border,
           borderRadius: BorderRadius.circular(8),
         ),
         alignment: Alignment.center,
         child: Text(
           label,
           style: TextStyle(
-            color: active ? SoftPalette.gray50 : (isDark ? SoftPalette.slate350 : SoftPalette.gray350),
+            color: active ? context.comfort.onBrand : context.comfort.textMuted,
             fontWeight: FontWeight.bold,
             fontSize: 13,
           ),
@@ -3869,7 +3822,7 @@ class _StudentLogCard extends StatelessWidget {
       children: [
         Text(
           label,
-          style: context.urduStyle(style: TextStyle(fontSize: 10, color: isDark ? SoftPalette.slate350 : SoftPalette.slate400, fontWeight: FontWeight.w600)),
+          style: context.urduStyle(style: TextStyle(fontSize: 10, color: context.comfort.textSecondary, fontWeight: FontWeight.w600)),
         ),
         const SizedBox(height: 2),
         Transform.scale(
@@ -3877,10 +3830,10 @@ class _StudentLogCard extends StatelessWidget {
           child: Switch(
             value: val,
             onChanged: onChanged,
-            activeThumbColor: activeColor ?? SoftPalette.sky400,
-            activeTrackColor: trackColor ?? (activeColor ?? SoftPalette.sky400).withValues(alpha: 0.4),
-            inactiveThumbColor: isDark ? SoftPalette.slate550 : SoftPalette.gray300,
-            inactiveTrackColor: isDark ? SoftPalette.slate700 : SoftPalette.gray150,
+            activeThumbColor: activeColor ?? context.comfort.info,
+            activeTrackColor: trackColor ?? (activeColor ?? context.comfort.info).withValues(alpha: 0.4),
+            inactiveThumbColor: context.comfort.textMuted,
+            inactiveTrackColor: context.comfort.border,
             materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
         ),
@@ -3894,13 +3847,13 @@ class _StudentLogCard extends StatelessWidget {
       children: [
         Text(
           context.isUrdu ? 'سبق (لائنیں)' : 'Sabak (Lines)',
-          style: context.urduStyle(style: TextStyle(fontSize: 11, color: isDark ? SoftPalette.slate350 : SoftPalette.slate600, fontWeight: FontWeight.bold)),
+          style: context.urduStyle(style: TextStyle(fontSize: 11, color: context.comfort.textSecondary, fontWeight: FontWeight.bold)),
         ),
         const SizedBox(height: 4),
         Row(
           children: [
             IconButton(
-              icon: Icon(Icons.remove_circle_outline, color: context.adapt(SoftPalette.red500), size: 20),
+              icon: Icon(Icons.remove_circle_outline, color: context.comfort.danger, size: 20),
               onPressed: (isReadOnly || lines == 0)
                   ? null
                   : () {
@@ -3920,21 +3873,21 @@ class _StudentLogCard extends StatelessWidget {
                 child: Container(
                   height: 36,
                   decoration: BoxDecoration(
-                    color: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
-                    border: Border.all(color: isDark ? SoftPalette.slate700 : SoftPalette.slate150),
+                    color: context.comfort.surface,
+                    border: Border.all(color: context.comfort.border),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   alignment: Alignment.center,
                   child: Text(
                     '$lines',
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: isDark ? SoftPalette.gray50 : SoftPalette.gray900),
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: context.comfort.textPrimary),
                   ),
                 ),
               ),
             ),
             const SizedBox(width: 8),
             IconButton(
-              icon: Icon(Icons.add_circle_outline, color: (isReadOnly || lines >= 8640) ? context.adapt(SoftPalette.gray350) : context.adapt(SoftPalette.green550), size: 20),
+              icon: Icon(Icons.add_circle_outline, color: (isReadOnly || lines >= 8640) ? context.comfort.textMuted : context.comfort.success, size: 20),
               onPressed: (isReadOnly || lines >= 8640)
                   ? null
                   : () {
@@ -3959,7 +3912,7 @@ class _StudentLogCard extends StatelessWidget {
       children: [
         Text(
           context.isUrdu ? 'سبکی (پارہ / تناسب)' : 'Sabki (Para / Ratio)',
-          style: context.urduStyle(style: TextStyle(fontSize: 11, color: isDark ? SoftPalette.slate350 : SoftPalette.slate600, fontWeight: FontWeight.bold)),
+          style: context.urduStyle(style: TextStyle(fontSize: 11, color: context.comfort.textSecondary, fontWeight: FontWeight.bold)),
         ),
         const SizedBox(height: 4),
         Row(
@@ -3989,7 +3942,7 @@ class _StudentLogCard extends StatelessWidget {
       children: [
         Text(
           context.isUrdu ? 'منزل (پارہ / تناسب)' : 'Manzil (Para / Ratio)',
-          style: context.urduStyle(style: TextStyle(fontSize: 11, color: isDark ? SoftPalette.slate350 : SoftPalette.slate600, fontWeight: FontWeight.bold)),
+          style: context.urduStyle(style: TextStyle(fontSize: 11, color: context.comfort.textSecondary, fontWeight: FontWeight.bold)),
         ),
         const SizedBox(height: 4),
         Row(
@@ -4025,7 +3978,7 @@ class _StudentLogCard extends StatelessWidget {
           style: context.urduStyle(
             style: TextStyle(
               fontSize: 11,
-              color: isDark ? SoftPalette.slate350 : SoftPalette.slate600,
+              color: context.comfort.textSecondary,
               fontWeight: FontWeight.bold,
             ),
           ),
@@ -4046,8 +3999,8 @@ class _StudentLogCard extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 6),
                 height: 36,
                 decoration: BoxDecoration(
-                  color: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
-                  border: Border.all(color: isDark ? SoftPalette.slate700 : SoftPalette.slate150),
+                  color: context.comfort.surface,
+                  border: Border.all(color: context.comfort.border),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: DropdownButtonHideUnderline(
@@ -4055,26 +4008,26 @@ class _StudentLogCard extends StatelessWidget {
                     value: rukuStr,
                     hint: Text(
                       '-',
-                      style: TextStyle(color: isDark ? SoftPalette.slate550 : SoftPalette.gray300, fontSize: 12),
+                      style: TextStyle(color: context.comfort.textMuted, fontSize: 12),
                     ),
-                    icon: Icon(Icons.arrow_drop_down, size: 16, color: context.adapt(SoftPalette.teal550)),
+                    icon: Icon(Icons.arrow_drop_down, size: 16, color: context.comfort.brand),
                     isDense: true,
                     isExpanded: true,
-                    dropdownColor: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
-                    style: TextStyle(fontSize: 12, color: isDark ? SoftPalette.gray50 : SoftPalette.gray900, fontWeight: FontWeight.bold),
+                    dropdownColor: context.comfort.surface,
+                    style: TextStyle(fontSize: 12, color: context.comfort.textPrimary, fontWeight: FontWeight.bold),
                     items: [
                       DropdownMenuItem<String>(
                         value: null,
                         child: Text(
                           '-',
-                          style: TextStyle(color: isDark ? SoftPalette.slate550 : SoftPalette.gray350),
+                          style: TextStyle(color: context.comfort.textMuted),
                         ),
                       ),
                       DropdownMenuItem<String>(
                         value: 'nahi_sunaya',
                         child: Text(
                           context.isUrdu ? 'نہیں سنایا' : 'Nahi Sunaya',
-                          style: TextStyle(color: context.adapt(SoftPalette.red500)),
+                          style: TextStyle(color: context.comfort.danger),
                         ),
                       ),
                       for (int i = 1; i <= 40; i++)
@@ -4082,7 +4035,7 @@ class _StudentLogCard extends StatelessWidget {
                           value: '$i',
                           child: Text(
                             context.isUrdu ? '$i رُكوع' : '$i Ruku',
-                            style: TextStyle(fontWeight: FontWeight.bold, color: isDark ? SoftPalette.gray50 : SoftPalette.slate900),
+                            style: TextStyle(fontWeight: FontWeight.bold, color: context.comfort.textPrimary),
                           ),
                         ),
                     ],
@@ -4111,28 +4064,13 @@ class _StudentLogCard extends StatelessWidget {
         return StatefulBuilder(
           builder: (dialogCtx, setDialogState) {
             final isUrdu = ctx.isUrdu;
-            return AlertDialog(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              title: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: dialogCtx.adapt(SoftPalette.amber200).withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Icon(Icons.undo_rounded, color: dialogCtx.adapt(SoftPalette.orange350), size: 22),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      isUrdu ? 'قاعدہ تکمیل منسوخ کریں' : 'Revert Qaida Completion',
-                      style: ctx.urduStyle(style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                    ),
-                  ),
-                ],
-              ),
-              content: Column(
+            return GmwfDialog(
+              icon: Icons.undo_rounded,
+              tone: dialogCtx.comfort.warning,
+              title: isUrdu ? 'قاعدہ تکمیل منسوخ کریں' : 'Revert Qaida Completion',
+              maxWidth: 460,
+              onClose: () => Navigator.pop(ctx, false),
+              body: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -4140,43 +4078,27 @@ class _StudentLogCard extends StatelessWidget {
                     isUrdu
                         ? 'کیا آپ $studentName کے لیے قاعدہ کی تکمیل منسوخ کرنا چاہتے ہیں؟ موجودہ تختی / سبق منتخب کریں:'
                         : 'Revert Qaida completion for $studentName back to active learning. Select the current lesson:',
-                    style: ctx.urduStyle(style: TextStyle(fontSize: 13, color: dialogCtx.adapt(SoftPalette.gray900A87))),
+                    style: ctx.urduStyle(style: TextStyle(fontSize: 13, color: dialogCtx.comfort.textPrimary)),
                   ),
                   const SizedBox(height: 16),
                   Text(
                     isUrdu ? 'سبق / تختی:' : 'Qaida Lesson (1–21):',
-                    style: ctx.urduStyle(style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: dialogCtx.adapt(SoftPalette.gray350))),
+                    style: ctx.urduStyle(style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: dialogCtx.comfort.textMuted)),
                   ),
                   const SizedBox(height: 6),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    decoration: BoxDecoration(
-                      border: Border.all(color: dialogCtx.adapt(SoftPalette.gray150)),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButton<String>(
-                        value: selectedLesson,
-                        isExpanded: true,
-                        items: [
-                          for (int i = 21; i >= 1; i--)
-                            DropdownMenuItem<String>(
-                              value: '$i',
-                              child: Text(
-                                isUrdu ? 'سبق $i (تختی $i)' : 'Lesson $i',
-                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                              ),
-                            ),
-                        ],
-                        onChanged: (val) {
-                          if (val != null) {
-                            setDialogState(() {
-                              selectedLesson = val;
-                            });
-                          }
-                        },
-                      ),
-                    ),
+                  GmwfSelect<String>(
+                    label: isUrdu ? 'سبق' : 'Lesson',
+                    showLabel: false,
+                    value: selectedLesson,
+                    items: [
+                      for (int i = 21; i >= 1; i--)
+                        GmwfSelectItem<String>('$i', isUrdu ? 'سبق $i (تختی $i)' : 'Lesson $i'),
+                    ],
+                    onChanged: (val) {
+                      setDialogState(() {
+                        selectedLesson = val;
+                      });
+                    },
                   ),
                 ],
               ),
@@ -4185,14 +4107,9 @@ class _StudentLogCard extends StatelessWidget {
                   onPressed: () => Navigator.pop(ctx, false),
                   child: Text(isUrdu ? 'منسوخ' : 'Cancel'),
                 ),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: SoftPalette.orange350,
-                    foregroundColor: SoftPalette.gray50,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  ),
+                GmwfPrimaryButton(
+                  label: isUrdu ? 'منسوخ اور محفوظ کریں' : 'Revert & Continue',
                   onPressed: () => Navigator.pop(ctx, true),
-                  child: Text(isUrdu ? 'منسوخ اور محفوظ کریں' : 'Revert & Continue'),
                 ),
               ],
             );
@@ -4239,7 +4156,7 @@ class _StudentLogCard extends StatelessWidget {
                   ? '$studentName کے لیے قاعدہ تکمیل منسوخ ہو گئی (سبق $selectedLesson)'
                   : 'Qaida completed reverted for $studentName (Lesson $selectedLesson)',
             ),
-            backgroundColor: SoftPalette.orange350,
+            backgroundColor: context.comfort.warning,
           ),
         );
       }
@@ -4259,7 +4176,7 @@ class _StudentLogCard extends StatelessWidget {
                 style: context.urduStyle(
                   style: TextStyle(
                     fontSize: 11,
-                    color: isDark ? SoftPalette.slate350 : SoftPalette.slate600,
+                    color: context.comfort.textSecondary,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
@@ -4273,14 +4190,14 @@ class _StudentLogCard extends StatelessWidget {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.undo_rounded, size: 11, color: context.adapt(SoftPalette.orange350)),
+                        Icon(Icons.undo_rounded, size: 11, color: context.comfort.warning),
                         const SizedBox(width: 2),
                         Text(
                           context.isUrdu ? 'واپس کریں' : 'Revert',
                           style: TextStyle(
                             fontSize: 10,
                             fontWeight: FontWeight.bold,
-                            color: context.adapt(SoftPalette.orange350),
+                            color: context.comfort.warning,
                           ),
                         ),
                       ],
@@ -4294,13 +4211,13 @@ class _StudentLogCard extends StatelessWidget {
             height: 36,
             padding: const EdgeInsets.symmetric(horizontal: 8),
             decoration: BoxDecoration(
-              color: isDark ? SoftPalette.emerald700.withValues(alpha: 0.3) : SoftPalette.emerald50,
+              color: context.comfort.successBg,
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: context.adapt(SoftPalette.emerald350).withValues(alpha: 0.5)),
+              border: Border.all(color: context.comfort.success.withValues(alpha: 0.5)),
             ),
             child: Row(
               children: [
-                Icon(Icons.check_circle_rounded, color: context.adapt(SoftPalette.emerald350), size: 16),
+                Icon(Icons.check_circle_rounded, color: context.comfort.success, size: 16),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
@@ -4308,7 +4225,7 @@ class _StudentLogCard extends StatelessWidget {
                     style: TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 12,
-                      color: context.adapt(SoftPalette.emerald500),
+                      color: context.comfort.success,
                     ),
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -4322,21 +4239,21 @@ class _StudentLogCard extends StatelessWidget {
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
                         decoration: BoxDecoration(
-                          color: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
+                          color: context.comfort.surface,
                           borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: context.adapt(SoftPalette.amber300).withValues(alpha: 0.5)),
+                          border: Border.all(color: context.comfort.warning.withValues(alpha: 0.5)),
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(Icons.undo_rounded, size: 12, color: context.adapt(SoftPalette.orange350)),
+                            Icon(Icons.undo_rounded, size: 12, color: context.comfort.warning),
                             const SizedBox(width: 3),
                             Text(
                               context.isUrdu ? 'منسوخ' : 'Revert',
                               style: TextStyle(
                                 fontSize: 10.5,
                                 fontWeight: FontWeight.bold,
-                                color: context.adapt(SoftPalette.orange350),
+                                color: context.comfort.warning,
                               ),
                             ),
                           ],
@@ -4363,7 +4280,7 @@ class _StudentLogCard extends StatelessWidget {
           style: context.urduStyle(
             style: TextStyle(
               fontSize: 11,
-              color: isDark ? SoftPalette.slate350 : SoftPalette.slate600,
+              color: context.comfort.textSecondary,
               fontWeight: FontWeight.bold,
             ),
           ),
@@ -4373,8 +4290,8 @@ class _StudentLogCard extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 8),
           height: 36,
           decoration: BoxDecoration(
-            color: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
-            border: Border.all(color: isDark ? SoftPalette.slate700 : SoftPalette.slate150),
+            color: context.comfort.surface,
+            border: Border.all(color: context.comfort.border),
             borderRadius: BorderRadius.circular(8),
           ),
           child: DropdownButtonHideUnderline(
@@ -4382,19 +4299,19 @@ class _StudentLogCard extends StatelessWidget {
               value: (currentVal == 'completed') ? null : currentVal,
               hint: Text(
                 context.isUrdu ? 'سبق منتخب کریں' : 'Select Lesson',
-                style: TextStyle(color: isDark ? SoftPalette.slate550 : SoftPalette.gray300, fontSize: 12),
+                style: TextStyle(color: context.comfort.textMuted, fontSize: 12),
               ),
-              icon: Icon(Icons.arrow_drop_down, size: 16, color: context.adapt(SoftPalette.teal550)),
+              icon: Icon(Icons.arrow_drop_down, size: 16, color: context.comfort.brand),
               isDense: true,
               isExpanded: true,
-              dropdownColor: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
-              style: TextStyle(fontSize: 12, color: isDark ? SoftPalette.gray50 : SoftPalette.gray900, fontWeight: FontWeight.bold),
+              dropdownColor: context.comfort.surface,
+              style: TextStyle(fontSize: 12, color: context.comfort.textPrimary, fontWeight: FontWeight.bold),
               items: [
                 DropdownMenuItem<String>(
                   value: null,
                   child: Text(
                     context.isUrdu ? '— کوئی سبق نہیں —' : '— No Lesson —',
-                    style: TextStyle(color: isDark ? SoftPalette.slate550 : SoftPalette.gray350),
+                    style: TextStyle(color: context.comfort.textMuted),
                   ),
                 ),
                 for (int i = 1; i <= 21; i++)
@@ -4402,18 +4319,18 @@ class _StudentLogCard extends StatelessWidget {
                     value: '$i',
                     child: Text(
                       context.isUrdu ? 'سبق $i (تختی $i)' : 'Lesson $i',
-                      style: TextStyle(fontWeight: FontWeight.bold, color: isDark ? SoftPalette.gray50 : SoftPalette.slate900),
+                      style: TextStyle(fontWeight: FontWeight.bold, color: context.comfort.textPrimary),
                     ),
                   ),
                 DropdownMenuItem<String>(
                   value: 'completed',
                   child: Row(
                     children: [
-                      Icon(Icons.verified_rounded, color: context.adapt(SoftPalette.emerald350), size: 16),
+                      Icon(Icons.verified_rounded, color: context.comfort.success, size: 16),
                       const SizedBox(width: 6),
                       Text(
                         context.isUrdu ? '🏆 مکمل (Completed)' : '🏆 Completed',
-                        style: TextStyle(fontWeight: FontWeight.bold, color: context.adapt(SoftPalette.emerald500)),
+                        style: TextStyle(fontWeight: FontWeight.bold, color: context.comfort.success),
                       ),
                     ],
                   ),
@@ -4470,13 +4387,13 @@ class _StudentLogCard extends StatelessWidget {
       width: 32,
       height: 32,
       decoration: BoxDecoration(
-        color: context.adapt(SoftPalette.teal100m),
+        color: context.comfort.brandSoft,
         shape: BoxShape.circle,
       ),
       alignment: Alignment.center,
       child: Text(
         name.isNotEmpty ? name[0].toUpperCase() : '?',
-        style: TextStyle(color: context.adapt(SoftPalette.teal550), fontWeight: FontWeight.bold, fontSize: 13),
+        style: TextStyle(color: context.comfort.brand, fontWeight: FontWeight.bold, fontSize: 13),
       ),
     );
   }
@@ -4490,10 +4407,10 @@ class _StudentLogCard extends StatelessWidget {
       builder: (context, log, child) {
         final theme = Theme.of(context);
         final isDark = theme.brightness == Brightness.dark || UserThemeService.isDarkMode(editorRole);
-        final cardBg = isDark ? SoftPalette.slate800 : SoftPalette.gray50;
-        final borderColor = isDark ? SoftPalette.slate700 : SoftPalette.slate150;
-        final textPrimary = isDark ? SoftPalette.gray50 : SoftPalette.gray900;
-        final textMuted = isDark ? SoftPalette.slate350 : SoftPalette.gray350;
+        final cardBg = context.comfort.surface;
+        final borderColor = context.comfort.border;
+        final textPrimary = context.comfort.textPrimary;
+        final textMuted = context.comfort.textMuted;
 
         final studentData = student;
         final sId = student['id'] ?? '';
@@ -4559,7 +4476,7 @@ class _StudentLogCard extends StatelessWidget {
           avatarWidget = SizedBox(
             width: 32,
             height: 32,
-            child: CircularProgressIndicator(strokeWidth: 2, color: context.adapt(SoftPalette.teal550)),
+            child: CircularProgressIndicator(strokeWidth: 2, color: context.comfort.brand),
           );
         } else {
           final str = photoUrl?.toString().trim();
@@ -4607,7 +4524,7 @@ class _StudentLogCard extends StatelessWidget {
                       Align(
                         alignment: Alignment.topRight,
                         child: IconButton(
-                          icon: const Icon(Icons.close, color: SoftPalette.gray50, size: 28),
+                          icon: Icon(Icons.close, color: context.comfort.onBrand, size: 28),
                           onPressed: () => Navigator.of(context).pop(),
                         ),
                       ),
@@ -4623,8 +4540,8 @@ class _StudentLogCard extends StatelessWidget {
                       const SizedBox(height: 16),
                       TextButton.icon(
                         style: TextButton.styleFrom(
-                          foregroundColor: SoftPalette.gray50,
-                          backgroundColor: SoftPalette.gray900.withValues(alpha: 0.5),
+                          foregroundColor: context.comfort.onBrand,
+                          backgroundColor: Theme.of(context).shadowColor.withValues(alpha: 0.5),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
                         ),
@@ -4653,18 +4570,18 @@ class _StudentLogCard extends StatelessWidget {
             margin: const EdgeInsets.only(left: 6, right: 6),
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
             decoration: BoxDecoration(
-              color: context.adapt(SoftPalette.green100m),
+              color: context.comfort.successBg,
               borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: context.adapt(SoftPalette.green550), width: 1),
+              border: Border.all(color: context.comfort.success, width: 1),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.stars_rounded, color: context.adapt(SoftPalette.amber200), size: 12),
+                Icon(Icons.stars_rounded, color: context.comfort.warning, size: 12),
                 const SizedBox(width: 3),
                 Text(
                   context.isUrdu ? 'حفظ مکمل! 🎉' : 'Hifz Complete! 🎉',
-                  style: TextStyle(color: context.adapt(SoftPalette.green550), fontSize: 10, fontWeight: FontWeight.bold),
+                  style: TextStyle(color: context.comfort.success, fontSize: 10, fontWeight: FontWeight.bold),
                 ),
               ],
             ),
@@ -4674,18 +4591,18 @@ class _StudentLogCard extends StatelessWidget {
             margin: const EdgeInsets.only(left: 6, right: 6),
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
             decoration: BoxDecoration(
-              color: context.adapt(SoftPalette.amber100m),
+              color: context.comfort.warningBg,
               borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: context.adapt(SoftPalette.amber300), width: 1),
+              border: Border.all(color: context.comfort.warning, width: 1),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.auto_awesome, color: context.adapt(SoftPalette.amber300), size: 12),
+                Icon(Icons.auto_awesome, color: context.comfort.warning, size: 12),
                 const SizedBox(width: 3),
                 Text(
                   context.isUrdu ? 'حفظ مکمل ہونے والا ہے! 🌟' : 'Nearing Hifz! 🌟',
-                  style: TextStyle(color: context.adapt(SoftPalette.amber300), fontSize: 10, fontWeight: FontWeight.bold),
+                  style: TextStyle(color: context.comfort.warning, fontSize: 10, fontWeight: FontWeight.bold),
                 ),
               ],
             ),
@@ -4705,7 +4622,7 @@ class _StudentLogCard extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 4.5, vertical: 1.5),
             decoration: BoxDecoration(
-              color: isFemale ? context.adapt(SoftPalette.red500).withValues(alpha: 0.12) : context.adapt(SoftPalette.blue400).withValues(alpha: 0.12),
+              color: isFemale ? context.comfort.danger.withValues(alpha: 0.12) : context.comfort.info.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(4),
             ),
             child: Text(
@@ -4713,14 +4630,14 @@ class _StudentLogCard extends StatelessWidget {
               style: TextStyle(
                 fontSize: 9,
                 fontWeight: FontWeight.bold,
-                color: isFemale ? context.adapt(SoftPalette.pink550) : context.adapt(SoftPalette.blue500),
+                color: isFemale ? context.comfort.danger : context.comfort.info,
               ),
             ),
           ),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 4.5, vertical: 1.5),
             decoration: BoxDecoration(
-              color: context.adapt(SoftPalette.teal550).withValues(alpha: 0.1),
+              color: context.comfort.brand.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(4),
             ),
             child: Text(
@@ -4730,7 +4647,7 @@ class _StudentLogCard extends StatelessWidget {
               style: TextStyle(
                 fontSize: 9,
                 fontWeight: FontWeight.bold,
-                color: context.adapt(SoftPalette.teal550),
+                color: context.comfort.brand,
               ),
             ),
           ),
@@ -4739,8 +4656,8 @@ class _StudentLogCard extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 4.5, vertical: 1.5),
               decoration: BoxDecoration(
                 color: isStudentNazra
-                    ? context.adapt(SoftPalette.teal500).withValues(alpha: 0.12)
-                    : context.adapt(SoftPalette.violet550).withValues(alpha: 0.12),
+                    ? context.comfort.brand.withValues(alpha: 0.12)
+                    : context.comfort.info.withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(4),
               ),
               child: Text(
@@ -4748,7 +4665,7 @@ class _StudentLogCard extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 9,
                   fontWeight: FontWeight.bold,
-                  color: isStudentNazra ? context.adapt(SoftPalette.teal550) : context.adapt(SoftPalette.violet550),
+                  color: isStudentNazra ? context.comfort.brand : context.comfort.info,
                 ),
               ),
             ),
@@ -4756,7 +4673,7 @@ class _StudentLogCard extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 4.5, vertical: 1.5),
               decoration: BoxDecoration(
-                color: context.adapt(SoftPalette.emerald350).withValues(alpha: 0.12),
+                color: context.comfort.success.withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(4),
               ),
               child: Text(
@@ -4764,7 +4681,7 @@ class _StudentLogCard extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 9,
                   fontWeight: FontWeight.bold,
-                  color: context.adapt(SoftPalette.emerald500),
+                  color: context.comfort.success,
                 ),
               ),
             ),
@@ -4853,7 +4770,7 @@ class _StudentLogCard extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 IconButton(
-                  icon: FaIcon(FontAwesomeIcons.whatsapp, color: context.adapt(SoftPalette.green350), size: 19),
+                  icon: FaIcon(FontAwesomeIcons.whatsapp, color: context.comfort.success, size: 19),
                   onPressed: () => onSendWhatsApp(student, log),
                   tooltip: 'Send WhatsApp report',
                   padding: EdgeInsets.zero,
@@ -4861,9 +4778,9 @@ class _StudentLogCard extends StatelessWidget {
                 ),
                 if (isPtmDay) ...[
                   const SizedBox(width: 6),
-                  _attButton('J', log['ptm'] == true, SoftPalette.green550, isReadOnly ? () {} : () => onUpdateLocal(sId, 'ptm', true), isDark: isDark),
+                  _attButton(context, 'J', log['ptm'] == true, context.comfort.success, isReadOnly ? () {} : () => onUpdateLocal(sId, 'ptm', true), isDark: isDark),
                   const SizedBox(width: 4),
-                  _attButton('M', log['ptm'] == false, SoftPalette.red500, isReadOnly ? () {} : () => onUpdateLocal(sId, 'ptm', false), isDark: isDark),
+                  _attButton(context, 'M', log['ptm'] == false, context.comfort.danger, isReadOnly ? () {} : () => onUpdateLocal(sId, 'ptm', false), isDark: isDark),
                 ],
               ],
             ),
@@ -4878,9 +4795,9 @@ class _StudentLogCard extends StatelessWidget {
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                   decoration: BoxDecoration(
-                    color: context.adapt(SoftPalette.yellow50),
+                    color: context.comfort.warningBg,
                     borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: context.adapt(SoftPalette.yellow200)),
+                    border: Border.all(color: context.comfort.warning),
                   ),
                   child: Row(
                     children: [
@@ -4890,12 +4807,12 @@ class _StudentLogCard extends StatelessWidget {
                           children: [
                             Text(
                               context.isUrdu ? 'رخصت کی درخواست' : 'Leave Request',
-                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: context.adapt(SoftPalette.orange350), fontFamily: context.isUrdu ? 'Noori' : null),
+                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: context.comfort.warning, fontFamily: context.isUrdu ? 'Noori' : null),
                             ),
                             if (log['leaveReason'] != null && log['leaveReason'].toString().isNotEmpty)
                               Text(
                                 log['leaveReason'].toString(),
-                                style: TextStyle(fontSize: 11, color: context.adapt(SoftPalette.gray900A87)),
+                                style: TextStyle(fontSize: 11, color: context.comfort.textPrimary),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
@@ -4903,11 +4820,11 @@ class _StudentLogCard extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      _actionButton(context.isUrdu ? 'منظور' : 'Approve', SoftPalette.green400, isReadOnly ? () {} : () {
+                      _actionButton(context, context.isUrdu ? 'منظور' : 'Approve', context.comfort.success, isReadOnly ? () {} : () {
                         onDecideLeave(sId, approve: true);
                       }),
                       const SizedBox(width: 6),
-                      _actionButton(context.isUrdu ? 'مسترد' : 'Deny', SoftPalette.red400, isReadOnly ? () {} : () {
+                      _actionButton(context, context.isUrdu ? 'مسترد' : 'Deny', context.comfort.danger, isReadOnly ? () {} : () {
                         onDecideLeave(sId, approve: false);
                       }),
                     ],
@@ -4934,8 +4851,8 @@ class _StudentLogCard extends StatelessWidget {
                 context.l.parentReplied,
                 msg,
                 isReadOnly ? null : (v) => onUpdateLocal(sId, 'parentReplied', v),
-                activeColor: SoftPalette.amber300,
-                trackColor: SoftPalette.amber200,
+                activeColor: context.comfort.warning,
+                trackColor: context.comfort.warning,
                 isDark: isDark,
               ),
             ]
@@ -4976,9 +4893,9 @@ class _StudentLogCard extends StatelessWidget {
                       margin: const EdgeInsets.only(top: 4),
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                       decoration: BoxDecoration(
-                        color: context.adapt(SoftPalette.yellow50),
+                        color: context.comfort.warningBg,
                         borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: context.adapt(SoftPalette.yellow200)),
+                        border: Border.all(color: context.comfort.warning),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -4986,12 +4903,12 @@ class _StudentLogCard extends StatelessWidget {
                         children: [
                           Row(
                             children: [
-                              Icon(Icons.event_note_rounded, size: 14, color: context.adapt(SoftPalette.orange350)),
+                              Icon(Icons.event_note_rounded, size: 14, color: context.comfort.warning),
                               const SizedBox(width: 4),
                               Expanded(
                                 child: Text(
                                   'Parent Requested Leave: "${log['leaveReason'] ?? "No reason"}"',
-                                  style: TextStyle(fontSize: 11.5, color: context.adapt(SoftPalette.orange350), fontWeight: FontWeight.bold),
+                                  style: TextStyle(fontSize: 11.5, color: context.comfort.warning, fontWeight: FontWeight.bold),
                                 ),
                               ),
                             ],
@@ -4999,11 +4916,11 @@ class _StudentLogCard extends StatelessWidget {
                           const SizedBox(height: 4),
                           Row(
                             children: [
-                              _actionButton('Allow Leave', SoftPalette.green400, isReadOnly ? () {} : () {
+                              _actionButton(context, 'Allow Leave', context.comfort.success, isReadOnly ? () {} : () {
                                 onDecideLeave(sId, approve: true);
                               }),
                               const SizedBox(width: 8),
-                              _actionButton('Decline', SoftPalette.red400, isReadOnly ? () {} : () {
+                              _actionButton(context, 'Decline', context.comfort.danger, isReadOnly ? () {} : () {
                                 onDecideLeave(sId, approve: false);
                               }),
                             ],
@@ -5016,19 +4933,19 @@ class _StudentLogCard extends StatelessWidget {
                       margin: const EdgeInsets.only(top: 4),
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                       decoration: BoxDecoration(
-                        color: context.adapt(SoftPalette.green100m),
+                        color: context.comfort.successBg,
                         borderRadius: BorderRadius.circular(4),
-                        border: Border.all(color: context.adapt(SoftPalette.green300)),
+                        border: Border.all(color: context.comfort.success),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.check_circle_rounded, size: 14, color: context.adapt(SoftPalette.green550)),
+                          Icon(Icons.check_circle_rounded, size: 14, color: context.comfort.success),
                           const SizedBox(width: 4),
                           Expanded(
                             child: Text(
                               'Leave Approved: "${log['leaveReason'] ?? "Granted"}"',
-                              style: TextStyle(fontSize: 11, color: context.adapt(SoftPalette.green600), fontWeight: FontWeight.bold),
+                              style: TextStyle(fontSize: 11, color: context.comfort.success, fontWeight: FontWeight.bold),
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
@@ -5041,19 +4958,19 @@ class _StudentLogCard extends StatelessWidget {
                       margin: const EdgeInsets.only(top: 4),
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                       decoration: BoxDecoration(
-                        color: context.adapt(SoftPalette.pink100m),
+                        color: context.comfort.dangerBg,
                         borderRadius: BorderRadius.circular(4),
-                        border: Border.all(color: context.adapt(SoftPalette.red300)),
+                        border: Border.all(color: context.comfort.danger),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.cancel_rounded, size: 14, color: context.adapt(SoftPalette.red550)),
+                          Icon(Icons.cancel_rounded, size: 14, color: context.comfort.danger),
                           const SizedBox(width: 4),
                           Expanded(
                             child: Text(
                               'Leave Request Declined',
-                              style: TextStyle(fontSize: 11, color: context.adapt(SoftPalette.red550), fontWeight: FontWeight.bold),
+                              style: TextStyle(fontSize: 11, color: context.comfort.danger, fontWeight: FontWeight.bold),
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
@@ -5065,9 +4982,9 @@ class _StudentLogCard extends StatelessWidget {
                       margin: const EdgeInsets.only(top: 4),
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                       decoration: BoxDecoration(
-                        color: context.adapt(SoftPalette.purple150m),
+                        color: context.comfort.infoBg,
                         borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: context.adapt(SoftPalette.purple350)),
+                        border: Border.all(color: context.comfort.info),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -5075,14 +4992,14 @@ class _StudentLogCard extends StatelessWidget {
                         children: [
                           Row(
                             children: [
-                              Icon(Icons.reply_rounded, size: 14, color: context.adapt(SoftPalette.violet700)),
+                              Icon(Icons.reply_rounded, size: 14, color: context.comfort.info),
                               const SizedBox(width: 4),
                               Expanded(
                                 child: Text(
                                   parentMsgText != null && parentMsgText.trim().isNotEmpty
                                       ? 'Parent Reply: "$parentMsgText"'
                                       : 'Parent requested reply verification',
-                                  style: TextStyle(fontSize: 11.5, color: context.adapt(SoftPalette.violet700), fontWeight: FontWeight.bold),
+                                  style: TextStyle(fontSize: 11.5, color: context.comfort.info, fontWeight: FontWeight.bold),
                                 ),
                               ),
                             ],
@@ -5090,12 +5007,12 @@ class _StudentLogCard extends StatelessWidget {
                           const SizedBox(height: 4),
                           Row(
                             children: [
-                              _actionButton('Approve Reply', SoftPalette.purple550, isReadOnly ? () {} : () {
+                              _actionButton(context, 'Approve Reply', context.comfort.info, isReadOnly ? () {} : () {
                                 onUpdateLocal(sId, 'parentReplied', true);
                                 onUpdateLocal(sId, 'parentRepliedRequested', false);
                               }),
                               const SizedBox(width: 8),
-                              _actionButton('Deny', SoftPalette.red400, isReadOnly ? () {} : () {
+                              _actionButton(context, 'Deny', context.comfort.danger, isReadOnly ? () {} : () {
                                 onUpdateLocal(sId, 'parentRepliedRequested', false);
                               }),
                             ],
@@ -5108,21 +5025,21 @@ class _StudentLogCard extends StatelessWidget {
                       margin: const EdgeInsets.only(top: 4),
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                       decoration: BoxDecoration(
-                        color: context.adapt(SoftPalette.green100m),
+                        color: context.comfort.successBg,
                         borderRadius: BorderRadius.circular(4),
-                        border: Border.all(color: context.adapt(SoftPalette.green300)),
+                        border: Border.all(color: context.comfort.success),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.check_circle_outline_rounded, size: 14, color: context.adapt(SoftPalette.green550)),
+                          Icon(Icons.check_circle_outline_rounded, size: 14, color: context.comfort.success),
                           const SizedBox(width: 4),
                           Expanded(
                             child: Text(
                               parentMsgText != null && parentMsgText.trim().isNotEmpty
                                   ? 'Parent Reply: "$parentMsgText"'
                                   : 'Parent Reply: Approved',
-                              style: TextStyle(fontSize: 11, color: context.adapt(SoftPalette.green600), fontWeight: FontWeight.bold),
+                              style: TextStyle(fontSize: 11, color: context.comfort.success, fontWeight: FontWeight.bold),
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
@@ -5134,26 +5051,26 @@ class _StudentLogCard extends StatelessWidget {
                       margin: const EdgeInsets.only(top: 4),
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                       decoration: BoxDecoration(
-                        color: context.adapt(SoftPalette.slate100),
+                        color: context.comfort.surfaceSunken,
                         borderRadius: BorderRadius.circular(4),
-                        border: Border.all(color: context.adapt(SoftPalette.slate200)),
+                        border: Border.all(color: context.comfort.border),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.people_rounded, size: 14, color: context.adapt(SoftPalette.blue600)),
+                          Icon(Icons.people_rounded, size: 14, color: context.comfort.info),
                           const SizedBox(width: 6),
                           Text(
                             'Parent claimed PTM attendance',
-                            style: TextStyle(fontSize: 11, color: context.adapt(SoftPalette.blue600), fontWeight: FontWeight.bold),
+                            style: TextStyle(fontSize: 11, color: context.comfort.info, fontWeight: FontWeight.bold),
                           ),
                           const SizedBox(width: 8),
-                          _actionButton('Approve', SoftPalette.green400, isReadOnly ? () {} : () {
+                          _actionButton(context, 'Approve', context.comfort.success, isReadOnly ? () {} : () {
                             onUpdateLocal(sId, 'ptm', true);
                             onUpdateLocal(sId, 'ptmRequestStatus', 'approved');
                           }),
                           const SizedBox(width: 6),
-                          _actionButton('Decline', SoftPalette.red400, isReadOnly ? () {} : () {
+                          _actionButton(context, 'Decline', context.comfort.danger, isReadOnly ? () {} : () {
                             onUpdateLocal(sId, 'ptm', false);
                             onUpdateLocal(sId, 'ptmRequestStatus', 'rejected');
                           }),
@@ -5167,11 +5084,11 @@ class _StudentLogCard extends StatelessWidget {
             if (isParentRequested && leaveStatus == 'pending')
               Row(
                 children: [
-                  _actionButton('Approve', SoftPalette.green400, isReadOnly ? () {} : () {
+                  _actionButton(context, 'Approve', context.comfort.success, isReadOnly ? () {} : () {
                     onDecideLeave(sId, approve: true);
                   }),
                   const SizedBox(width: 8),
-                  _actionButton('Deny', SoftPalette.red400, isReadOnly ? () {} : () {
+                  _actionButton(context, 'Deny', context.comfort.danger, isReadOnly ? () {} : () {
                     onDecideLeave(sId, approve: false);
                   }),
                 ],
@@ -5219,12 +5136,12 @@ class _StudentLogCard extends StatelessWidget {
               context.l.parentReplied,
               msg,
               isReadOnly ? null : (v) => onUpdateLocal(sId, 'parentReplied', v),
-              activeColor: SoftPalette.amber300,
-              trackColor: SoftPalette.amber200,
+              activeColor: context.comfort.warning,
+              trackColor: context.comfort.warning,
             ),
             const SizedBox(width: 18),
             IconButton(
-              icon: FaIcon(FontAwesomeIcons.whatsapp, color: context.adapt(SoftPalette.green350), size: 20),
+              icon: FaIcon(FontAwesomeIcons.whatsapp, color: context.comfort.success, size: 20),
               onPressed: () => onSendWhatsApp(student, log),
               tooltip: 'Send WhatsApp report',
               padding: EdgeInsets.zero,
@@ -5236,14 +5153,14 @@ class _StudentLogCard extends StatelessWidget {
                 children: [
                   Text(
                     context.l.ptm,
-                    style: context.urduStyle(style: TextStyle(fontSize: 10, color: context.adapt(SoftPalette.slate400), fontWeight: FontWeight.w600)),
+                    style: context.urduStyle(style: TextStyle(fontSize: 10, color: context.comfort.textMuted, fontWeight: FontWeight.w600)),
                   ),
                   const SizedBox(height: 2),
                   Row(
                     children: [
-                      _attButton('J', log['ptm'] == true, SoftPalette.green550, isReadOnly ? () {} : () => onUpdateLocal(sId, 'ptm', true)),
+                      _attButton(context, 'J', log['ptm'] == true, context.comfort.success, isReadOnly ? () {} : () => onUpdateLocal(sId, 'ptm', true)),
                       const SizedBox(width: 4),
-                      _attButton('M', log['ptm'] == false, SoftPalette.red500, isReadOnly ? () {} : () => onUpdateLocal(sId, 'ptm', false)),
+                      _attButton(context, 'M', log['ptm'] == false, context.comfort.danger, isReadOnly ? () {} : () => onUpdateLocal(sId, 'ptm', false)),
                     ],
                   ),
                 ],
@@ -5258,9 +5175,9 @@ class _StudentLogCard extends StatelessWidget {
             margin: const EdgeInsets.only(top: 12),
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
+              color: context.comfort.surface,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: isDark ? SoftPalette.slate700 : SoftPalette.gray150),
+              border: Border.all(color: context.comfort.border),
             ),
             child: isMobile
                 ? Column(
@@ -5311,7 +5228,7 @@ class _StudentLogCard extends StatelessWidget {
             border: Border.all(color: borderColor),
             boxShadow: [
               BoxShadow(
-                color: SoftPalette.gray900.withValues(alpha: isDark ? 0.25 : 0.02),
+                color: Theme.of(context).shadowColor.withValues(alpha: isDark ? 0.25 : 0.02),
                 blurRadius: 6,
                 offset: const Offset(0, 2),
               ),
@@ -5328,11 +5245,11 @@ class _StudentLogCard extends StatelessWidget {
                           Container(
                             margin: const EdgeInsets.only(bottom: 8),
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                            decoration: BoxDecoration(color: context.adapt(SoftPalette.yellow50), borderRadius: BorderRadius.circular(4)),
+                            decoration: BoxDecoration(color: context.comfort.warningBg, borderRadius: BorderRadius.circular(4)),
                             width: double.infinity,
                             child: Text(
                               'Parent requested a leave: ${log['leaveReason'] ?? "No reason"}',
-                              style: TextStyle(fontSize: 11, color: context.adapt(SoftPalette.orange350), fontWeight: FontWeight.bold),
+                              style: TextStyle(fontSize: 11, color: context.comfort.warning, fontWeight: FontWeight.bold),
                             ),
                           ),
                         ],
@@ -5341,9 +5258,9 @@ class _StudentLogCard extends StatelessWidget {
                             margin: const EdgeInsets.only(bottom: 8),
                             padding: const EdgeInsets.all(8),
                             decoration: BoxDecoration(
-                              color: context.adapt(SoftPalette.purple150m),
+                              color: context.comfort.infoBg,
                               borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: context.adapt(SoftPalette.purple350)),
+                              border: Border.all(color: context.comfort.info),
                             ),
                             width: double.infinity,
                             child: Row(
@@ -5351,15 +5268,15 @@ class _StudentLogCard extends StatelessWidget {
                                 Expanded(
                                   child: Text(
                                     'Parent requested reply verification',
-                                    style: TextStyle(fontSize: 11, color: context.adapt(SoftPalette.violet700), fontWeight: FontWeight.bold),
+                                    style: TextStyle(fontSize: 11, color: context.comfort.info, fontWeight: FontWeight.bold),
                                   ),
                                 ),
-                                _actionButton('Approve Reply', SoftPalette.purple550, isReadOnly ? () {} : () {
+                                _actionButton(context, 'Approve Reply', context.comfort.info, isReadOnly ? () {} : () {
                                   onUpdateLocal(sId, 'parentReplied', true);
                                   onUpdateLocal(sId, 'parentRepliedRequested', false);
                                 }),
                                 const SizedBox(width: 8),
-                                _actionButton('Deny', SoftPalette.red400, isReadOnly ? () {} : () {
+                                _actionButton(context, 'Deny', context.comfort.danger, isReadOnly ? () {} : () {
                                   onUpdateLocal(sId, 'parentRepliedRequested', false);
                                 }),
                               ],
@@ -5371,9 +5288,9 @@ class _StudentLogCard extends StatelessWidget {
                             margin: const EdgeInsets.only(bottom: 8),
                             padding: const EdgeInsets.all(8),
                             decoration: BoxDecoration(
-                              color: context.adapt(SoftPalette.slate100),
+                              color: context.comfort.surfaceSunken,
                               borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: context.adapt(SoftPalette.sky300)),
+                              border: Border.all(color: context.comfort.info),
                             ),
                             width: double.infinity,
                             child: Row(
@@ -5381,15 +5298,15 @@ class _StudentLogCard extends StatelessWidget {
                                 Expanded(
                                   child: Text(
                                     context.isUrdu ? 'والدین نے پی ٹی ایم میں شرکت کا دعویٰ کیا ہے' : 'Parent claimed PTM attendance',
-                                    style: TextStyle(fontSize: 11, color: context.adapt(SoftPalette.blue600), fontWeight: FontWeight.bold, fontFamily: context.isUrdu ? 'Noori' : null),
+                                    style: TextStyle(fontSize: 11, color: context.comfort.info, fontWeight: FontWeight.bold, fontFamily: context.isUrdu ? 'Noori' : null),
                                   ),
                                 ),
-                                _actionButton('Approve', SoftPalette.green400, isReadOnly ? () {} : () {
+                                _actionButton(context, 'Approve', context.comfort.success, isReadOnly ? () {} : () {
                                   onUpdateLocal(sId, 'ptm', true);
                                   onUpdateLocal(sId, 'ptmRequestStatus', 'approved');
                                 }),
                                 const SizedBox(width: 8),
-                                _actionButton('Decline', SoftPalette.red400, isReadOnly ? () {} : () {
+                                _actionButton(context, 'Decline', context.comfort.danger, isReadOnly ? () {} : () {
                                   onUpdateLocal(sId, 'ptm', false);
                                   onUpdateLocal(sId, 'ptmRequestStatus', 'rejected');
                                 }),
@@ -5403,10 +5320,10 @@ class _StudentLogCard extends StatelessWidget {
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                             decoration: BoxDecoration(
-                              color: isDark ? SoftPalette.slate900.withValues(alpha: 0.6) : SoftPalette.slate100,
+                              color: context.comfort.surfaceSunken,
                               borderRadius: BorderRadius.circular(10),
                               border: Border.all(
-                                color: isDark ? SoftPalette.slate700 : SoftPalette.slate200,
+                                color: context.comfort.border,
                                 width: 0.8,
                               ),
                             ),
@@ -5422,7 +5339,7 @@ class _StudentLogCard extends StatelessWidget {
                                         Icon(
                                           Icons.access_time_rounded,
                                           size: 15,
-                                          color: isDark ? SoftPalette.slate400 : SoftPalette.slate600,
+                                          color: context.comfort.textSecondary,
                                         ),
                                         const SizedBox(width: 6),
                                         Text(
@@ -5431,7 +5348,7 @@ class _StudentLogCard extends StatelessWidget {
                                             style: TextStyle(
                                               fontSize: 12,
                                               fontWeight: FontWeight.bold,
-                                              color: isDark ? SoftPalette.slate350 : SoftPalette.slate700,
+                                              color: context.comfort.textSecondary,
                                             ),
                                           ),
                                         ),

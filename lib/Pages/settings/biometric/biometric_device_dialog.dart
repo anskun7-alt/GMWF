@@ -7,6 +7,8 @@
 // No fake pre-filled values; duplicates (same serial, or same IP in a branch) are refused.
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 
 import '../../../models/biometric_device_config.dart';
@@ -134,13 +136,12 @@ class _BiometricDeviceDialogState extends State<_BiometricDeviceDialog> {
   Widget build(BuildContext context) {
     final c = context.comfort;
     final steps = ['Find', 'Test', 'Place'];
-    return AlertDialog(
-      title: Row(children: [
-        const GModuleTile(icon: GIcons.fingerprint, size: 32),
-        const SizedBox(width: Gsp.sp3),
-        Expanded(child: Text(_isEdit ? 'Edit device' : 'Add a biometric device')),
-      ]),
-      content: SizedBox(
+    return GmwfDialog(
+      icon: GIcons.fingerprint,
+      title: _isEdit ? 'Edit device' : 'Add a biometric device',
+      maxWidth: 600,
+      scrollBody: false,
+      body: SizedBox(
         width: 560,
         child: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -181,7 +182,8 @@ class _BiometricDeviceDialogState extends State<_BiometricDeviceDialog> {
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
         if (!_isEdit && _step > 0) TextButton(onPressed: () => setState(() => _step--), child: const Text('Back')),
         if (_step < 2)
-          FilledButton(
+          GmwfPrimaryButton(
+            label: _step == 1 && _probe?.ok != true ? 'Save without test' : 'Next',
             onPressed: _step == 0
                 ? (_ip.text.trim().isEmpty
                     ? null
@@ -190,10 +192,9 @@ class _BiometricDeviceDialogState extends State<_BiometricDeviceDialog> {
                         _test();
                       })
                 : (_probe == null ? null : () => setState(() => _step = 2)),
-            child: Text(_step == 1 && _probe?.ok != true ? 'Save without test' : 'Next'),
           )
         else
-          FilledButton(onPressed: _save, child: Text(_isEdit ? 'Save' : 'Add device')),
+          GmwfPrimaryButton(label: _isEdit ? 'Save' : 'Add device', onPressed: _save),
       ],
     );
   }
@@ -323,36 +324,40 @@ class _BiometricDeviceDialogState extends State<_BiometricDeviceDialog> {
         ]),
         const SizedBox(height: Gsp.sp3),
       ],
-      DropdownButtonFormField<String>(
-        initialValue: _branch.isEmpty ? null : _branch,
-        decoration: const InputDecoration(labelText: 'Branch'),
-        items: [for (final b in branches) DropdownMenuItem(value: b['id'], child: Text(b['name']!))],
+      GmwfSelect<String>(
+        label: 'Branch',
+        value: _branch,
+        items: [
+          // No branch chosen yet: shown as its own line, never as the first branch.
+          if (_branch.isEmpty) const GmwfSelectItem('', 'Choose a branch'),
+          for (final b in branches) GmwfSelectItem(b['id'] ?? '', b['name']!),
+        ],
         onChanged: (v) => setState(() {
-          _branch = v ?? '';
+          _branch = v;
           _camp = '';
         }),
       ),
       if (camps.isNotEmpty) ...[
         const SizedBox(height: Gsp.sp3),
-        DropdownButtonFormField<String>(
+        GmwfSelect<String>(
           key: ValueKey('camp-$_branch'),
-          initialValue: _camp,
-          decoration: const InputDecoration(labelText: 'Camp'),
+          label: 'Camp',
+          value: _camp,
           items: [
-            const DropdownMenuItem(value: '', child: Text('No camp (branch office)')),
-            for (final m in camps) DropdownMenuItem(value: m['id'], child: Text(m['name']!)),
+            const GmwfSelectItem('', 'No camp (branch office)'),
+            for (final m in camps) GmwfSelectItem(m['id'] ?? '', m['name']!),
           ],
-          onChanged: (v) => setState(() => _camp = v ?? ''),
+          onChanged: (v) => setState(() => _camp = v),
         ),
       ],
       const SizedBox(height: Gsp.sp3),
-      DropdownButtonFormField<String>(
-        initialValue: _purpose,
-        decoration: const InputDecoration(labelText: 'Used for'),
+      GmwfSelect<String>(
+        label: 'Used for',
+        value: _purpose,
         items: [
-          for (final p in BiometricDeviceConfig.purposes) DropdownMenuItem(value: p, child: Text(BiometricDeviceConfig.purposeLabel(p))),
+          for (final p in BiometricDeviceConfig.purposes) GmwfSelectItem(p, BiometricDeviceConfig.purposeLabel(p)),
         ],
-        onChanged: (v) => setState(() => _purpose = v ?? _purpose),
+        onChanged: (v) => setState(() => _purpose = v),
       ),
       const SizedBox(height: Gsp.sp3),
       TextField(

@@ -5,6 +5,7 @@ import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:intl/intl.dart';
 import 'package:gmwf/services/camp_session_service.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
 
 class ClockSkewWarningBanner extends StatefulWidget {
   final String? branchId;
@@ -30,39 +31,13 @@ class _ClockSkewWarningBannerState extends State<ClockSkewWarningBanner> {
       barrierDismissible: true,
       builder: (ctx) {
         final c = ctx.comfort;
-        return AlertDialog(
-          title: Row(
-            children: [
-              Container(
-                width: 32,
-                height: 32,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: c.danger.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(Icons.warning_amber_rounded, color: c.danger, size: 18),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('Incorrect Clock / Shift Detected'),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Please verify your Windows date and time',
-                      style: TextStyle(fontSize: 12, color: c.textSecondary, fontWeight: FontWeight.w500),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520),
-            child: SingleChildScrollView(
-              child: Column(
+        return GmwfDialog(
+          icon: Icons.warning_amber_rounded,
+          tone: c.danger,
+          title: 'Incorrect Clock / Shift Detected',
+          subtitle: 'Please verify your Windows date and time',
+          maxWidth: 568,
+          body: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -115,9 +90,6 @@ class _ClockSkewWarningBannerState extends State<ClockSkewWarningBanner> {
                   ),
                 ],
               ),
-            ),
-          ),
-          actionsOverflowButtonSpacing: 8,
           actions: [
             TextButton(
               onPressed: () {
@@ -169,7 +141,7 @@ class _ClockSkewWarningBannerState extends State<ClockSkewWarningBanner> {
               label: const Text('Sync Internet Time'),
             ),
             if (widget.branchId != null && widget.branchId!.isNotEmpty)
-              FilledButton.icon(
+              GmwfPrimaryButton(
                 onPressed: () async {
                   final count = await CampSessionService.realignOrphanedTokens(
                     branchId: widget.branchId!,
@@ -186,8 +158,8 @@ class _ClockSkewWarningBannerState extends State<ClockSkewWarningBanner> {
                     );
                   }
                 },
-                icon: const Icon(Icons.auto_fix_high_rounded, size: 16),
-                label: const Text('Realign Tokens to Active Shift'),
+                icon: Icons.auto_fix_high_rounded,
+                label: 'Realign Tokens to Active Shift',
               ),
           ],
         );

@@ -1,3 +1,4 @@
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:convert';
 
 class CnicParsedResult {
@@ -53,7 +54,7 @@ class CnicParserUtil {
       if (text.contains('%')) {
         text = Uri.decodeComponent(text);
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'cnic_parser_util#1'); }
 
     // 2. Try Base64 decode
     try {
@@ -65,7 +66,7 @@ class CnicParserUtil {
           text = decodedStr;
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'cnic_parser_util#2'); }
 
     // 3. Try Hex string decode (e.g. 3334313031...)
     try {
@@ -80,7 +81,7 @@ class CnicParserUtil {
           text = decodedHexStr;
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'cnic_parser_util#3'); }
 
     return text;
   }
@@ -275,23 +276,29 @@ class CnicParserUtil {
     // Birth") and then both values, so a value goes to the first waiting
     // label it fits (13 digits → CNIC, a date → birth date, a name → name).
     final pending = <String>[];
+    // New cards print the Urdu name right under the English one, with no
+    // label of its own (2026-12-08): an Urdu name line straight after the
+    // English name is the Urdu name.
+    var justReadEnglishName = false;
     for (final line in lines) {
+      if (justReadEnglishName) {
+        justReadEnglishName = false;
+        if (nameUr.isEmpty && hasUrdu(line) && _labelOf(line) == null && _isLikelyName(line.trim())) {
+          nameUr = line.trim();
+          continue;
+        }
+      }
+      final hadEnglishName = nameEn.isNotEmpty;
       final lab = _labelOf(line);
       if (lab != null) {
-        final (kind, rest) = lab;
-        if (rest.isEmpty) {
-          pending.add(kind);
-          if (pending.length > 4) pending.removeAt(0);
-        } else {
-          apply(kind, rest);
-        }
+        _handleLabel(lab, pending, apply);
+        justReadEnglishName = !hadEnglishName && nameEn.isNotEmpty;
         continue;
       }
       if (pending.isEmpty) continue;
-      final idx = pending.indexWhere((k) => k != 'other' && _fits(k, line));
-      if (idx >= 0) {
-        apply(pending.removeAt(idx), line);
-      } else {
+      final used = _handleValue(line, pending, apply);
+      justReadEnglishName = !hadEnglishName && nameEn.isNotEmpty;
+      if (!used) {
         final other = pending.indexOf('other');
         if (other >= 0) pending.removeAt(other); // e.g. "Pakistan" for "Country of Stay"
       }
@@ -302,6 +309,8 @@ class CnicParserUtil {
       final m = RegExp(r'(?<!\d)\d{5}\s*[-–]?\s*\d{7}\s*[-–]?\s*\d(?!\d)').firstMatch(text);
       if (m != null) cnic = formatCnic(m.group(0)!);
     }
+
+    if (dob.isEmpty) dob = _earliestDate(text);
 
     return CnicParsedResult(
       cnic: cnic,
@@ -314,13 +323,84 @@ class CnicParserUtil {
     );
   }
 
+  /// A label line: two labels printed side by side come as one line
+  /// ("Identity Number Date of Birth", "Date of Issue Date of Expiry"); each
+  /// one waits for its value (the second one was lost before, so the birth
+  /// date was never found on new cards). The last label takes the rest of the
+  /// line when there is any.
+  static void _handleLabel((String, String) lab, List<String> pending, void Function(String, String) apply) {
+    var (kind, rest) = lab;
+    final waiting = <String>[];
+    while (true) {
+      final next = rest.isEmpty ? null : _labelOf(rest);
+      if (rest.isEmpty || next != null) {
+        waiting.add(kind);
+        if (next == null) break;
+        (kind, rest) = next;
+      } else {
+        break;
+      }
+    }
+    pending.addAll(waiting);
+    if (rest.isNotEmpty) apply(kind, rest);
+    while (pending.length > 4) {
+      pending.removeAt(0);
+    }
+  }
+
+  /// A value line may carry the values of two side-by-side labels
+  /// ("34603-7419068-3 24.04.2002"): every waiting label it fits takes its
+  /// part (a name line only one). Returns whether any label took it.
+  static bool _handleValue(String line, List<String> pending, void Function(String, String) apply) {
+    var used = false;
+    for (final k in List<String>.of(pending)) {
+      if (k == 'other' || !_fits(k, line)) continue;
+      if ((k == 'name' || k == 'father') && used) continue;
+      pending.remove(k);
+      apply(k, line);
+      used = true;
+      if (k == 'name' || k == 'father') break;
+    }
+    return used;
+  }
+
   static final _dateRe = RegExp(r'(\d{1,2})[.\-/ ](\d{1,2})[.\-/ ](\d{4})');
+
+  /// The 13 CNIC digits in [value]: the whole value when it holds exactly 13
+  /// digits, else a 5-7-1 group inside it (a line that also holds a date).
+  static String? _cnicIn(String value) {
+    final all = value.replaceAll(RegExp(r'[^0-9]'), '');
+    if (all.length == 13) return all;
+    final m = RegExp(r'(?<!\d)\d{5}\s*[-–]\s*\d{7}\s*[-–]\s*\d(?!\d)').firstMatch(value) ??
+        RegExp(r'(?<![\d.\-/])\d{13}(?![\d.\-/])').firstMatch(value);
+    return m?.group(0)!.replaceAll(RegExp(r'[^0-9]'), '');
+  }
+
+  /// Birth date when its label was not read (2026-12-08: phones found the
+  /// CNIC and names but no birth date; old cards print the label in Urdu
+  /// only). A card holds birth, issue and expiry dates; birth is always the
+  /// earliest. Only real dates (day 1–31, month 1–12, year 1900…this year).
+  static String _earliestDate(String text) {
+    DateTime? best;
+    String out = '';
+    final thisYear = DateTime.now().year;
+    for (final m in RegExp(r'(?<!\d)(\d{1,2})[.\-/ ](\d{1,2})[.\-/ ](\d{4})(?!\d)').allMatches(text)) {
+      final d = int.parse(m.group(1)!), mo = int.parse(m.group(2)!), y = int.parse(m.group(3)!);
+      if (d < 1 || d > 31 || mo < 1 || mo > 12 || y < 1900 || y > thisYear) continue;
+      final dt = DateTime(y, mo, d);
+      if (best == null || dt.isBefore(best)) {
+        best = dt;
+        out = '${m.group(1)!.padLeft(2, '0')}-${m.group(2)!.padLeft(2, '0')}-${m.group(3)}';
+      }
+    }
+    return out;
+  }
 
   /// Whether [value] can be the value of a [kind] label.
   static bool _fits(String kind, String value) {
     switch (kind) {
       case 'cnic':
-        return value.replaceAll(RegExp(r'[^0-9]'), '').length == 13;
+        return _cnicIn(value) != null;
       case 'dob':
         return _dateRe.hasMatch(value);
       case 'name':
@@ -344,8 +424,8 @@ class CnicParserUtil {
       case 'father':
         if (_isLikelyName(value)) putFather(hasUrdu(value) ? value.trim() : value.trim().toUpperCase());
       case 'cnic':
-        final d = value.replaceAll(RegExp(r'[^0-9]'), '');
-        if (d.length == 13) putCnic(formatCnic(d));
+        final d = _cnicIn(value);
+        if (d != null) putCnic(formatCnic(d));
       case 'dob':
         final m = _dateRe.firstMatch(value);
         if (m != null) {

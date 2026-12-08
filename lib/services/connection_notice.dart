@@ -204,7 +204,7 @@ class ConnectionNotice {
     _started = false;
     try {
       RealtimeManager.isLanHealthyNotifier.removeListener(_lanListener);
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'connection_notice#1'); }
     _netSub?.cancel();
     _netSub = null;
     _recheckTimer?.cancel();

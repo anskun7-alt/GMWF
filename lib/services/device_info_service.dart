@@ -1,5 +1,6 @@
 // lib/services/device_info_service.dart
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
@@ -277,7 +278,7 @@ class DeviceInfoService {
 
       try {
         await flags?.put('session_recorded_$uid', dayKey);
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'device_info_service#1'); }
       startPresenceHeartbeat();
       debugPrint('[DeviceInfoService] Recorded session for user $uid: ${info['deviceSummary']}');
     } catch (e) {

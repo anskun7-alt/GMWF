@@ -5,6 +5,8 @@
 // strip, search + day filter, record table and a right-hand panel with the raw record.
 // Read only.
 
+import 'package:gmwf/widgets/gmwf_loading.dart';
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -126,13 +128,13 @@ class _ServerDataViewerState extends State<ServerDataViewer> {
       if (Hive.isBoxOpen('realtime_failed_outbox')) {
         return Hive.box('realtime_failed_outbox').values.whereType<Map>().map((m) => Map<String, dynamic>.from(m)).toList();
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'server_data_viewer#1'); }
     return const [];
   }
 
   @override
   Widget build(BuildContext context) {
-    if (!Hive.isBoxOpen(LocalStorageService.entriesBox)) return const Center(child: CircularProgressIndicator());
+    if (!Hive.isBoxOpen(LocalStorageService.entriesBox)) return const GmwfLoading(message: 'Opening the records…');
     final body = ValueListenableBuilder(
       valueListenable: DebouncedBoxListenable.shared(Hive.box(LocalStorageService.entriesBox)),
       builder: (context, _, _) => _page(context),

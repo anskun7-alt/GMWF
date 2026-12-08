@@ -1,5 +1,6 @@
 // lib/services/branch_record_service.dart
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -67,14 +68,14 @@ class BranchRecordService {
         final year = 2000 + int.parse(dk.substring(4, 6));
         final dt = DateTime(year, month, day);
         return DateFormat('dd-MMM-yyyy').format(dt);
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'branch_record_service#1'); }
     }
     try {
       final dt = DateTime.tryParse(dk);
       if (dt != null) {
         return DateFormat('dd-MMM-yyyy').format(dt);
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'branch_record_service#2'); }
     return dk;
   }
 
@@ -187,7 +188,7 @@ class BranchRecordService {
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'branch_record_service#3'); }
 
     // 3-0. Peaks stored before 2026-12-04 counted records, not token numbers
     //      (one Gujrat day showed 592). Recount once with the token-number rule.
@@ -209,7 +210,7 @@ class BranchRecordService {
           _rescannedThisSession.add(cacheKey);
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'branch_record_service#4'); }
 
     // 3a. A stored peak only grew when this PC's live count passed it, so a higher
     //     day that arrived later (synced from other desks, or a day this screen
@@ -223,7 +224,7 @@ class BranchRecordService {
           storedPeak = computed;
           _persistPeakToBranchCache(peakStorageKey, computed);
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'branch_record_service#5'); }
     }
 
     // 3. If persistent peak exists in branch_data_cache, evaluate against today

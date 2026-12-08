@@ -3,6 +3,8 @@
 // Server dashboard › System › Multi-server mesh. Office ERP kit (2026-12-01): branch
 // filter, stat strip, servers table and a right-hand panel with Ping / Set as primary.
 
+import 'package:gmwf/widgets/gmwf_dialog.dart';
+import 'package:gmwf/widgets/gmwf_loading.dart';
 import 'package:gmwf/design/components/app_toast.dart' as toast; // the app's notifications
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
@@ -72,22 +74,12 @@ class _MultiServerControlWidgetState extends State<MultiServerControlWidget> {
 
   Future<void> _promoteServer(ServerNodeInfo server) async {
     final targetBranch = server.branchId.isNotEmpty ? server.branchId : _selectedBranch;
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Make this the main server?'),
-        content: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Text(
-            'Desks of ${LocalStorageService.getBranchName(targetBranch)} will connect to "${server.serverName}" (${server.ipAddress}).',
-            style: GText.body2(ctx.comfort.textSecondary),
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Make main server')),
-        ],
-      ),
+    final confirm = await confirmGmwf(
+      context,
+      title: 'Make this the main server?',
+      message:
+          'Desks of ${LocalStorageService.getBranchName(targetBranch)} will connect to "${server.serverName}" (${server.ipAddress}).',
+      confirmLabel: 'Make main server',
     );
     if (confirm != true) return;
     await MultiServerService().promoteToPrimary(targetBranch, server.serverId, server.ipAddress);
@@ -123,7 +115,7 @@ class _MultiServerControlWidgetState extends State<MultiServerControlWidget> {
             ],
           ),
           child: snapshot.connectionState == ConnectionState.waiting && servers.isEmpty
-              ? const Center(child: CircularProgressIndicator())
+              ? const GmwfLoading(message: 'Loading servers…')
               : OfficeErpTable<ServerNodeInfo>(
                   rows: servers,
                   rowKey: (s) => s.serverId,

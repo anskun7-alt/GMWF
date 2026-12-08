@@ -43,6 +43,7 @@ import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:gmwf/widgets/gmwf_menu_button.dart';
 import 'package:gmwf/services/stock/stock_movement.dart';
 import 'package:gmwf/services/stock/stock_log.dart';
+import 'package:gmwf/services/stock/stock_log_display.dart';
 import 'package:gmwf/services/stock/stock_pool.dart';
 import 'package:gmwf/services/stock/stock_reader.dart';
 import 'package:gmwf/services/stock/stock_sync.dart';
@@ -1325,7 +1326,7 @@ class _InventoryPageState extends State<InventoryPage>
 
   static const Map<String, (String, IconData)> _tabMeta = {
     'stock': ('Stock', GIcons.inventory),
-    'expiry': ('Expiry', GIcons.calendar),
+    'expiry': ('Batch check', GIcons.calendar),
     'update': ('Update Stock', GIcons.stock),
     'register': ('Register Medicine', GIcons.medicine),
     'add': ('Add Medicines', GIcons.add),
@@ -2896,12 +2897,8 @@ class _InventoryPageState extends State<InventoryPage>
                       return t == null ? '—' : DateFormat('d MMM, h:mm a').format(t);
                     }())),
                     (4, txt(switch (_logGroup((e['action'] ?? '').toString())) {
-                      'added' => 'Stock added',
-                      'removed' => 'Removed',
-                      'counted' => 'Counted',
                       'dispensed' => 'Given to patient',
-                      'requests' => 'Request',
-                      _ => 'Details edited',
+                      _ => StockLogDisplay.shortLabel((e['action'] ?? '').toString()),
                     })),
                     (2, txt(() {
                       final before = _logNum(e['quantityBefore']), after = _logNum(e['quantityAfter']);
@@ -5667,6 +5664,13 @@ class _InventoryPageState extends State<InventoryPage>
                               fontWeight: FontWeight.w700,
                               fontSize: 13.5),
                         ),
+                        // Same tags as the desktop table ("Entered 2×", "No expiry",
+                        // "Empty batch", "n batches"); tap opens the same window.
+                        if (_rowTags(b).isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Wrap(runSpacing: 4, children: _rowTags(b)),
+                          ),
                       ],
                     )),
                     if (_canDeleteInventoryItem && !_isSelectMode)
@@ -5970,16 +5974,31 @@ class _InventoryPageState extends State<InventoryPage>
   ];
 
   /// Which filter group an action belongs to.
-  static String _logGroup(String action) {
-    final a = action.toLowerCase();
-    if (a.contains('request')) return 'requests';
-    if (a.contains('dispens')) return 'dispensed';
-    if (a.contains('remove') || a.contains('wipe') || a.contains('delete') || a.contains('unbarcoded')) return 'removed';
-    if (a.contains('count')) return 'counted';
-    if (a.contains('edit') || a.contains('expiry') || a.contains('rename') || a.contains('update_details')) return 'edited';
-    if (a.contains('add') || a.contains('restock') || a.contains('regist') || a.contains('batch') || a.contains('proforma') || a.contains('stock')) return 'added';
-    return 'edited';
+  static String _logGroup(String action) => StockLogDisplay.group(action);
+
+  // Proforma barcode → medicine name, for log entries that stored only the barcode.
+  // Rebuilt when the catalogue size changes.
+  Map<String, String>? _logCatalogueNames;
+  int _logCatalogueSize = -1;
+  String? _logCatalogueName(String barcode) {
+    final norm = MasterProformaService.normalizeProformaBarcode(barcode);
+    if (norm == null) return null;
+    final open = Hive.isBoxOpen(MasterProformaService.boxName);
+    final size = open ? Hive.box(MasterProformaService.boxName).length : -2;
+    if (_logCatalogueNames == null || size != _logCatalogueSize) {
+      final map = <String, String>{};
+      for (final it in MasterProformaService.getAllProformaItems()) {
+        final b = MasterProformaService.normalizeProformaBarcode((it['barcode'] ?? it['rollNo'] ?? '').toString());
+        final n = (it['name'] ?? it['formula'] ?? '').toString().trim();
+        if (b != null && n.isNotEmpty) map.putIfAbsent(b, () => n);
+      }
+      _logCatalogueNames = map;
+      _logCatalogueSize = size;
+    }
+    return _logCatalogueNames![norm];
   }
+
+  StockLogView _logView(Map<String, dynamic> e) => StockLogDisplay.of(e, catalogueName: _logCatalogueName);
 
   /// A request time as a Timestamp, whatever form it was stored in
   /// (Timestamp from the cloud; ISO text / millis / DateTime from Hive or LAN).
@@ -6016,7 +6035,8 @@ class _InventoryPageState extends State<InventoryPage>
           final list = all.where((e) {
             if (_logFilter != 'all' && _logGroup((e['action'] ?? '').toString()) != _logFilter) return false;
             if (q.isEmpty) return true;
-            return '${e['medicineName'] ?? ''} ${e['performedByName'] ?? ''} ${e['reason'] ?? ''} ${e['serial'] ?? ''}'
+            final v = _logView(e);
+            return '${v.title} ${v.person} ${v.detail ?? ''} ${e['reason'] ?? ''} ${e['serial'] ?? ''}'
                 .toLowerCase()
                 .contains(q);
           }).toList()
@@ -6102,28 +6122,27 @@ class _InventoryPageState extends State<InventoryPage>
   Widget _logCard(Map<String, dynamic> data) {
     final c = context.comfort;
     final action = (data['action'] ?? '').toString();
-    final group = _logGroup(action);
-    final medicineName = (data['medicineName'] ?? data['name'] ?? '—').toString();
-    final medicineType = (data['medicineType'] ?? data['type'] ?? '').toString();
-    final dose = (data['dose'] ?? '').toString();
-    final performedBy = (data['performedByName'] ?? data['createdByName'] ?? 'Unknown').toString();
+    final view = _logView(data);
+    final group = view.group;
+    final medicineName = view.title;
+    final medicineType = view.type;
+    final dose = view.dose;
+    final performedBy = view.person;
     final reason = (data['reason'] ?? '').toString().trim();
     final t = _logTime(data);
+    final label = view.label;
 
-    final (Color fg, Color bg, IconData icon, String label) = switch (group) {
-      'added' => (c.success, c.successBg, GIcons.add, action.contains('regist') ? 'NEW MEDICINE' : 'STOCK ADDED'),
-      'removed' => (c.danger, c.dangerBg, GIcons.delete, action.contains('wipe') ? 'INVENTORY WIPED' : 'REMOVED'),
-      'counted' => (c.warning, c.warningBg, GIcons.inventory, 'STOCK COUNTED'),
-      'dispensed' => (c.brand, c.brandSoft, GIcons.medicine, 'DISPENSED'),
+    final (Color fg, Color bg, IconData icon) = switch (group) {
+      'added' => (c.success, c.successBg, GIcons.add),
+      'removed' => (c.danger, c.dangerBg, GIcons.delete),
+      'counted' => (c.warning, c.warningBg, GIcons.inventory),
+      'dispensed' => (c.brand, c.brandSoft, GIcons.medicine),
       'requests' => (
           action.contains('reject') ? c.danger : (action.contains('approv') ? c.success : c.info),
           action.contains('reject') ? c.dangerBg : (action.contains('approv') ? c.successBg : c.infoBg),
           GIcons.send,
-          action.contains('reject')
-              ? 'REQUEST REJECTED'
-              : (action.contains('approv') ? 'REQUEST APPROVED' : 'EDIT REQUESTED'),
         ),
-      _ => (c.info, c.infoBg, GIcons.edit, 'EDITED'),
+      _ => (c.info, c.infoBg, GIcons.edit),
     };
 
     // Quantity line: "+50", "−12", or "120 → 100".
@@ -6187,6 +6206,13 @@ class _InventoryPageState extends State<InventoryPage>
               if (expText != null) _miniChip(expText, c.textSecondary),
               if (serial.isNotEmpty) _miniChip('Token $serial', c.textSecondary),
             ]),
+            if (view.detail != null && view.detail!.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(view.detail!,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12, color: c.textSecondary)),
+            ],
             if (reason.isNotEmpty) ...[
               const SizedBox(height: 6),
               Text('Reason: $reason', style: TextStyle(fontSize: 12, color: c.textSecondary)),

@@ -92,3 +92,5 @@ GMWF_Network_Pressure_Report_*.txt
 GMWF_Stress_Test_Cumulative_History.txt
 stress_test_state.json
 sandbox/
+# Tesseract text reader (137 MB, set up by tool/setup_tesseract.ps1)
+windows/tesseract/

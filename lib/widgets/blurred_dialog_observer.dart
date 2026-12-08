@@ -1,4 +1,5 @@
 // lib/widgets/blurred_dialog_observer.dart
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -24,7 +25,7 @@ class DialogBlurManager extends NavigatorObserver {
       if (Hive.isBoxOpen('app_settings')) {
         return Hive.box('app_settings').get('dialog_blur_enabled', defaultValue: false) as bool;
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'blurred_dialog_observer#1'); }
     return false;
   }
 

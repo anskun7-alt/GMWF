@@ -12,6 +12,7 @@
 //   • Entries with `cloud: false` (e.g. one per dispensed token) stay on the LAN only, to
 //     save Firebase quota; the stock movements themselves still reach the cloud.
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -116,7 +117,7 @@ class StockLog {
       try {
         final d = (v as dynamic).toDate();
         if (d is DateTime) return d.toIso8601String();
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'stock_log#1'); }
       return v.toString();
     }
 

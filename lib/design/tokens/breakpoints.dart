@@ -13,6 +13,7 @@
 //   size.width < 1050  → GBreakpoint.isCompact(ctx)  (gmwf_app_bar isCompact)
 // ─────────────────────────────────────────────────────────────────────────────
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:flutter/material.dart';
 
 class GBreakpoint {
@@ -38,7 +39,7 @@ class GBreakpoint {
       if (mq != null) return mq.size.width;
       final s = MediaQuery.maybeSizeOf(ctx);
       if (s != null) return s.width;
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'breakpoints#1'); }
     return 1024.0;
   }
 

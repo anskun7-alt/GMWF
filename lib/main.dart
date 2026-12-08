@@ -60,6 +60,7 @@ import 'widgets/blurred_dialog_observer.dart';
 import 'utils/ui_stall_monitor.dart';
 import 'utils/quiet_log.dart';
 import 'widgets/busy_status_host.dart';
+import 'widgets/update_dialog_widget.dart';
 import 'widgets/core_storage_lock_gate.dart';
 import 'constants/navigator_key.dart';
 
@@ -637,7 +638,7 @@ class _MyAppState extends State<MyApp> {
                   },
                   builder: (context, child) => Stack(
                     fit: StackFit.expand,
-                    children: [child ?? const SizedBox.shrink(), const BusyStatusHost(), const AppToastHost()],
+                    children: [child ?? const SizedBox.shrink(), const BusyStatusHost(), const UpdateStatusHost(), const AppToastHost()],
                   ),
                   home: const AuthHomeWrapper(),
                 )
@@ -746,6 +747,8 @@ class _MyAppState extends State<MyApp> {
                                         child ?? const SizedBox.shrink(),
                                         // "What is the app doing" status, so busy moments are explained.
                                         const BusyStatusHost(),
+                                        // App update: download progress and the "Update ready" dialog.
+                                        const UpdateStatusHost(),
                                         const AppToastHost(),
                                       ],
                                     ),
@@ -977,8 +980,8 @@ class _AuthHomeWrapperState extends State<AuthHomeWrapper> {
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting && _cachedSession == null) {
           return const GmwfLoadingView(
-            message: 'Verifying Session...',
-            subMessage: 'Connecting to GMWF Security Core',
+            message: 'Signing you in…',
+            subMessage: 'Checking your account on this device',
           );
         }
 

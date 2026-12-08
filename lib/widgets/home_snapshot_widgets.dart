@@ -5,6 +5,7 @@
 // dashboard_widgets.dart don't need full rewrites — this only reads their
 // public API (BranchStats, DS, fmtNum, fmtPKR, RoleThemeData).
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 import 'dart:math';
 import 'dart:ui' as ui;
@@ -3824,7 +3825,7 @@ class QuickActionsRow extends StatelessWidget {
             }
           }
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'home_snapshot_widgets#1'); }
     }
 
     final bool isDark = t.isDarkCanvas;
@@ -4609,7 +4610,7 @@ Map<String, int> _computeLocalDashboardAuxCountsUncached({String? branchId}) {
       }
       empPresentCount = presentEmpKeys.length;
     }
-  } catch (_) {}
+  } catch (e, st) { logQuiet(e, st, 'home_snapshot_widgets#2'); }
 
   int studentPresentCount = 0;
   int teacherPresentCount = 0;
@@ -4618,7 +4619,7 @@ Map<String, int> _computeLocalDashboardAuxCountsUncached({String? branchId}) {
       studentPresentCount = SchoolLocalStorage.getPresentStudentsCount(normB ?? 'all', todayDateKey);
       teacherPresentCount = SchoolLocalStorage.getPresentTeachersCount(normB ?? 'all', todayDateKey);
     }
-  } catch (_) {}
+  } catch (e, st) { logQuiet(e, st, 'home_snapshot_widgets#3'); }
 
   int madrassaPresentCount = 0;
   int madrassaYesterdayPresentCount = 0;
@@ -4632,7 +4633,7 @@ Map<String, int> _computeLocalDashboardAuxCountsUncached({String? branchId}) {
       madrassaTeacherPresentCount = MadrassaLocalStorage.getPresentTeachersCount(normB ?? 'all', todayDateKey);
       madrassaTeacherYesterdayPresentCount = MadrassaLocalStorage.getPresentTeachersCount(normB ?? 'all', yestDateKey);
     }
-  } catch (_) {}
+  } catch (e, st) { logQuiet(e, st, 'home_snapshot_widgets#4'); }
 
   int onlineUsersCount = 1;
   try {
@@ -4652,14 +4653,14 @@ Map<String, int> _computeLocalDashboardAuxCountsUncached({String? branchId}) {
             try {
               final dt = (rawDate as dynamic).toDate() as DateTime;
               if (now.difference(dt).inMinutes <= 15) recent = true;
-            } catch (_) {}
+            } catch (e, st) { logQuiet(e, st, 'home_snapshot_widgets#5'); }
           }
           if (isOnline || recent) count++;
         }
       }
       if (count > 0) onlineUsersCount = count;
     }
-  } catch (_) {}
+  } catch (e, st) { logQuiet(e, st, 'home_snapshot_widgets#6'); }
 
   return {
     'emp': empPresentCount,
@@ -5289,6 +5290,7 @@ class _HomeSnapshotDashboardState extends ConsumerState<HomeSnapshotDashboard> {
   static final Set<String> _shownAppreciationSessionKeys = {};
   bool _isTrophyDismissed = false;
   bool _isAppreciationDialogShowing = false;
+  final _filteredStatsFuture = DashStatsFuture<BranchStats>();
   DateTime _lastRefreshedAt = DateTime.now();
   bool _isRefreshing = false;
 
@@ -5313,7 +5315,7 @@ class _HomeSnapshotDashboardState extends ConsumerState<HomeSnapshotDashboard> {
             _lastRefreshedAt = DateTime.now();
           });
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'home_snapshot_widgets#7'); }
     });
   }
 
@@ -6308,10 +6310,18 @@ class _HomeSnapshotDashboardState extends ConsumerState<HomeSnapshotDashboard> {
                         final cKey = statsCacheKey(filter.branchId, filter);
                         final cachedStats = statsCacheGet(cKey);
 
+                        // One load per filter; a rebuild reuses it while its
+                        // stats are still the cached ones (see DashStatsFuture).
+                        final statsFuture = _filteredStatsFuture.of(
+                          cKey,
+                          () => fetchBranchStats(filter.branchId, filter: filter),
+                          () => [statsCacheGet(cKey)],
+                        );
+
                         return FutureBuilder<BranchStats>(
                           key: ValueKey(cKey),
                           initialData: cachedStats,
-                          future: fetchBranchStats(filter.branchId, filter: filter),
+                          future: statsFuture,
                           builder: (context, snap) {
                             final s = snap.data ?? cachedStats;
                             if (s == null && snap.connectionState == ConnectionState.waiting) {

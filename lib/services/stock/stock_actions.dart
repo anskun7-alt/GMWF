@@ -342,6 +342,7 @@ class StockActions {
     String entryUid = '',
     required List<Map<String, dynamic>> lines,
     required int days,
+    String? cannulaSize,
   }) async {
     // Once per token on this PC: a second dispense of the same token (double click, resend,
     // restart) takes nothing, even if the batches changed in between.
@@ -429,11 +430,15 @@ class StockActions {
         if (units > (short[i] ?? 0)) syrups++; // at least part of it was given
       }
       final all = StockReader.batches(pool);
-      Future<void> takePack(String kind, String label, bool Function(Map b) match, double units) async {
+      Future<void> takePack(String kind, String label, bool Function(Map b) match, double units,
+          {bool Function(Map b)? first}) async {
         if (units <= 0) return;
-        final batches = all.where(match).toList();
+        var batches = all.where(match).toList();
         if (batches.isEmpty) return; // this pool does not track the item
         StockReader.sortFefo(batches);
+        // A chosen kind (cannula size) is taken first; the rest stay in first-to-expire
+        // order behind it and are used only when the chosen one runs out.
+        if (first != null) batches = [...batches.where(first), ...batches.where((b) => !first(b))];
         var left = units;
         for (final b in batches) {
           if (left <= 0) break;
@@ -469,7 +474,10 @@ class StockActions {
       // cannulas the doctor already prescribed as their own lines are not taken twice.
       final auto = autoInfusionItems(lines, days, short: short);
       await takePack('dset', dripSetLabel, StockMath.isDripSetItem, auto.dripSets.toDouble());
-      await takePack('cann', cannulaLabel, StockMath.isCannulaItem, auto.cannulas.toDouble());
+      // Cannula size (2026-12-08): the dispenser may pick the size; none picked = first to expire.
+      final wantSize = (cannulaSize ?? '').trim().toUpperCase();
+      await takePack('cann', cannulaLabel, StockMath.isCannulaItem, auto.cannulas.toDouble(),
+          first: wantSize.isEmpty ? null : (b) => cannulaSizeOf(b) == wantSize);
     }
     if (moves.isNotEmpty) {
       await StockLedger.recordAll(moves);
@@ -502,6 +510,37 @@ class StockActions {
   static const String emptyBottleLabel = 'Empty Bottle';
   static const String dripSetLabel = 'Drip Set';
   static const String cannulaLabel = 'Cannula';
+
+  static final RegExp _gauge = RegExp(r'(\d{2})\s*(?:g\b|gauge)', caseSensitive: false);
+  static final RegExp _bareGauge = RegExp(r'(?<!\d)(1[4-9]|2[0-6])(?!\d)');
+
+  /// Size of a cannula batch as written on it ("22G"), read from its strength, else its
+  /// name. '' when no size is written.
+  static String cannulaSizeOf(Map b) {
+    final dose = (b['dose'] ?? b['strength'] ?? '').toString();
+    final name = (b['name'] ?? b['formula'] ?? '').toString();
+    // "22G", "22 gauge", or a bare gauge number (14–26) such as 'Cannula 20"'.
+    final m = _gauge.firstMatch(dose) ?? _gauge.firstMatch(name) ?? _bareGauge.firstMatch(dose) ?? _bareGauge.firstMatch(name);
+    if (m != null) return '${m.group(1)}G';
+    final plain = dose.trim().toUpperCase();
+    return (plain.isEmpty || plain == 'STANDARD' || plain == '-' || plain == '—') ? '' : plain;
+  }
+
+  /// Cannula sizes this pool has on the shelf now (quantity above 0), smallest number
+  /// first. Batches with no size written are listed under ''.
+  static List<({String size, double qty})> cannulaSizesInStock(StockPool pool) {
+    final bySize = <String, double>{};
+    for (final b in StockReader.batches(pool)) {
+      if (!StockMath.isCannulaItem(b)) continue;
+      final q = StockReader.qty(b);
+      if (q <= 0) continue;
+      final s = cannulaSizeOf(b);
+      bySize[s] = (bySize[s] ?? 0) + q;
+    }
+    final out = [for (final e in bySize.entries) (size: e.key, qty: e.value)];
+    out.sort((a, b) => a.size.compareTo(b.size));
+    return out;
+  }
 
   /// Drip sets and cannulas taken automatically for the infusions on [lines]: one of each per
   /// infusion given (units not short), less the ones prescribed as their own lines.

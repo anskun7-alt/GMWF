@@ -17,6 +17,7 @@
 //
 //   4. All other logic is identical to the previous revision.
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/branch_scope.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
@@ -96,7 +97,7 @@ class DonationsLocalStorage {
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'donations_local_storage#1'); }
   }
 
   static Future<void> _cleanAllBranchGarbage() async {
@@ -474,7 +475,7 @@ class DonationsLocalStorage {
     // Only the PC that took the donation re-uploads it in a backfill (SyncService.isDonationOwnedHere).
     try {
       recordMap['originDevice'] ??= await PreLoginSecurityService.getDeviceId();
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'donations_local_storage#2'); }
     
     final sanitized = _sanitize(recordMap);
 
@@ -550,7 +551,7 @@ class DonationsLocalStorage {
       // Immediately trigger cloud upload
       try {
         SyncService().triggerUpload(urgent: true);
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'donations_local_storage#3'); }
 
       debugPrint('[DonationsLS] Sync enqueued. Queue size: ${Hive.box(LocalStorageService.syncBox).length}');
     }
@@ -1721,7 +1722,7 @@ class DonationsLocalStorage {
     // 5. Trigger cloud upload immediately
     try {
       SyncService().triggerUpload(urgent: true);
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'donations_local_storage#4'); }
     
     debugPrint('[DonationsLS] Transaction tombstoned and deletion enqueued: $hiveKey');
     return true;

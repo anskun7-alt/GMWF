@@ -1,7 +1,10 @@
 // lib/pages/patient_detail_screen.dart — Role-Theme Aware + Full Mobile Responsive
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/branch_records.dart';
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:gmwf/design/components/app_toast.dart';
@@ -142,7 +145,7 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
       }
       final doc = await _firestore.collection('branches').doc(widget.branchId.toLowerCase()).get();
       if (doc.exists && mounted) setState(() => branchName = doc.data()!['name'] as String? ?? widget.branchId);
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'patient_detail_screen#1'); }
   }
 
   List<Map<String, dynamic>> _getLocalChildren(String? cnic) {
@@ -174,6 +177,24 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
       .collection('branches').doc(widget.branchId.toLowerCase()).collection('patients')
       .where('guardianCnic', isEqualTo: cnic).where('isAdult', isEqualTo: false).limit(10).get().asStream();
 
+  // The cloud lookup of a guardian, kept per guardian CNIC so a rebuild of the
+  // screen does not ask the cloud again. A failed lookup is tried again on the
+  // next rebuild, as before.
+  Future<DocumentSnapshot?>? _guardianFuture;
+  String? _guardianFutureKey;
+  Future<DocumentSnapshot?> _guardianOnce(String? guardianCnic) {
+    final key = '${widget.branchId.toLowerCase()}|${guardianCnic ?? ''}';
+    final current = _guardianFuture;
+    if (current != null && _guardianFutureKey == key) return current;
+    final made = _getGuardian(guardianCnic);
+    _guardianFuture = made;
+    _guardianFutureKey = key;
+    made.then<void>((_) {}, onError: (Object _) {
+      if (identical(_guardianFuture, made)) _guardianFuture = null;
+    });
+    return made;
+  }
+
   Future<DocumentSnapshot?> _getGuardian(String? guardianCnic) async {
     if (guardianCnic == null || guardianCnic.trim().isEmpty || guardianCnic == 'Unknown') return null;
     final qs = await _firestore.collection('branches').doc(widget.branchId.toLowerCase())
@@ -188,92 +209,40 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
       context: context,
       builder: (ctx) {
         final c = ctx.comfort;
-        return Dialog(
-          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-          clipBehavior: Clip.antiAlias,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              _dialogHeader(ctx, icon: Icons.lock_outline_rounded, tone: c.brand, title: 'Admin Verification',
-                  onClose: () => Navigator.pop(ctx)),
-              Padding(
-                padding: const EdgeInsets.all(20),
-                child: TextField(
-                  controller: ctrl, obscureText: true, autofocus: true,
-                  decoration: const InputDecoration(
-                    hintText: 'Enter admin password',
-                    prefixIcon: Icon(Icons.password_rounded, size: 20),
-                  ),
-                ),
-              ),
-              _dialogFooter(ctx, [
-                TextButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  child: const Text('Cancel'),
-                ),
-                FilledButton(
-                  onPressed: () {
-                    if (ctrl.text.trim() == 'admin1122') {
-                      verified = true;
-                      Navigator.pop(ctx);
-                    } else {
-                      _snack('Wrong password', error: true);
-                    }
-                  },
-                  child: const Text('Verify'),
-                ),
-              ]),
-            ]),
+        return GmwfDialog(
+          icon: Icons.lock_outline_rounded,
+          tone: c.brand,
+          title: 'Admin Verification',
+          maxWidth: 420,
+          onClose: () => Navigator.pop(ctx),
+          body: TextField(
+            controller: ctrl, obscureText: true, autofocus: true,
+            decoration: const InputDecoration(
+              hintText: 'Enter admin password',
+              prefixIcon: Icon(Icons.password_rounded, size: 20),
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            GmwfPrimaryButton(
+              label: 'Verify',
+              onPressed: () {
+                if (ctrl.text.trim() == 'admin1122') {
+                  verified = true;
+                  Navigator.pop(ctx);
+                } else {
+                  _snack('Wrong password', error: true);
+                }
+              },
+            ),
+          ],
         );
       },
     );
     return verified;
-  }
-
-  // ── Dialog chrome (same look as the Office dialogs) ──
-
-  Widget _dialogHeader(BuildContext ctx, {required IconData icon, required Color tone, required String title,
-      String? subtitle, required VoidCallback onClose}) {
-    final c = ctx.comfort;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
-      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Container(
-          width: 32, height: 32, alignment: Alignment.center,
-          decoration: BoxDecoration(color: tone.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
-          child: Icon(icon, color: tone, size: 18),
-        ),
-        const SizedBox(width: 12),
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Padding(
-            padding: EdgeInsets.only(top: subtitle == null ? 5 : 0),
-            child: Text(title,
-                style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary)),
-          ),
-          if (subtitle != null) ...[
-            const SizedBox(height: 2),
-            Text(subtitle, style: TextStyle(fontSize: 12, color: c.textSecondary)),
-          ],
-        ])),
-        IconButton(onPressed: onClose, icon: Icon(Icons.close_rounded, color: c.textSecondary)),
-      ]),
-    );
-  }
-
-  Widget _dialogFooter(BuildContext ctx, List<Widget> actions) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-      decoration: BoxDecoration(border: Border(top: BorderSide(color: ctx.comfort.border))),
-      child: Wrap(
-        alignment: WrapAlignment.end,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 12, runSpacing: 8,
-        children: actions,
-      ),
-    );
   }
 
   /// Senior roles edit directly (no approval request); same list as Users' global exec.
@@ -305,18 +274,13 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
     showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setS) => Dialog(
-          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-          clipBehavior: Clip.antiAlias,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-            _dialogHeader(ctx, icon: Icons.edit_note_rounded, tone: ctx.comfort.brand,
-                title: _directEdit ? 'Edit Patient Details' : 'Request Patient Details Edit', onClose: () => Navigator.pop(ctx)),
-            Flexible(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(20),
-                child: Form(key: editKey, child: Column(children: [
+        builder: (ctx, setS) => GmwfDialog(
+          icon: Icons.edit_note_rounded,
+          tone: ctx.comfort.brand,
+          title: _directEdit ? 'Edit Patient Details' : 'Request Patient Details Edit',
+          maxWidth: 560,
+          onClose: () => Navigator.pop(ctx),
+          body: Form(key: editKey, child: Column(mainAxisSize: MainAxisSize.min, children: [
                   _editField(t, _nameController, 'Full Name', Icons.person_outline_rounded,
                       validator: (v) => v?.isEmpty ?? true ? 'Required' : null),
                   _editField(t, _cnicController, 'CNIC (XXXXX-XXXXXXX-X)', Icons.credit_card_outlined,
@@ -379,21 +343,17 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
                   _editField(t, _reasonController, _directEdit ? 'Reason for this change (Required)' : 'Reason for Edit Request (Required)', Icons.notes_rounded,
                       validator: (v) => (v == null || v.trim().isEmpty) ? 'Please enter reason for edit request' : null),
                 ])),
-              ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
             ),
-            _dialogFooter(ctx, [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Cancel'),
-              ),
-              FilledButton.icon(
-                icon: Icon(_directEdit ? Icons.save_rounded : Icons.send_rounded, size: 17),
-                label: Text(_directEdit ? 'Save changes' : 'Submit Edit Request'),
-                onPressed: () async => _savePatient(ctx, editKey, isAdult),
-              ),
-            ]),
-          ]),
-          ),
+            GmwfPrimaryButton(
+              icon: _directEdit ? Icons.save_rounded : Icons.send_rounded,
+              label: _directEdit ? 'Save changes' : 'Submit Edit Request',
+              onPressed: () async => _savePatient(ctx, editKey, isAdult),
+            ),
+          ],
         ),
       ),
     );
@@ -563,7 +523,7 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
           data: reqPayload,
         ),
       });
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'patient_detail_screen#2'); }
 
     _snack('Patient edit request submitted for approval!', success: true);
     if (ctx.mounted) Navigator.pop(ctx);
@@ -599,38 +559,13 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
   void _deletePatient(RoleThemeData t) async {
     if (!await _checkPassword(t)) return;
     if (!mounted) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) {
-        final c = ctx.comfort;
-        return Dialog(
-          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-          clipBehavior: Clip.antiAlias,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              _dialogHeader(ctx, icon: Icons.delete_forever_rounded, tone: c.danger, title: 'Delete Patient?',
-                  onClose: () => Navigator.pop(ctx, false)),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(20),
-                child: Text('This action cannot be undone.', style: TextStyle(fontSize: 13, color: c.textSecondary)),
-              ),
-              _dialogFooter(ctx, [
-                TextButton(
-                  onPressed: () => Navigator.pop(ctx, false),
-                  child: const Text('Cancel'),
-                ),
-                FilledButton(
-                  onPressed: () => Navigator.pop(ctx, true),
-                  style: FilledButton.styleFrom(backgroundColor: c.danger, foregroundColor: c.onBrand),
-                  child: const Text('Delete'),
-                ),
-              ]),
-            ]),
-          ),
-        );
-      },
+    final confirmed = await confirmGmwf(
+      context,
+      icon: Icons.delete_forever_rounded,
+      title: 'Delete Patient?',
+      message: 'This action cannot be undone.',
+      confirmLabel: 'Delete',
+      danger: true,
     );
     if (confirmed != true) return;
     try {
@@ -651,7 +586,7 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
           'status': 'deleted',
           'deletedAt': FieldValue.serverTimestamp(),
         }, SetOptions(merge: true));
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'patient_detail_screen#3'); }
       _snack('Patient deleted', success: true);
       if (mounted) Navigator.pop(context);
     } catch (e) { _snack('Error: $e', error: true); }
@@ -1174,8 +1109,9 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
         ]);
       }
 
+      final guardianFuture = _guardianOnce(guardianCnic);
       return FutureBuilder<DocumentSnapshot?>(
-        future: _getGuardian(guardianCnic),
+        future: guardianFuture,
         builder: (ctx, snap) {
           if (!snap.hasData || snap.data == null) {
             return _card(t, 'Guardian Details', Icons.shield_outlined, context.comfort.brand, [
@@ -1370,7 +1306,7 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
       if (raw is String && raw.isNotEmpty) {
         return DateFormat(fmt).format(DateTime.parse(raw));
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'patient_detail_screen#4'); }
     return 'N/A';
   }
 
@@ -1399,15 +1335,12 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
       String Function(String)? labelOf}) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
-      child: DropdownButtonFormField<String>(
-        initialValue: value,
-        hint: Text(label),
-        isExpanded: true,
-        icon: const Icon(Icons.keyboard_arrow_down_rounded),
-        decoration: InputDecoration(
-          prefixIcon: Icon(icon, size: 20),
-        ),
-        items: items.map((e) => DropdownMenuItem(value: e, child: Text(labelOf?.call(e) ?? e))).toList(),
+      child: GmwfSelectField<String>(
+        label: label,
+        value: items.contains(value) ? value : null,
+        hint: 'Choose…',
+        icon: icon,
+        items: [for (final e in items) GmwfSelectItem(e, labelOf?.call(e) ?? e)],
         onChanged: onChanged,
         validator: (v) => v == null ? 'Select $label' : null,
       ),

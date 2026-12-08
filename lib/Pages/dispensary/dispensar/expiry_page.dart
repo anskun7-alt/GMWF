@@ -1,9 +1,11 @@
 // lib/pages/dispensary/dispensar/expiry_page.dart
 //
-// Med Inventory › Expiry (2026-11-21): one place to see what has expired or is about to,
-// and clear it in a few taps.
+// Med Inventory › Batch check (was "Expiry", 2026-11-21; renamed 2026-12-07): one place to
+// see what has expired or is about to, and the batches with 0 stock, and clear them in a
+// few taps.
 //
-//   • Tiles: Expired · Within 1 month · Within 3 months · All — tap to filter.
+//   • Tiles: Expired · Within 1 month · Within 3 months · Empty (0 stock) · All — tap to filter.
+//   • Empty batches can be hidden (one or ticked); the medicine's other batches stay.
 //   • Table: one row per batch with stock (expired first), with Remove and Fix expiry.
 //   • Bulk: tick rows, or "Remove all expired".
 //   • A dispenser's taps become requests; a Supervisor / allowed Doctor / Branch Manager /
@@ -33,18 +35,22 @@ class ExpiryPage extends StatefulWidget {
   /// Dispenser: actions become requests for approval.
   final bool needsApproval;
 
+  /// Group shown first: 'expired' (default), 'month', 'three_months', 'empty' or 'all'.
+  final String initialGroup;
+
   const ExpiryPage({
     super.key,
     required this.pools,
     required this.branchId,
     required this.needsApproval,
+    this.initialGroup = 'expired',
   });
 
   @override
   State<ExpiryPage> createState() => _ExpiryPageState();
 }
 
-enum _Filter { expired, oneMonth, threeMonths, all }
+enum _Filter { expired, oneMonth, threeMonths, empty, all }
 
 class _ExpiryPageState extends State<ExpiryPage> {
   _Filter _filter = _Filter.expired;
@@ -52,6 +58,9 @@ class _ExpiryPageState extends State<ExpiryPage> {
   final Set<String> _selected = {};
   bool _busy = false;
   List<ExpiryRow> _rows = const [];
+
+  /// Batches with 0 on the shelf (Empty tile).
+  List<ExpiryRow> _emptyRows = const [];
   List<Map<String, dynamic>> _pending = const [];
   StreamSubscription? _stockSub;
   StreamSubscription? _reqSub;
@@ -60,6 +69,13 @@ class _ExpiryPageState extends State<ExpiryPage> {
   @override
   void initState() {
     super.initState();
+    _filter = switch (widget.initialGroup) {
+      'month' => _Filter.oneMonth,
+      'three_months' => _Filter.threeMonths,
+      'empty' => _Filter.empty,
+      'all' => _Filter.all,
+      _ => _Filter.expired,
+    };
     _reload();
     _stockSub = StockLedger.changes.listen((_) => _scheduleReload());
     unawaited(() async {
@@ -98,13 +114,24 @@ class _ExpiryPageState extends State<ExpiryPage> {
     final pools = widget.pools();
     setState(() {
       _rows = ExpiryService.rows(pools);
+      _emptyRows = ExpiryService.emptyRows(pools);
       _pending = ExpiryService.pendingRequests(branchId: widget.branchId);
-      _selected.removeWhere((k) => !_rows.any((r) => r.key == k));
+      final keys = {for (final r in _listed) r.key};
+      _selected.removeWhere((k) => !keys.contains(k));
     });
   }
 
+  /// Rows of the tile in use: the empty batches, or the batches with stock.
+  List<ExpiryRow> get _listed => _filter == _Filter.empty ? _emptyRows : _rows;
+
+  /// A row that can be ticked: expired (Remove) or empty (Hide), and not already requested.
+  bool _canTick(ExpiryRow r, Set<String> pendingKeys) =>
+      !pendingKeys.contains(r.key) && (r.isEmpty || r.status == ExpiryStatus.expired);
+
   bool _matches(ExpiryRow r) {
     switch (_filter) {
+      case _Filter.empty:
+        break;
       case _Filter.expired:
         if (r.status != ExpiryStatus.expired) return false;
       case _Filter.oneMonth:
@@ -138,6 +165,25 @@ class _ExpiryPageState extends State<ExpiryPage> {
       options: const ['Expired', 'Damaged', 'Recalled'],
       confirm: widget.needsApproval ? 'Send for approval' : 'Remove',
       danger: true,
+    );
+    if (reason == null) return;
+    await _run([for (final r in rows) ExpiryAction.fromRow(r, 'writeoff')], reason);
+  }
+
+  /// Hides batches with 0 stock. Same action as Remove (nothing to write down), so every
+  /// PC and the approval flow handle it as before.
+  Future<void> _hideEmpty(List<ExpiryRow> rows) async {
+    if (rows.isEmpty || _busy) return;
+    final only = rows.where((r) => !r.otherBatchHasStock).length;
+    final n = rows.length;
+    final reason = await _askReason(
+      title: 'Hide $n empty batch${n == 1 ? '' : 'es'}?',
+      body: 'These batches have 0 in stock. They will be hidden on every PC; their history '
+          'stays in the log.'
+          '${only > 0 ? '\n\n$only of them ${only == 1 ? 'is' : 'are'} the only batch of '
+              'that medicine here: the medicine will not show in Med Inventory until new stock is added.' : ''}',
+      options: const ['Used up', 'Entered by mistake', 'Duplicate batch'],
+      confirm: widget.needsApproval ? 'Send for approval' : 'Hide',
     );
     if (reason == null) return;
     await _run([for (final r in rows) ExpiryAction.fromRow(r, 'writeoff')], reason);
@@ -283,7 +329,8 @@ class _ExpiryPageState extends State<ExpiryPage> {
     final expired = _rows.where((r) => r.status == ExpiryStatus.expired).toList();
     final one = _rows.where((r) => r.status == ExpiryStatus.withinOneMonth).toList();
     final three = _rows.where((r) => r.status == ExpiryStatus.withinThreeMonths).toList();
-    final visible = _rows.where(_matches).toList();
+    final visible = _listed.where(_matches).toList();
+    final emptyMode = _filter == _Filter.empty;
     final canApprove = ExpiryService.canApprove(branchId: widget.branchId);
     final pendingKeys = _pendingKeys;
 
@@ -296,10 +343,11 @@ class _ExpiryPageState extends State<ExpiryPage> {
             Row(children: [
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('Expiry', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: c.textPrimary)),
+                  Text('Batch check', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: c.textPrimary)),
                   const SizedBox(height: 2),
                   Text(
-                    'Remove expired medicines and fix wrongly typed dates. A medicine expires on the 1st of the month shown.',
+                    'Remove expired medicines, fix wrongly typed dates and hide batches with 0 stock. '
+                    'A medicine expires on the 1st of the month shown.',
                     style: TextStyle(fontSize: 12.5, color: c.textSecondary),
                   ),
                 ]),
@@ -308,12 +356,28 @@ class _ExpiryPageState extends State<ExpiryPage> {
                 _pill(c, 'Changes need approval', c.info, c.infoBg, GIcons.lock),
             ]),
             const SizedBox(height: 12),
-            Wrap(spacing: 10, runSpacing: 10, children: [
-              _tile(c, _Filter.expired, 'Expired', expired, c.danger, c.dangerBg, GIcons.delete),
-              _tile(c, _Filter.oneMonth, 'Within 1 month', one, c.warning, c.warningBg, GIcons.calendar),
-              _tile(c, _Filter.threeMonths, 'Within 3 months', [...one, ...three], c.info, c.infoBg, GIcons.event),
-              _tile(c, _Filter.all, 'All batches', _rows, c.brand, c.brandSoft, GIcons.inventory),
-            ]),
+            LayoutBuilder(builder: (context, box) {
+              final tiles = [
+                _tile(c, _Filter.expired, 'Expired', expired, c.danger, c.dangerBg, GIcons.delete),
+                _tile(c, _Filter.oneMonth, 'Within 1 month', one, c.warning, c.warningBg, GIcons.calendar),
+                _tile(c, _Filter.threeMonths, 'Within 3 months', [...one, ...three], c.info, c.infoBg, GIcons.event),
+                _tile(c, _Filter.empty, 'Empty (0 stock)', _emptyRows, c.warning, c.warningBg, GIcons.visibilityOff),
+                _tile(c, _Filter.all, 'All with stock', _rows, c.brand, c.brandSoft, GIcons.inventory),
+              ];
+              // Wide: the five tiles share the whole width. Narrow: they wrap, two or three a row.
+              if (box.maxWidth >= 900) {
+                return Row(children: [
+                  for (var i = 0; i < tiles.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 10),
+                    Expanded(child: tiles[i]),
+                  ],
+                ]);
+              }
+              final w = box.maxWidth >= 560 ? (box.maxWidth - 20) / 3 : (box.maxWidth - 10) / 2;
+              return Wrap(spacing: 10, runSpacing: 10, children: [for (final t in tiles) SizedBox(width: w, child: t)]);
+            }),
+            const SizedBox(height: 10),
+            _hint(c),
           ]),
         ),
         if (_pending.isNotEmpty) _pendingBox(c, canApprove),
@@ -341,11 +405,23 @@ class _ExpiryPageState extends State<ExpiryPage> {
             if (_selected.isNotEmpty)
               FilledButton.icon(
                 style: FilledButton.styleFrom(backgroundColor: c.danger, foregroundColor: c.onBrand),
-                onPressed: _busy ? null : () => _remove(_rows.where((r) => _selected.contains(r.key)).toList()),
-                icon: const Icon(GIcons.delete, size: 17),
-                label: Text('Remove selected (${_selected.length})'),
+                onPressed: _busy
+                    ? null
+                    : () {
+                        final picked = _listed.where((r) => _selected.contains(r.key)).toList();
+                        emptyMode ? _hideEmpty(picked) : _remove(picked);
+                      },
+                icon: Icon(emptyMode ? GIcons.visibilityOff : GIcons.delete, size: 17),
+                label: Text('${emptyMode ? 'Hide' : 'Remove'} selected (${_selected.length})'),
               )
-            else if (expired.isNotEmpty)
+            else if (emptyMode && visible.any((r) => !pendingKeys.contains(r.key)))
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(foregroundColor: c.danger, side: BorderSide(color: c.danger)),
+                onPressed: _busy ? null : () => _hideEmpty(visible.where((r) => !pendingKeys.contains(r.key)).toList()),
+                icon: const Icon(GIcons.visibilityOff, size: 17),
+                label: Text('Hide all shown (${visible.where((r) => !pendingKeys.contains(r.key)).length})'),
+              )
+            else if (!emptyMode && expired.isNotEmpty)
               OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(foregroundColor: c.danger, side: BorderSide(color: c.danger)),
                 onPressed: _busy
@@ -364,6 +440,23 @@ class _ExpiryPageState extends State<ExpiryPage> {
         ),
       ]),
     );
+  }
+
+  /// One plain line under the tiles: what the group in use means and what to do with it.
+  Widget _hint(GComfortColors c) {
+    final text = switch (_filter) {
+      _Filter.expired => 'Expired batches: take them off the shelf, then Remove. Their stock is written down to 0.',
+      _Filter.oneMonth => 'These expire next month: give them out first. If a date was typed wrong, use Fix expiry.',
+      _Filter.threeMonths => 'These expire within 3 months: give them out first.',
+      _Filter.empty => 'Batches with 0 on the shelf. Hide the ones no longer needed. '
+          '"Only batch" means the medicine has no other stock here; it shows again when new stock is added.',
+      _Filter.all => 'Every batch with stock, the soonest expiry first.',
+    };
+    return Row(children: [
+      Icon(GIcons.info, size: 15, color: c.textMuted),
+      const SizedBox(width: 6),
+      Expanded(child: Text(text, style: TextStyle(fontSize: 12.5, color: c.textSecondary))),
+    ]);
   }
 
   Widget _pill(GComfortColors c, String text, Color fg, Color bg, IconData icon) => Container(
@@ -386,7 +479,6 @@ class _ExpiryPageState extends State<ExpiryPage> {
       }),
       borderRadius: BorderRadius.circular(12),
       child: Container(
-        width: 200,
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
           color: selected ? bg : c.surface,
@@ -402,10 +494,19 @@ class _ExpiryPageState extends State<ExpiryPage> {
           const SizedBox(width: 10),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.textSecondary)),
+              Text(label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.textSecondary)),
               const SizedBox(height: 2),
               Text('${rows.length}', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: fg)),
-              Text('${_fmt(units)} units', style: TextStyle(fontSize: 11, color: c.textMuted)),
+              Text(
+                  f == _Filter.empty
+                      ? '${rows.where((r) => !r.otherBatchHasStock).length} only batch'
+                      : '${rows.length == 1 ? 'batch' : 'batches'} · ${_fmt(units)} units',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11, color: c.textMuted)),
             ]),
           ),
         ]),
@@ -479,6 +580,7 @@ class _ExpiryPageState extends State<ExpiryPage> {
       _Filter.expired => 'Nothing has expired.',
       _Filter.oneMonth => 'Nothing expires next month.',
       _Filter.threeMonths => 'Nothing expires in the next 3 months.',
+      _Filter.empty => 'No empty batches here.',
       _Filter.all => 'No batches with stock here.',
     };
     return Center(
@@ -497,9 +599,9 @@ class _ExpiryPageState extends State<ExpiryPage> {
   Widget _table(GComfortColors c, List<ExpiryRow> rows, Set<String> pendingKeys) {
     return LayoutBuilder(builder: (context, box) {
       final wide = box.maxWidth >= 820;
-      const chkW = 40.0, idxW = 40.0, barW = 72.0, expW = 100.0, leftW = 112.0, qtyW = 76.0;
-      final actW = wide ? 210.0 : 96.0;
-      final selectable = rows.where((r) => r.status == ExpiryStatus.expired && !pendingKeys.contains(r.key)).toList();
+      const chkW = 40.0, idxW = 40.0, barW = 96.0, expW = 100.0, leftW = 150.0, qtyW = 76.0;
+      final actW = wide ? 250.0 : 96.0;
+      final selectable = rows.where((r) => _canTick(r, pendingKeys)).toList();
       final allSelected = selectable.isNotEmpty && selectable.every((r) => _selected.contains(r.key));
 
       TextStyle head() => TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 0.4, color: c.textMuted);
@@ -526,6 +628,7 @@ class _ExpiryPageState extends State<ExpiryPage> {
           ),
           SizedBox(width: idxW, child: Text('#', style: head(), textAlign: TextAlign.center)),
           if (wide) SizedBox(width: barW, child: Text('BARCODE', style: head())),
+          if (wide) const SizedBox(width: 12),
           Expanded(child: Text('MEDICINE', style: head())),
           SizedBox(width: expW, child: Text('EXPIRY', style: head())),
           SizedBox(width: leftW, child: Text('STATUS', style: head())),
@@ -537,15 +640,19 @@ class _ExpiryPageState extends State<ExpiryPage> {
       Widget row(int i) {
         final r = rows[i];
         final isPending = pendingKeys.contains(r.key);
-        final canSelect = r.status == ExpiryStatus.expired && !isPending;
+        final canSelect = _canTick(r, pendingKeys);
         final sel = _selected.contains(r.key);
-        final (Color fg, Color bg, String label) = switch (r.status) {
-          ExpiryStatus.expired => (c.danger, c.dangerBg, 'Expired'),
-          ExpiryStatus.withinOneMonth => (c.warning, c.warningBg, 'Next month'),
-          ExpiryStatus.withinThreeMonths => (c.info, c.infoBg, 'In ${r.monthsLeft} months'),
-          ExpiryStatus.later => (c.success, c.successBg, 'In ${r.monthsLeft} months'),
-          ExpiryStatus.noExpiry => (c.textMuted, c.surfaceSunken, 'No expiry'),
-        };
+        final (Color fg, Color bg, String label) = r.isEmpty
+            ? (r.otherBatchHasStock
+                ? (c.textSecondary, c.surfaceSunken, 'Empty · other batch')
+                : (c.warning, c.warningBg, 'Empty · only batch'))
+            : switch (r.status) {
+                ExpiryStatus.expired => (c.danger, c.dangerBg, 'Expired'),
+                ExpiryStatus.withinOneMonth => (c.warning, c.warningBg, 'Next month'),
+                ExpiryStatus.withinThreeMonths => (c.info, c.infoBg, 'In ${r.monthsLeft} months'),
+                ExpiryStatus.later => (c.success, c.successBg, 'In ${r.monthsLeft} months'),
+                ExpiryStatus.noExpiry => (c.textMuted, c.surfaceSunken, 'No expiry'),
+              };
         return Container(
           constraints: const BoxConstraints(minHeight: 50),
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
@@ -582,10 +689,14 @@ class _ExpiryPageState extends State<ExpiryPage> {
                       border: Border.all(color: c.brand.withValues(alpha: 0.3)),
                     ),
                     child: Text(r.barcode.isEmpty ? '—' : MasterProformaService.displayBarcodeFor(r.barcode, type: r.type),
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.fade,
                         style: TextStyle(fontFamily: 'monospace', fontSize: 12, fontWeight: FontWeight.w800, color: c.brandStrong)),
                   ),
                 ),
               ),
+            if (wide) const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                 Text(r.name,
@@ -626,7 +737,20 @@ class _ExpiryPageState extends State<ExpiryPage> {
             SizedBox(
               width: actW,
               child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-                if (wide) ...[
+                if (r.isEmpty)
+                  wide
+                      ? TextButton.icon(
+                          style: TextButton.styleFrom(foregroundColor: c.danger),
+                          onPressed: _busy || isPending ? null : () => _hideEmpty([r]),
+                          icon: const Icon(GIcons.visibilityOff, size: 16),
+                          label: const Text('Hide'),
+                        )
+                      : IconButton(
+                          tooltip: 'Hide',
+                          onPressed: _busy || isPending ? null : () => _hideEmpty([r]),
+                          icon: Icon(GIcons.visibilityOff, size: 18, color: c.danger),
+                        )
+                else if (wide) ...[
                   TextButton.icon(
                     onPressed: _busy || isPending ? null : () => _fixExpiry(r),
                     icon: const Icon(GIcons.calendar, size: 16),

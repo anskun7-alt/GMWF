@@ -10,9 +10,12 @@
 // layout (build() → _buildList): they are not part of the Users redesign.
 // The staff view itself is _buildStaffErp / _staffPanel.
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/branch_scope.dart';
 import 'package:gmwf/services/cloud/cloud_db.dart';
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:gmwf/widgets/erp/office_erp.dart';
@@ -39,6 +42,7 @@ import '../services/image_upload_service.dart';
 import '../widgets/global_module_wrapper.dart';
 import '../widgets/device_badge_widget.dart';
 import '../widgets/gmwf_empty_state.dart';
+import '../widgets/restore_deleted_patients_dialog.dart';
 import '../utils/formatters.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import '../services/cloud/sync_log.dart';
@@ -164,7 +168,7 @@ class _UsersScreenState extends State<UsersScreen>
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'users#1'); }
 
     // 2. Fetch fresh branches in background (guarded by 6-hour TTL)
     if (_branches.isNotEmpty && _lastBranchesFetch != null && DateTime.now().difference(_lastBranchesFetch!).inHours < 6) {
@@ -188,7 +192,7 @@ class _UsersScreenState extends State<UsersScreen>
       // Cache branches locally
       try {
         _localBox?.put('cached_branches_list', rawBranches);
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'users#2'); }
 
       final userBranch = _scopeBranch;
       var branches = rawBranches;
@@ -579,38 +583,15 @@ class _UsersScreenState extends State<UsersScreen>
       context: context,
       builder: (ctx) => StatefulBuilder(builder: (ctx, setLocal) {
         final c = ctx.comfort;
-        return Dialog(
-          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-          clipBehavior: Clip.antiAlias,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 640, maxHeight: 620),
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Container(
-                padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
-                decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
-                child: Row(children: [
-                  Container(
-                    width: 32,
-                    height: 32,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(color: c.brandSoft, borderRadius: BorderRadius.circular(8)),
-                    child: Icon(Icons.restore_rounded, color: c.brand, size: 18),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text('Restore a deleted user',
-                          style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary)),
-                      const SizedBox(height: 2),
-                      Text('Accounts that were deleted. Restoring makes the account active again with its old details.',
-                          style: TextStyle(fontSize: 12, color: c.textSecondary)),
-                    ]),
-                  ),
-                  IconButton(onPressed: () => Navigator.pop(ctx), icon: Icon(GIcons.close, color: c.textSecondary)),
-                ]),
-              ),
-              Flexible(
-                child: FutureBuilder<List<Map<String, dynamic>>>(
+        return GmwfDialog(
+          icon: Icons.restore_rounded,
+          title: 'Restore a deleted user',
+          subtitle: 'Accounts that were deleted. Restoring makes the account active again with its old details.',
+          maxWidth: 640,
+          maxHeight: 620,
+          scrollBody: false,
+          bodyPadding: EdgeInsets.zero,
+          body: FutureBuilder<List<Map<String, dynamic>>>(
                   future: future,
                   builder: (ctx, snap) {
                     if (snap.connectionState != ConnectionState.done) {
@@ -685,9 +666,6 @@ class _UsersScreenState extends State<UsersScreen>
                     );
                   },
                 ),
-              ),
-            ]),
-          ),
         );
       }),
     );
@@ -745,7 +723,7 @@ class _UsersScreenState extends State<UsersScreen>
           }
           await box.flush();
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'users#3'); }
     } catch (e) {
       debugPrint('[UsersScreen] _syncUsersForBranch error: $e');
     }
@@ -837,60 +815,13 @@ class _UsersScreenState extends State<UsersScreen>
               };
           final currentOpt = statusOptions.firstWhere((o) => o['key'] == selectedStatus, orElse: () => statusOptions[0]);
           final currentTone = toneOf(currentOpt['key']);
-          return Dialog(
-            insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-            clipBehavior: Clip.antiAlias,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 480),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // Header
-                  Container(
-                    padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
-                    decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          width: 32,
-                          height: 32,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: currentTone.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Icon(currentOpt['icon'] as IconData, color: currentTone, size: 18),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Madrassa Guardian Status',
-                                style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                'Update enrolment status for @${data['username'] ?? 'Guardian'}',
-                                style: TextStyle(fontSize: 12, color: c.textSecondary),
-                              ),
-                            ],
-                          ),
-                        ),
-                        IconButton(
-                          onPressed: () => Navigator.pop(ctx, false),
-                          icon: Icon(GIcons.close, color: c.textSecondary),
-                        ),
-                      ],
-                    ),
-                  ),
-                  // Body
-                  Flexible(
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.all(20),
-                      child: Column(
+          return GmwfDialog(
+            icon: currentOpt['icon'] as IconData,
+            tone: currentTone,
+            title: 'Madrassa Guardian Status',
+            subtitle: 'Update enrolment status for @${data['username'] ?? 'Guardian'}',
+            onClose: () => Navigator.pop(ctx, false),
+            body: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text('Select Student / Guardian Status', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.textSecondary)),
@@ -939,33 +870,16 @@ class _UsersScreenState extends State<UsersScreen>
                           ),
                         ],
                       ),
-                    ),
-                  ),
-                  // Footer
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                    decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
-                    child: Wrap(
-                      alignment: WrapAlignment.end,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 12,
-                      runSpacing: 8,
-                      children: [
-                        TextButton(
-                          onPressed: () => Navigator.pop(ctx, false),
-                          child: const Text('Cancel'),
-                        ),
-                        FilledButton(
-                          onPressed: () => Navigator.pop(ctx, true),
-                          child: const Text('Update Status'),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancel'),
               ),
-            ),
+              GmwfPrimaryButton(
+                label: 'Update Status',
+                onPressed: () => Navigator.pop(ctx, true),
+              ),
+            ],
           );
         },
       ),
@@ -1029,7 +943,7 @@ class _UsersScreenState extends State<UsersScreen>
     String curRole = '';
     try {
       curRole = RoleThemeScope.dataOf(context).roleLabel;
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'users#4'); }
 
     // Find target user
     Map<String, dynamic>? targetUser = LocalStorageService.getLocalUserByUid(itemId);
@@ -1063,7 +977,7 @@ class _UsersScreenState extends State<UsersScreen>
         if (doc.exists && doc.data() != null) {
           targetUser = Map<String, dynamic>.from(doc.data()!);
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'users#5'); }
     }
     if (!mounted) return;
     targetUser ??= <String, dynamic>{};
@@ -1113,52 +1027,15 @@ class _UsersScreenState extends State<UsersScreen>
     required VoidCallback onClose,
     double maxWidth = 480,
   }) {
-    final c = ctx.comfort;
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      clipBehavior: Clip.antiAlias,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: maxWidth),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Container(
-            padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 12, 14),
-            decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
-            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Container(
-                width: 32,
-                height: 32,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(color: tone.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
-                child: Icon(icon, color: tone, size: 18),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(title, style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary)),
-                  if (subtitle != null) ...[
-                    const SizedBox(height: 2),
-                    Text(subtitle, style: GText.caption(c.textSecondary)),
-                  ],
-                ]),
-              ),
-              IconButton(tooltip: 'Close', onPressed: onClose, icon: Icon(GIcons.close, color: c.textSecondary)),
-            ]),
-          ),
-          Flexible(child: SingleChildScrollView(padding: const EdgeInsets.all(20), child: body)),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-            decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
-            child: Wrap(
-              alignment: WrapAlignment.end,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 12,
-              runSpacing: 8,
-              children: actions,
-            ),
-          ),
-        ]),
-      ),
+    return GmwfDialog(
+      icon: icon,
+      tone: tone,
+      title: title,
+      subtitle: subtitle,
+      maxWidth: maxWidth,
+      onClose: onClose,
+      body: body,
+      actions: actions,
     );
   }
 
@@ -1180,7 +1057,7 @@ class _UsersScreenState extends State<UsersScreen>
     try {
       final label = RoleThemeScope.dataOf(context).roleLabel.toLowerCase().trim();
       if (label == 'chairman') return true;
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'users#6'); }
 
     final currentUser = FirebaseAuth.instance.currentUser;
     if (currentUser != null) {
@@ -1208,7 +1085,7 @@ class _UsersScreenState extends State<UsersScreen>
           if (r2 == 'chairman') return true;
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'users#7'); }
 
     try {
       final currentUid = FirebaseAuth.instance.currentUser?.uid;
@@ -1219,7 +1096,7 @@ class _UsersScreenState extends State<UsersScreen>
           if (r == 'chairman') return true;
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'users#8'); }
 
     return false;
   }
@@ -1231,7 +1108,7 @@ class _UsersScreenState extends State<UsersScreen>
     try {
       final label = RoleThemeScope.dataOf(context).roleLabel.toLowerCase().trim();
       if (label.isNotEmpty) return label;
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'users#9'); }
 
     final currentUser = FirebaseAuth.instance.currentUser;
     if (currentUser != null) {
@@ -1257,7 +1134,7 @@ class _UsersScreenState extends State<UsersScreen>
           if (r2.isNotEmpty) return r2;
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'users#10'); }
 
     return 'admin';
   }
@@ -1476,7 +1353,7 @@ class _UsersScreenState extends State<UsersScreen>
         if (targetUid.isNotEmpty) await OfflineAuthService.clearCredentialsForUser(targetUid);
         if (email.isNotEmpty) await OfflineAuthService.clearCredentialsForUser(email);
         if (usernameLower.isNotEmpty) await OfflineAuthService.clearCredentialsForUser(usernameLower);
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'users#11'); }
 
       // Permanent Firebase Auth deletion
       await AuthService.deleteAuthUser(
@@ -1534,7 +1411,7 @@ class _UsersScreenState extends State<UsersScreen>
           for (final doc in snap.docs) {
             addBatchSet(doc.reference);
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'users#12'); }
       }
 
       if (email.isNotEmpty) {
@@ -1543,7 +1420,7 @@ class _UsersScreenState extends State<UsersScreen>
           for (final doc in snap.docs) {
             addBatchSet(doc.reference);
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'users#13'); }
       }
 
       if (targetUid.isNotEmpty) {
@@ -1552,7 +1429,7 @@ class _UsersScreenState extends State<UsersScreen>
           for (final doc in snap.docs) {
             addBatchSet(doc.reference);
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'users#14'); }
       }
 
       try {
@@ -1574,7 +1451,7 @@ class _UsersScreenState extends State<UsersScreen>
             addBatchSet(doc.reference);
           }
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'users#15'); }
 
       try {
         await batch.commit();
@@ -1584,7 +1461,7 @@ class _UsersScreenState extends State<UsersScreen>
 
       try {
         SyncService().triggerUpload(urgent: true);
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'users#16'); }
 
       final deleteMessage = authDeleted
           ? 'Account "$userName" has been permanently deleted.'
@@ -1739,14 +1616,14 @@ class _UsersScreenState extends State<UsersScreen>
               const SizedBox(height: 14),
               Text('Reason for Revoking Access', style: GText.label(ctx.comfort.textSecondary)),
               const SizedBox(height: 6),
-              DropdownButtonFormField<String>(
+              GmwfSelect<String>(
+                label: 'Reason',
+                showLabel: false,
                 value: selectedPredefinedReason,
-                style: TextStyle(color: ctx.comfort.textPrimary, fontSize: 13),
-                decoration: const InputDecoration(),
-                items: predefinedReasons.map((r) => DropdownMenuItem(value: r, child: Text(r))).toList(),
-                onChanged: (val) {
-                  if (val != null) setS(() => selectedPredefinedReason = val);
-                },
+                expand: true,
+                height: 44,
+                items: [for (final r in predefinedReasons) GmwfSelectItem(r, r)],
+                onChanged: (val) => setS(() => selectedPredefinedReason = val),
               ),
               const SizedBox(height: 10),
               TextField(
@@ -1917,48 +1794,45 @@ class _UsersScreenState extends State<UsersScreen>
     final email = (data['email'] ?? '').toString().trim().toLowerCase();
 
     final reasonCtrl = TextEditingController(text: 'Request rejected by HQ');
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => _dialogShell(
-        ctx,
-        icon: GIcons.cancel,
-        tone: ctx.comfort.danger,
-        title: 'Reject Restore Request',
-        onClose: () => Navigator.pop(ctx, false),
-        body: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Reject access restoration request for @$name?', style: GText.body2(ctx.comfort.textSecondary)),
-            const SizedBox(height: 14),
-            Text('Reason / Notes:', style: GText.label(ctx.comfort.textSecondary)),
-            const SizedBox(height: 6),
-            TextField(
-              controller: reasonCtrl,
-              decoration: const InputDecoration(
-                hintText: 'Enter reason for rejection...',
-              ),
-              style: TextStyle(color: ctx.comfort.textPrimary, fontSize: 13),
-              maxLines: 2,
+    final rc = context.comfort;
+    final confirm = await GmwfDialog.show<bool>(
+      context,
+      icon: GIcons.cancel,
+      tone: rc.danger,
+      title: 'Reject Restore Request',
+      body: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Reject access restoration request for @$name?', style: GText.body2(rc.textSecondary)),
+          const SizedBox(height: 14),
+          Text('Reason / Notes:', style: GText.label(rc.textSecondary)),
+          const SizedBox(height: 6),
+          TextField(
+            controller: reasonCtrl,
+            decoration: const InputDecoration(
+              hintText: 'Enter reason for rejection...',
             ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton.icon(
-            onPressed: () => Navigator.pop(ctx, true),
-            icon: const Icon(Icons.cancel_rounded, size: 16),
-            label: const Text('Reject Request'),
-            style: FilledButton.styleFrom(
-              backgroundColor: ctx.comfort.danger,
-              foregroundColor: ctx.comfort.onBrand,
-            ),
+            style: TextStyle(color: rc.textPrimary, fontSize: 13),
+            maxLines: 2,
           ),
         ],
       ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton.icon(
+          onPressed: () => Navigator.pop(context, true),
+          icon: const Icon(Icons.cancel_rounded, size: 16),
+          label: const Text('Reject Request'),
+          style: FilledButton.styleFrom(
+            backgroundColor: rc.danger,
+            foregroundColor: rc.onBrand,
+          ),
+        ),
+      ],
     );
 
     if (confirm != true) return;
@@ -2107,7 +1981,7 @@ class _UsersScreenState extends State<UsersScreen>
         }
         await empBox.flush();
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'users#17'); }
 
     // 3. Update the user's real documents: root /users/{uid} and its own branch's copy.
     // This used to write {uid, username, email} × root + seven branches. Every id that wasn't
@@ -2192,7 +2066,7 @@ class _UsersScreenState extends State<UsersScreen>
 
     try {
       SyncService().triggerUpload(urgent: true);
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'users#18'); }
 
     // 5. Broadcast LAN event
     try {
@@ -2210,7 +2084,7 @@ class _UsersScreenState extends State<UsersScreen>
         'accessRevoked': !isAllow,
         'timestamp': nowIso,
       });
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'users#19'); }
 
     // 6. User notification
     try {
@@ -2231,7 +2105,7 @@ class _UsersScreenState extends State<UsersScreen>
       if (Hive.isBoxOpen(LocalStorageService.notificationsBox)) {
         await Hive.box(LocalStorageService.notificationsBox).put(notifId, notif);
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'users#20'); }
   }
 
   /// Dialog to reactivate an offboarded employee profile (HR/Payroll)
@@ -3416,6 +3290,21 @@ class _UsersScreenState extends State<UsersScreen>
           actions: [
             if (standalone)
               OutlinedButton.icon(onPressed: () => Navigator.maybePop(context), icon: const Icon(GIcons.back, size: 16), label: const Text('Back')),
+            if (_canEditPatients)
+              OutlinedButton.icon(
+                onPressed: () async {
+                  final ids = isAllBranches
+                      ? _branches.map((b) => (b['id'] ?? '').toString()).where((id) => id.isNotEmpty && id != 'all').toList()
+                      : [branchId];
+                  final n = await showRestoreDeletedPatientsDialog(context, branchIds: ids);
+                  if (n > 0 && mounted) {
+                    AppToast.fromSnackBar(SnackBar(content: Text('$n patient(s) restored. Other PCs take them back with their next update.')));
+                    setState(() {});
+                  }
+                },
+                icon: const Icon(Icons.restore_rounded, size: 16),
+                label: const Text('Restore deleted'),
+              ),
             IconButton(tooltip: 'Refresh Records', onPressed: () => _refreshData(branchId), icon: const Icon(GIcons.refresh)),
           ],
           stats: stats,
@@ -4046,28 +3935,33 @@ class _UsersScreenState extends State<UsersScreen>
       );
     }
 
-    return ListView(
+    // Built row by row as the list scrolls (hundreds of families).
+    final familyList = families.entries.toList(growable: false);
+    final hasLoneAdults = adultsWithoutChildren.isNotEmpty;
+    return ListView.builder(
       padding: EdgeInsets.zero,
-      children: [
-        for (final entry in families.entries)
-          group(
-            icon: GIcons.guardian,
-            title: (cnicToGuardian[entry.key]?['name'] ?? 'Unknown').toString(),
-            subtitle: '${entry.value.length} child${entry.value.length != 1 ? 'ren' : ''}',
-            members: [?cnicToGuardian[entry.key], ...entry.value],
-            rows: [
-              if (cnicToGuardian[entry.key] != null) memberRow(cnicToGuardian[entry.key]!, GIcons.profile, isGuardian: true),
-              for (final ch in entry.value) memberRow(ch, GIcons.patient),
-            ],
-          ),
-        if (adultsWithoutChildren.isNotEmpty)
-          group(
+      itemCount: familyList.length + (hasLoneAdults ? 1 : 0),
+      itemBuilder: (context, i) {
+        if (i >= familyList.length) {
+          return group(
             icon: GIcons.profile,
             title: 'Adults without Children',
             subtitle: '${adultsWithoutChildren.length} individual${adultsWithoutChildren.length != 1 ? 's' : ''}',
             rows: [for (final a in adultsWithoutChildren) memberRow(a, GIcons.profile)],
-          ),
-      ],
+          );
+        }
+        final entry = familyList[i];
+        return group(
+          icon: GIcons.guardian,
+          title: (cnicToGuardian[entry.key]?['name'] ?? 'Unknown').toString(),
+          subtitle: '${entry.value.length} child${entry.value.length != 1 ? 'ren' : ''}',
+          members: [?cnicToGuardian[entry.key], ...entry.value],
+          rows: [
+            if (cnicToGuardian[entry.key] != null) memberRow(cnicToGuardian[entry.key]!, GIcons.profile, isGuardian: true),
+            for (final ch in entry.value) memberRow(ch, GIcons.patient),
+          ],
+        );
+      },
     );
   }
 
@@ -4483,7 +4377,7 @@ class _UsersScreenState extends State<UsersScreen>
         empItem['role'] = emp['designation'] ?? emp['role'] ?? 'Employee';
         out.add(empItem);
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'users#21'); }
     return out;
   }
 
@@ -4520,61 +4414,12 @@ class _UsersScreenState extends State<UsersScreen>
       builder: (ctx) {
         final c = ctx.comfort;
 
-        return Dialog(
-          insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-          clipBehavior: Clip.antiAlias,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 440),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // Header
-                Container(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
-                  decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        width: 32,
-                        height: 32,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: c.brand.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Icon(Icons.shield_outlined, color: c.brand, size: 18),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Profile Photo',
-                              style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              'Executive Identity & Avatar',
-                              style: TextStyle(color: c.textSecondary, fontSize: 12),
-                            ),
-                          ],
-                        ),
-                      ),
-                      IconButton(
-                        onPressed: () => Navigator.pop(ctx),
-                        icon: Icon(GIcons.close, color: c.textSecondary),
-                      ),
-                    ],
-                  ),
-                ),
-
-                // Body
-                Flexible(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
+        return GmwfDialog(
+          icon: GIcons.shield,
+          title: 'Profile Photo',
+          subtitle: 'Executive Identity & Avatar',
+          maxWidth: 440,
+          body: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Container(
@@ -4666,11 +4511,6 @@ class _UsersScreenState extends State<UsersScreen>
                         ),
                       ],
                     ),
-                  ),
-                ),
-              ],
-            ),
-          ),
         );
       },
     );
@@ -4773,6 +4613,22 @@ class _AccessControlMatrixViewState extends State<_AccessControlMatrixView> with
   void initState() {
     super.initState();
     _tabCtrl = TabController(length: 2, vsync: this);
+  }
+
+  // The account list is read once while this sheet is open, not on every key
+  // typed in the search box or every module switch (each asked the cloud again;
+  // the blocked / allowed marks never came from it). A failed read is tried
+  // again on the next rebuild, as before.
+  Future<QuerySnapshot>? _usersFuture;
+  Future<QuerySnapshot> get _usersOnce {
+    final current = _usersFuture;
+    if (current != null) return current;
+    final made = _loadUsersSnapshot('all');
+    _usersFuture = made;
+    made.then<void>((_) {}, onError: (Object _) {
+      if (identical(_usersFuture, made)) _usersFuture = null;
+    });
+    return made;
   }
 
   Future<QuerySnapshot> _loadUsersSnapshot([String branchId = 'all']) async {
@@ -4899,7 +4755,7 @@ class _AccessControlMatrixViewState extends State<_AccessControlMatrixView> with
         ),
         Expanded(
           child: FutureBuilder<QuerySnapshot>(
-            future: _loadUsersSnapshot('all'),
+            future: _usersOnce,
             builder: (ctx, snap) {
               if (!snap.hasData) {
                 return const GmwfLoading(message: 'Loading users…', detail: 'Reading the account list from the cloud.');

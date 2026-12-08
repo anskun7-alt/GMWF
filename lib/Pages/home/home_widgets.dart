@@ -61,6 +61,15 @@ Widget homeRow(double width, List<(int, Widget)> children, {double? height}) {
 
 /// Even columns that divide [tiles] (8 → 4/2/1), so rows never end ragged.
 Widget homeGrid(double width, List<Widget> tiles, {double min = 220, int max = 4}) {
+  // Phones: two figures per row (user, 2026-12-08: one tile per row was "way too big"
+  // and showed too little); an odd last tile takes the full row.
+  if (width < 600 && tiles.length >= 2) {
+    final half = (width - Gsp.sp3) / 2;
+    return Wrap(spacing: Gsp.sp3, runSpacing: Gsp.sp3, children: [
+      for (final (i, t) in tiles.indexed)
+        SizedBox(width: (tiles.length.isOdd && i == tiles.length - 1) ? width : half, child: t),
+    ]);
+  }
   final fit = (width / min).floor().clamp(1, max);
   final cols = [6, 4, 3, 2, 1].firstWhere((n) => n <= fit && tiles.length % n == 0, orElse: () => 1);
   final w = (width - Gsp.sp4 * (cols - 1)) / cols;

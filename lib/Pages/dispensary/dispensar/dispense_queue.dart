@@ -5,6 +5,7 @@
 // token first), and which patient to load next. Used by the Dispenser's
 // PatientList and by the Hybrid Pharmacy tab so the two never disagree.
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -60,7 +61,7 @@ class DispenseQueue {
           return Map<String, dynamic>.from(data);
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'dispense_queue#1'); }
     return {};
   }
 

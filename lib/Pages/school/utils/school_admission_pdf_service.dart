@@ -1,5 +1,6 @@
 // lib/pages/school/utils/school_admission_pdf_service.dart
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:typed_data';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:pdf/pdf.dart';
@@ -28,7 +29,7 @@ class SchoolAdmissionPdfService {
       try {
         final logoData = await rootBundle.load('assets/logo/gmwf-1.webp');
         logoImage = pw.MemoryImage(logoData.buffer.asUint8List());
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'school_admission_pdf_service#1'); }
     }
 
     // Decode Student Photo if present

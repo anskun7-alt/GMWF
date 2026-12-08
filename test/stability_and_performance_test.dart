@@ -46,11 +46,18 @@ void main() {
       // Verify the text is present and rendered immediately on frame 1
       expect(find.text('Verifying Session...'), findsOneWidget);
       expect(find.text('Connecting to GMWF Security Core'), findsOneWidget);
-      expect(find.text('GMWF SYSTEM'), findsOneWidget);
+      expect(find.text('Gulzar Madina Welfare'), findsOneWidget);
+      expect(find.text('This is taking longer than usual'), findsNothing);
 
       // Pump 1 second to verify smooth ticking without crashes
       await tester.pump(const Duration(seconds: 1));
       expect(find.text('Verifying Session...'), findsOneWidget);
+
+      // A long wait is explained, with a way out.
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('This is taking longer than usual'), findsOneWidget);
+      expect(find.text('Try again'), findsOneWidget);
     });
   });
 

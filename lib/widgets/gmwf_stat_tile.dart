@@ -45,14 +45,17 @@ class GmwfStatTile extends StatelessWidget {
     final c = context.comfort;
     return LayoutBuilder(builder: (context, box) {
       final small = box.maxWidth < 210;
-      final iconBox = small ? 32.0 : 38.0;
+      // Phones, two tiles per row: a lower tile, so four figures take about the
+      // height two used to (user, 2026-12-08: "way too big in the mobile view").
+      final tight = box.maxWidth < 190;
+      final iconBox = tight ? 28.0 : (small ? 32.0 : 38.0);
       return Material(
         color: Colors.transparent,
         child: InkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(12),
           child: Container(
-            padding: EdgeInsets.symmetric(horizontal: small ? Gsp.sp3 - 2 : 14, vertical: 11),
+            padding: EdgeInsets.symmetric(horizontal: small ? Gsp.sp3 - 2 : 14, vertical: tight ? 7 : 11),
             decoration: BoxDecoration(
               color: c.surface,
               borderRadius: BorderRadius.circular(12),
@@ -69,7 +72,7 @@ class GmwfStatTile extends StatelessWidget {
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(color: tone.withValues(alpha: 0.24)),
                   ),
-                  child: Icon(icon, color: tone, size: small ? 17 : 19),
+                  child: Icon(icon, color: tone, size: tight ? 15 : (small ? 17 : 19)),
                 ),
                 SizedBox(width: small ? Gsp.sp2 + 2 : Gsp.sp3),
                 Expanded(
@@ -85,21 +88,21 @@ class GmwfStatTile extends StatelessWidget {
                           value,
                           maxLines: 1,
                           style: GText.h3(valueColor ?? c.textPrimary).copyWith(
-                            fontSize: 18,
+                            fontSize: tight ? 15 : 18,
                             fontWeight: FontWeight.w800,
                             height: 1.15,
                             fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
                       ),
-                      const SizedBox(height: 2),
+                      SizedBox(height: tight ? 0 : 2),
                       Text(
                         label,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: GText.caption(c.textSecondary).copyWith(fontWeight: FontWeight.w600),
                       ),
-                      if (hint != null && hint!.isNotEmpty)
+                      if (hint != null && hint!.isNotEmpty && !tight)
                         Text(
                           hint!,
                           maxLines: 1,

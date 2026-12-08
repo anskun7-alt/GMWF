@@ -1,3 +1,4 @@
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
@@ -34,7 +35,7 @@ class ImageUploadService {
         if (!kIsWeb) {
           isDesktop = Platform.isWindows || Platform.isLinux || Platform.isMacOS;
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'image_upload_service#1'); }
 
       XFile? file;
       if (isDesktop && source == ImageSource.camera) {
@@ -60,7 +61,7 @@ class ImageUploadService {
               imageQuality: quality,
             ).timeout(isDesktop ? const Duration(seconds: 10) : const Duration(minutes: 10));
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'image_upload_service#2'); }
       }
 
       if (file != null) {

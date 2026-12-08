@@ -1,6 +1,9 @@
+import 'package:gmwf/widgets/gmwf_logout.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:file_picker/file_picker.dart';
@@ -446,12 +449,12 @@ class _MadrassaConfigViewState extends State<MadrassaConfigView> {
       if (!mounted) return;
       final confirm = await showDialog<bool>(
         context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(
-            context.l.importCsvTitle,
-            style: context.urduStyle(style: const TextStyle(fontWeight: FontWeight.bold)),
-          ),
-          content: Text(
+        builder: (ctx) => _urduSafe(GmwfDialog(
+          icon: GIcons.upload,
+          title: context.l.importCsvTitle,
+          maxWidth: 440,
+          onClose: () => Navigator.pop(ctx, false),
+          body: Text(
             '${context.l.importCsvBody}\n\nDetected: ${detectedType.name}',
           ),
           actions: [
@@ -459,16 +462,13 @@ class _MadrassaConfigViewState extends State<MadrassaConfigView> {
               onPressed: () => Navigator.pop(ctx, false),
               child: Text(context.l.cancel, style: context.urduStyle()),
             ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: context.comfort.brand, foregroundColor: context.comfort.onBrand),
+            GmwfPrimaryButton(
+              label: context.l.importCsv,
+              icon: GIcons.upload,
               onPressed: () => Navigator.pop(ctx, true),
-              child: Text(
-                context.l.importCsv,
-                style: context.urduStyle(style: TextStyle(color: context.comfort.onBrand)),
-              ),
             ),
           ],
-        ),
+        )),
       );
       if (confirm != true) return;
 
@@ -786,29 +786,11 @@ if (importResult.type == MadrassaCsvType.dailyLogs) {
             ),
           ),
           const SizedBox(width: Gsp.sp2),
-          OutlinedButton.icon(
+          GmwfLogoutButton(
+            compact: true,
+            urdu: context.isUrdu,
             onPressed: () async {
-              final confirm = await showDialog<bool>(
-                context: context,
-                builder: (ctx) => _urduSafe(AlertDialog(
-                  backgroundColor: c.surface,
-                  surfaceTintColor: Colors.transparent,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: c.border)),
-                  title: Text(context.isUrdu ? 'لاگ آؤٹ' : 'Sign Out', style: GText.body1Bold(c.textPrimary)),
-                  content: Text(
-                    context.isUrdu ? 'کیا آپ واقعی لاگ آؤٹ کرنا چاہتے ہیں؟' : 'Are you sure you want to sign out?',
-                    style: GText.body2(c.textSecondary),
-                  ),
-                  actions: [
-                    OutlinedButton(onPressed: () => Navigator.pop(ctx, false), child: Text(context.l.cancel)),
-                    FilledButton(
-                      style: FilledButton.styleFrom(backgroundColor: c.danger, foregroundColor: c.onBrand),
-                      onPressed: () => Navigator.pop(ctx, true),
-                      child: Text(context.isUrdu ? 'لاگ آؤٹ' : 'Sign Out'),
-                    ),
-                  ],
-                )),
-              );
+              final confirm = await confirmLogout(context, urdu: context.isUrdu);
 
               if (confirm == true) {
                 if (!context.mounted) return;
@@ -817,13 +799,6 @@ if (importResult.type == MadrassaCsvType.dailyLogs) {
                 navigator.pushNamedAndRemoveUntil('/login', (_) => false);
               }
             },
-            icon: Icon(GIcons.logout, size: 16, color: c.danger),
-            label: Text(context.isUrdu ? 'لاگ آؤٹ' : 'Sign Out', style: GText.label(c.danger)),
-            style: OutlinedButton.styleFrom(
-              visualDensity: VisualDensity.compact,
-              side: BorderSide(color: c.danger.withValues(alpha: 0.35)),
-              padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3),
-            ),
           ),
         ],
       ),
@@ -1258,29 +1233,25 @@ if (importResult.type == MadrassaCsvType.dailyLogs) {
     bool isMonth = false,
     bool isPtmDay = false,
   }) {
-    final c = context.comfort;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
         _fieldLabel(context, label),
-        DropdownButtonFormField<int>(
-          // Keyed by value: the saved settings load after the first frame, and
-          // initialValue alone would keep showing the old choice.
-          key: ValueKey('$label-$value'),
-          initialValue: items.contains(value) ? value : items.first,
-          isExpanded: true,
-          isDense: true,
-          dropdownColor: c.surface,
+        GmwfSelect<int>(
+          label: label,
+          showLabel: false,
+          value: items.contains(value) ? value : items.first,
+          expand: true,
+          height: 44,
+          searchAfter: 40,
           items: items.map((i) {
             String text = '$i';
             if (isMonth) text = DateFormat('MMMM').format(DateTime(2024, i));
             if (isPtmDay) text = i == 0 ? 'Auto (1st Friday)' : 'Day $i';
-            return DropdownMenuItem(value: i, child: Text(text, overflow: TextOverflow.ellipsis));
+            return GmwfSelectItem<int>(i, text);
           }).toList(),
           onChanged: onChanged,
-          style: GText.body2(c.textPrimary),
-          decoration: _inputDecoration(context),
         ),
       ],
     );

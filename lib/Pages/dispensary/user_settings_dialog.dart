@@ -1,5 +1,6 @@
 // lib/pages/dispensary/user_settings_dialog.dart
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:gmwf/design/components/app_toast.dart';
@@ -51,7 +52,7 @@ class DispensaryUserSettingsDialog {
         initialName = user.displayName!;
       }
       nameCtrl.text = initialName;
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'user_settings_dialog#1'); }
 
     await showDialog(
       context: context,
@@ -295,7 +296,7 @@ class DispensaryUserSettingsDialog {
                                                 'branchId': branchId,
                                                 'data': updates,
                                               });
-                                            } catch (_) {}
+                                            } catch (e, st) { logQuiet(e, st, 'user_settings_dialog#2'); }
 
                                             // Update local users box
                                             try {
@@ -307,7 +308,7 @@ class DispensaryUserSettingsDialog {
                                                   await uBox.put(currentUid, uMerged);
                                                 }
                                               }
-                                            } catch (_) {}
+                                            } catch (e, st) { logQuiet(e, st, 'user_settings_dialog#3'); }
 
                                             // Broadcast over LAN WebSocket to all connected stations
                                             try {
@@ -320,7 +321,7 @@ class DispensaryUserSettingsDialog {
                                                 },
                                               ));
                                               RealtimeManager().updateUsername(newName);
-                                            } catch (_) {}
+                                            } catch (e, st) { logQuiet(e, st, 'user_settings_dialog#4'); }
                                           }
 
                                           // Update Hive app_settings user_data

@@ -20,6 +20,7 @@ import '../../realtime/realtime_manager.dart';
 import '../local_storage_service.dart';
 import 'expiry_format.dart';
 import 'expiry_rules.dart';
+import 'inventory_entry_checks.dart';
 import 'stock_actions.dart';
 import 'stock_authority.dart';
 import 'stock_ledger.dart';
@@ -45,7 +46,12 @@ class ExpiryRow {
   /// Whole months from this month to the expiry month (0 = expires this month, < 0 = past).
   final int monthsLeft;
 
+  /// Empty batch (0 on the shelf): another batch of the same medicine in this place still
+  /// has stock. False = this is the medicine's only batch here.
+  final bool otherBatchHasStock;
+
   const ExpiryRow({
+    this.otherBatchHasStock = false,
     required this.pool,
     required this.medicineId,
     required this.name,
@@ -60,6 +66,7 @@ class ExpiryRow {
   });
 
   String get key => '${pool.key}|$medicineId';
+  bool get isEmpty => quantity <= 0;
   String get expiryLabel => month == null ? (expiryRaw.isEmpty ? 'No expiry' : expiryRaw) : DateFormat('MMM yyyy').format(month!);
 }
 
@@ -182,6 +189,46 @@ class ExpiryService {
       final c = a.monthsLeft.compareTo(b.monthsLeft);
       if (c != 0) return c;
       return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    });
+    return out;
+  }
+
+  /// Batch check (user, 2026-12-07): every batch in [pools] with 0 (or less) on the shelf,
+  /// by name. Hiding one is the same "Remove" as for an expired batch (nothing to write
+  /// down, the batch is hidden and kept for history; new stock under the same batch shows
+  /// it again).
+  static List<ExpiryRow> emptyRows(List<StockPool> pools, {DateTime? now}) {
+    final n = now ?? DateTime.now();
+    final out = <ExpiryRow>[];
+    for (final pool in pools) {
+      final all = StockReader.batches(pool);
+      final withStock = <String>{
+        for (final b in all)
+          if (StockReader.qty(b) > 0) InventoryEntryChecks.medicineKey(b),
+      };
+      for (final b in all) {
+        if (StockReader.qty(b) > 0) continue;
+        final raw = (b['expiryDate'] ?? b['expiry'] ?? '').toString().trim();
+        final m = parseExpiryMonth(raw);
+        out.add(ExpiryRow(
+          pool: pool,
+          medicineId: (b['medicineId'] ?? b['id']).toString(),
+          name: (b['name'] ?? b['formula'] ?? '').toString(),
+          type: (b['type'] ?? '').toString(),
+          dose: (b['dose'] ?? '').toString(),
+          barcode: (b['barcode'] ?? b['rollNo'] ?? '').toString(),
+          expiryRaw: raw,
+          month: m,
+          quantity: 0,
+          status: statusOf(m, now: n),
+          monthsLeft: m == null ? 9999 : _monthIndex(m) - _monthIndex(n),
+          otherBatchHasStock: withStock.contains(InventoryEntryChecks.medicineKey(b)),
+        ));
+      }
+    }
+    out.sort((a, b) {
+      final c = a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      return c != 0 ? c : a.monthsLeft.compareTo(b.monthsLeft);
     });
     return out;
   }

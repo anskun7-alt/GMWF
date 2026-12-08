@@ -10,9 +10,12 @@
 // and every attendance edit still goes through _saveRecordInstantly →
 // FinanceLocalStorage.saveAttendanceRecord. Colours come from context.comfort.
 
+import 'package:gmwf/widgets/gmwf_loading.dart';
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'package:gmwf/widgets/erp/office_erp.dart';
@@ -188,7 +191,7 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
           await ZkTecoNetworkService.syncAllDevices();
           await ZkTecoNetworkService.syncAllRecordedAttendanceToFirestore();
           if (mounted) setState(() {});
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'employee_management_tab#1'); }
       }));
     } catch (e) {
       debugPrint('[EmployeeManagementTab] _syncPunches error: $e');
@@ -409,9 +412,7 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
     if (!Hive.isBoxOpen(LocalStorageService.employeesBox) || !Hive.isBoxOpen(LocalStorageService.attendanceBox)) {
       return Scaffold(
         backgroundColor: c.background,
-        body: Center(
-          child: CircularProgressIndicator(color: c.brand),
-        ),
+        body: GmwfLoading(message: 'Loading staff…'),
       );
     }
 
@@ -3058,7 +3059,7 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
               earliest = dt;
               earliestStr = t;
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'employee_management_tab#2'); }
         }
       }
     }
@@ -3079,7 +3080,7 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
               latest = dt;
               latestStr = t;
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'employee_management_tab#3'); }
         }
       }
     }
@@ -3431,20 +3432,20 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 label('Employee'),
-                DropdownButtonFormField<String>(
-                  initialValue: selectedEmpId.isEmpty ? null : selectedEmpId,
-                  isExpanded: true,
-                  decoration: const InputDecoration(isDense: true),
-                  items: employees
-                      .map((e) => DropdownMenuItem(
-                            value: idOf(e),
-                            child: Text(
-                              '${e['name'] ?? 'Staff'}${(e['role'] ?? e['designation'] ?? '').toString().isEmpty ? '' : '  ·  ${e['role'] ?? e['designation']}'}',
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ))
-                      .toList(),
-                  onChanged: saving ? null : (v) { if (v != null) setS(() => selectedEmpId = v); },
+                GmwfSelectField<String>(
+                  label: 'Employee',
+                  showLabel: false,
+                  value: selectedEmpId.isEmpty ? null : selectedEmpId,
+                  menuWidth: 380,
+                  enabled: !saving,
+                  items: [
+                    for (final e in employees)
+                      GmwfSelectItem(
+                        idOf(e),
+                        '${e['name'] ?? 'Staff'}${(e['role'] ?? e['designation'] ?? '').toString().isEmpty ? '' : '  ·  ${e['role'] ?? e['designation']}'}',
+                      ),
+                  ],
+                  onChanged: (v) => setS(() => selectedEmpId = v),
                 ),
                 const SizedBox(height: Gsp.sp3),
                 label('Dates'),
@@ -3598,7 +3599,7 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
                 if (!diff.isNegative) {
                   totalMinutes += diff.inMinutes;
                 }
-              } catch (_) {}
+              } catch (e, st) { logQuiet(e, st, 'employee_management_tab#4'); }
             } else {
               hasRunning = true;
             }

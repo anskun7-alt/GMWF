@@ -18,6 +18,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gmwf_ui/dashboard.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
@@ -339,7 +340,7 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
     final first = widget.userName.trim().split(RegExp(r'\s+')).first;
 
     final greeting = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-      Text('Assalam-o-Alaikum, $first', style: GText.h2(c.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis),
+      Text('Assalam-o-Alaikum, $first', style: width < 600 ? GText.h3(c.textPrimary) : GText.h2(c.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis),
       const SizedBox(height: 2),
       Row(mainAxisSize: MainAxisSize.min, children: [
         Container(width: 7, height: 7, decoration: BoxDecoration(color: _snap.refreshing ? c.warning : c.success, shape: BoxShape.circle)),
@@ -383,32 +384,15 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
           onSelectionChanged: (s) => dashboardController.setTimeRange(s.first),
         ),
         if (branches.isNotEmpty)
-          Container(
-            height: 36,
-            padding: const EdgeInsets.only(left: Gsp.sp3, right: Gsp.sp2),
-            decoration: BoxDecoration(color: c.surface, borderRadius: Gr.button, border: Border.all(color: c.borderStrong)),
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<String?>(
-                value: selectedBranch,
-                isDense: true,
-                icon: Icon(GIcons.chevronDown, size: GIconSize.sm, color: c.textSecondary),
-                style: small,
-                dropdownColor: c.surfaceRaised,
-                borderRadius: Gr.input,
-                items: [
-                  DropdownMenuItem<String?>(
-                    value: null,
-                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      Icon(GIcons.branch, size: GIconSize.sm, color: c.textMuted),
-                      const SizedBox(width: Gsp.sp2),
-                      const Text('All branches'),
-                    ]),
-                  ),
-                  for (final (id, name) in branches) DropdownMenuItem<String?>(value: id, child: Text(name)),
-                ],
-                onChanged: (v) => dashboardController.setBranch(v ?? 'all'),
-              ),
-            ),
+          GmwfSelect<String?>(
+            label: 'Branch',
+            icon: GIcons.branch,
+            value: selectedBranch,
+            items: [
+              const GmwfSelectItem<String?>(null, 'All branches', icon: GIcons.branch),
+              for (final (id, name) in branches) GmwfSelectItem<String?>(id, name),
+            ],
+            onChanged: (v) => dashboardController.setBranch(v ?? 'all'),
           ),
         SizedBox(
           height: 36,
@@ -428,6 +412,24 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
       ],
     );
 
+    // Phones: the range choices on ONE line that scrolls sideways (they were cut:
+    // "This mor"), with Refresh beside them instead of on a row of its own.
+    if (width < 600) {
+      final kids = controls.children;
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        greeting,
+        const SizedBox(height: Gsp.sp2),
+        Row(children: [
+          Expanded(child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: kids.first)),
+          const SizedBox(width: Gsp.sp2),
+          kids.last,
+        ]),
+        if (kids.length > 2) ...[
+          const SizedBox(height: Gsp.sp2),
+          Align(alignment: AlignmentDirectional.centerStart, child: kids[1]),
+        ],
+      ]);
+    }
     if (width < 1000) {
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         greeting,

@@ -14,9 +14,11 @@
 import 'package:gmwf/services/branch_records.dart';
 import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/sync_state_chip.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:gmwf/widgets/erp/office_erp.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
 import 'package:flutter/services.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:intl/intl.dart';
@@ -1110,6 +1112,7 @@ class _PayrollTabState extends State<PayrollTab> {
       chips: [
         _ledgerTypeChip(e),
         if (isVoid) OfficeErpChip('Voided', color: c.danger, icon: GIcons.block),
+        SyncStateChip.forRecord(e),
       ],
       actions: [
         if (!isVoid && _canVoidLedger)
@@ -1143,15 +1146,13 @@ class _PayrollTabState extends State<PayrollTab> {
       context: context,
       builder: (dCtx) {
         final c = dCtx.comfort;
-        return AlertDialog(
-          title: Row(children: [
-            Icon(Icons.block_rounded, color: c.danger, size: 20),
-            const SizedBox(width: 8),
-            Expanded(child: Text('Already paid', style: TextStyle(color: c.textPrimary, fontWeight: FontWeight.bold))),
-          ]),
-          content: Text(message, style: TextStyle(color: c.textSecondary, fontSize: 13)),
+        return GmwfDialog(
+          icon: Icons.block_rounded,
+          tone: c.danger,
+          title: 'Already paid',
+          body: Text(message, style: TextStyle(color: c.textSecondary, fontSize: 13)),
           actions: [
-            FilledButton(onPressed: () => Navigator.pop(dCtx), child: const Text('OK')),
+            GmwfPrimaryButton(label: 'OK', onPressed: () => Navigator.pop(dCtx)),
           ],
         );
       },
@@ -1165,9 +1166,11 @@ class _PayrollTabState extends State<PayrollTab> {
       context: context,
       builder: (ctx) {
         final c = ctx.comfort;
-        return AlertDialog(
-          title: Text('Void Financial Record', style: TextStyle(color: c.textPrimary, fontWeight: FontWeight.bold)),
-          content: Column(
+        return GmwfDialog(
+          icon: GIcons.warning,
+          tone: c.danger,
+          title: 'Void Financial Record',
+          body: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
@@ -1191,8 +1194,9 @@ class _PayrollTabState extends State<PayrollTab> {
               onPressed: () => Navigator.pop(ctx),
               child: const Text('Cancel'),
             ),
-            FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: c.danger, foregroundColor: c.onBrand),
+            GmwfPrimaryButton(
+              label: 'Void Transaction',
+              danger: true,
               onPressed: () async {
                 if (reasonController.text.trim().isEmpty) {
                   AppToast.showSnackBar(ctx, SnackBar(
@@ -1231,7 +1235,6 @@ class _PayrollTabState extends State<PayrollTab> {
                   ));
                 }
               },
-              child: const Text('Void Transaction', style: TextStyle(fontWeight: FontWeight.bold)),
             ),
           ],
         );
@@ -1252,9 +1255,11 @@ class _PayrollTabState extends State<PayrollTab> {
         return StatefulBuilder(
           builder: (sheetCtx, setSheetState) {
             final c = sheetCtx.comfort;
-            return AlertDialog(
-              title: Text('Issue Loan - $employeeName', style: TextStyle(color: c.textPrimary, fontWeight: FontWeight.bold, fontSize: 16)),
-              content: Column(
+            return GmwfDialog(
+              icon: Icons.payments,
+              title: 'Issue Loan',
+              subtitle: employeeName,
+              body: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   buildFormField(
@@ -1309,7 +1314,8 @@ class _PayrollTabState extends State<PayrollTab> {
                   onPressed: () => Navigator.pop(ctx),
                   child: const Text('Cancel'),
                 ),
-                FilledButton(
+                GmwfPrimaryButton(
+                  label: 'Issue Loan',
                   onPressed: () async {
                     final amt = double.tryParse(amountController.text.trim());
                     if (amt == null || amt <= 0) {
@@ -1341,7 +1347,6 @@ class _PayrollTabState extends State<PayrollTab> {
                       showCustomSnackBar(sheetCtx, 'Failed: $e', error: true);
                     }
                   },
-                  child: const Text('Issue Loan', style: TextStyle(fontWeight: FontWeight.bold)),
                 ),
               ],
             );
@@ -1373,9 +1378,11 @@ class _PayrollTabState extends State<PayrollTab> {
             final balance = FinanceLoansStorage.getLoanBalance(selectedLoan);
 
             final c = sheetCtx.comfort;
-            return AlertDialog(
-              title: Text('Log Repayment - $employeeName', style: TextStyle(color: c.textPrimary, fontWeight: FontWeight.bold, fontSize: 16)),
-              content: Column(
+            return GmwfDialog(
+              icon: Icons.payments,
+              title: 'Log Repayment',
+              subtitle: employeeName,
+              body: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -1439,7 +1446,8 @@ class _PayrollTabState extends State<PayrollTab> {
                   onPressed: () => Navigator.pop(ctx),
                   child: const Text('Cancel'),
                 ),
-                FilledButton(
+                GmwfPrimaryButton(
+                  label: 'Log Repayment',
                   onPressed: () async {
                     final amt = double.tryParse(amountController.text.trim());
                     if (amt == null || amt <= 0) {
@@ -1462,7 +1470,6 @@ class _PayrollTabState extends State<PayrollTab> {
                       showCustomSnackBar(sheetCtx, 'Failed: $e', error: true);
                     }
                   },
-                  child: const Text('Log Repayment', style: TextStyle(fontWeight: FontWeight.bold)),
                 ),
               ],
             );
@@ -1896,9 +1903,11 @@ class _PayrollTabState extends State<PayrollTab> {
                           context: sheetCtx,
                           builder: (confirmCtx) {
                             final cc = confirmCtx.comfort;
-                            return AlertDialog(
-                              title: Text('Confirm Salary Payout', style: TextStyle(color: cc.textPrimary, fontWeight: FontWeight.bold, fontSize: 16)),
-                              content: Column(
+                            return GmwfDialog(
+                              icon: Icons.payments,
+                              title: 'Confirm Salary Payout',
+                              onClose: () => Navigator.pop(confirmCtx, false),
+                              body: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
@@ -2002,10 +2011,9 @@ class _PayrollTabState extends State<PayrollTab> {
                                   onPressed: () => Navigator.pop(confirmCtx, false),
                                   child: const Text('Cancel'),
                                 ),
-                                FilledButton(
-                                  style: FilledButton.styleFrom(backgroundColor: cc.success, foregroundColor: cc.onBrand),
+                                GmwfPrimaryButton(
+                                  label: 'Confirm & Disburse',
                                   onPressed: () => Navigator.pop(confirmCtx, true),
-                                  child: const Text('Confirm & Disburse', style: TextStyle(fontWeight: FontWeight.bold)),
                                 ),
                               ],
                             );

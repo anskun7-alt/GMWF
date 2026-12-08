@@ -5,6 +5,7 @@
 // executives:
 //   stat strip for today · today by class · attention needed · recent activity
 
+import 'package:gmwf/widgets/gmwf_loading.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -49,7 +50,7 @@ class _SchoolErpDashboardViewState extends State<SchoolErpDashboardView> {
     return FutureBuilder<void>(
       future: _ready,
       builder: (context, snap) {
-        if (snap.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
+        if (snap.connectionState != ConnectionState.done) return const GmwfLoading(message: 'Loading the school dashboard…');
         final boxes = {
           SchoolCollection.students.box,
           SchoolCollection.attendance.box,

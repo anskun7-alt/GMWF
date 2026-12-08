@@ -1,6 +1,8 @@
 // lib/widgets/gmwf_app_bar.dart
 // Premium, modular, floating header bar for GMWF client & dispensary desks.
 
+import 'package:gmwf/pages/office/duty/my_tasks_panel.dart';
+import 'package:gmwf/widgets/gmwf_logout.dart';
 import 'package:flutter/material.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../realtime/connection_manager.dart';
@@ -471,64 +473,8 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
   }
 
   Widget _buildLogoutButton(GComfortColors c, bool isMobile) {
-    final btnHeight = isMobile ? 32.0 : 36.0;
-    if (isLoggingOut) {
-      return Container(
-        height: btnHeight,
-        padding: EdgeInsets.symmetric(horizontal: isMobile ? 8 : 12),
-        decoration: BoxDecoration(
-          color: c.brand,
-          borderRadius: BorderRadius.circular(isMobile ? 8 : 10),
-        ),
-        child: Center(
-          child: SizedBox(
-            width: isMobile ? 13 : 15,
-            height: isMobile ? 13 : 15,
-            child: CircularProgressIndicator(
-              strokeWidth: 2,
-              color: c.onBrand,
-            ),
-          ),
-        ),
-      );
-    }
-
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onLogout,
-        borderRadius: BorderRadius.circular(isMobile ? 8 : 10),
-        child: Container(
-          height: btnHeight,
-          padding: EdgeInsets.symmetric(horizontal: isMobile ? 8 : 12),
-          decoration: BoxDecoration(
-            color: c.brand,
-            borderRadius: BorderRadius.circular(isMobile ? 8 : 10),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.logout_rounded,
-                size: isMobile ? 14 : 15,
-                color: c.onBrand,
-              ),
-              if (!isMobile) ...[
-                const SizedBox(width: 5),
-                Text(
-                  'Logout',
-                  style: TextStyle(
-                    color: c.onBrand,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
+    // One log-out button for the whole app (lib/widgets/gmwf_logout.dart).
+    return GmwfLogoutButton(compact: true, busy: isLoggingOut, onPressed: onLogout);
   }
 
   /// A small grey group label inside the ⋮ menu.
@@ -623,6 +569,9 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
             break;
           case 'appearance':
             await AppearanceDialog.show(context, userKey: userId);
+            break;
+          case 'my_tasks':
+            await MyTasks.showForUserId(context, userId);
             break;
           case 'logout':
             onLogout?.call();
@@ -812,6 +761,14 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
             ),
           ),
         if (deskActions.isNotEmpty) const PopupMenuDivider(height: 8),
+        if ((userId ?? '').isNotEmpty) ...[
+          _menuHeader('My work', isDark),
+          PopupMenuItem<String>(
+            value: 'my_tasks',
+            child: MyTasksMenuRow(userData: MyTasks.userDataForId(userId)),
+          ),
+          const PopupMenuDivider(height: 8),
+        ],
         _menuHeader('Account', isDark),
         if (onUserSettings != null || onTitleLongPress != null)
           PopupMenuItem(
@@ -849,16 +806,7 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
         if (onLogout != null)
           PopupMenuItem(
             value: 'logout',
-            child: Row(
-              children: [
-                Icon(Icons.logout_rounded, size: 18, color: c.danger),
-                const SizedBox(width: 10),
-                Text(
-                  'Logout',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.danger),
-                ),
-              ],
-            ),
+            child: const GmwfLogoutMenuRow(),
           ),
         // App version (read from the running build), informational only.
         const PopupMenuDivider(height: 8),

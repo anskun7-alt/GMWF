@@ -1,7 +1,10 @@
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' show GIcons;
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
@@ -111,14 +114,14 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
   void _loadData() {
     try {
       _registeredDonors = DonationsLocalStorage.getAllDonors();
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'add_donation_wizard#1'); }
 
     try {
       _availableBoxes = DonationBoxStorage.getBoxes(widget.branchId);
       if (_availableBoxes.isNotEmpty) {
         _selectedBox = _availableBoxes.first;
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'add_donation_wizard#2'); }
   }
 
   void _resetForNewReceipt() {
@@ -1274,36 +1277,24 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
                     ),
                   )
                 else
-                  DropdownButtonFormField<DonationBox>(
+                  GmwfSelectField<DonationBox>(
+                    label: 'Donation box',
+                    hint: 'Select donation box',
+                    icon: Icons.inventory_2_rounded,
                     value: _selectedBox,
-                    dropdownColor: c.surface,
-                    isExpanded: true,
-                    decoration: InputDecoration(
-                      labelText: 'Select Donation Box *',
-                      labelStyle: TextStyle(color: c.textSecondary, fontSize: 12),
-                      prefixIcon: Icon(Icons.inventory_2_rounded, color: c.brand, size: 20),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.border)),
-                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.border)),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                    ),
-                    items: _availableBoxes.map((box) {
-                      final areaStr = box.area.isNotEmpty ? ' • ${box.area}' : '';
-                      return DropdownMenuItem<DonationBox>(
-                        value: box,
-                        child: Text(
-                          '${box.boxNumber} — ${box.holderName}$areaStr',
-                          style: TextStyle(color: c.textPrimary, fontSize: 13, fontWeight: FontWeight.w600),
-                          overflow: TextOverflow.ellipsis,
+                    menuWidth: 360,
+                    items: [
+                      for (final box in _availableBoxes)
+                        GmwfSelectItem(
+                          box,
+                          '${box.boxNumber} — ${box.holderName}${box.area.isNotEmpty ? ' • ${box.area}' : ''}',
                         ),
-                      );
-                    }).toList(),
+                    ],
                     onChanged: (box) {
                       setState(() {
                         _selectedBox = box;
-                        if (box != null) {
-                          _nameCtrl.text = '${box.boxNumber} (${box.holderName})';
-                          _phoneCtrl.text = box.holderPhone;
-                        }
+                        _nameCtrl.text = '${box.boxNumber} (${box.holderName})';
+                        _phoneCtrl.text = box.holderPhone;
                       });
                     },
                   ),
@@ -1425,26 +1416,19 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
 
         // Department Dropdown (if GMWF)
         if (_category == DonationCategory.gmwf) ...[
-          DropdownButtonFormField<GmwfSubCategory>(
+          GmwfSelectField<GmwfSubCategory>(
+            label: 'Department / Project',
+            icon: Icons.apartment_rounded,
             value: _gmwfSub,
-            dropdownColor: c.surface,
-            isExpanded: true,
-            decoration: InputDecoration(
-              labelText: 'Department / Project *',
-              labelStyle: TextStyle(color: c.textSecondary, fontSize: 12),
-              prefixIcon: Icon(Icons.apartment_rounded, color: c.brand, size: 20),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.border)),
-              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.border)),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            ),
+            menuWidth: 320,
             items: const [
-              DropdownMenuItem(value: GmwfSubCategory.dasterkhwaan, child: Text('Dasterkhwaan (Free Food)')),
-              DropdownMenuItem(value: GmwfSubCategory.madrisa, child: Text('Madrassa (Islamic Education)')),
-              DropdownMenuItem(value: GmwfSubCategory.school, child: Text('School (Primary & Secondary)')),
-              DropdownMenuItem(value: GmwfSubCategory.dispensary, child: Text('Dispensary (Medical Relief)')),
-              DropdownMenuItem(value: GmwfSubCategory.libaas, child: Text('Libaas (Clothing Distribution)')),
-              DropdownMenuItem(value: GmwfSubCategory.rashan, child: Text('Food / Rashan Bags')),
-              DropdownMenuItem(value: GmwfSubCategory.general, child: Text('General Welfare & Relief')),
+              GmwfSelectItem(GmwfSubCategory.dasterkhwaan, 'Dasterkhwaan (Free Food)'),
+              GmwfSelectItem(GmwfSubCategory.madrisa, 'Madrassa (Islamic Education)'),
+              GmwfSelectItem(GmwfSubCategory.school, 'School (Primary & Secondary)'),
+              GmwfSelectItem(GmwfSubCategory.dispensary, 'Dispensary (Medical Relief)'),
+              GmwfSelectItem(GmwfSubCategory.libaas, 'Libaas (Clothing Distribution)'),
+              GmwfSelectItem(GmwfSubCategory.rashan, 'Food / Rashan Bags'),
+              GmwfSelectItem(GmwfSubCategory.general, 'General Welfare & Relief'),
             ],
             onChanged: (sub) => setState(() => _gmwfSub = sub),
           ),
@@ -1452,28 +1436,21 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
         ],
 
         // Sub-Type / Purpose Dropdown
-        DropdownButtonFormField<DonationSubtype>(
+        GmwfSelectField<DonationSubtype>(
+          label: 'Purpose / Fund Type',
+          icon: Icons.label_outline_rounded,
           value: _subtype,
-          dropdownColor: c.surface,
-          isExpanded: true,
-          decoration: InputDecoration(
-            labelText: 'Purpose / Fund Type *',
-            labelStyle: TextStyle(color: c.textSecondary, fontSize: 12),
-            prefixIcon: Icon(Icons.label_outline_rounded, color: c.brand, size: 20),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.border)),
-            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.border)),
-            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          ),
+          searchAfter: 12,
           items: const [
-            DropdownMenuItem(value: DonationSubtype.sadqaAtyaat, child: Text('Sadqa & Atyaat')),
-            DropdownMenuItem(value: DonationSubtype.zakat, child: Text('Zakat Eligible')),
-            DropdownMenuItem(value: DonationSubtype.sadqaWajiba, child: Text('Sadqa Wajiba')),
-            DropdownMenuItem(value: DonationSubtype.fitrana, child: Text('Fitrana')),
-            DropdownMenuItem(value: DonationSubtype.fidya, child: Text('Fidya / Kaffarah')),
-            DropdownMenuItem(value: DonationSubtype.iftar, child: Text('Iftar Support')),
-            DropdownMenuItem(value: DonationSubtype.construction, child: Text('Construction')),
-            DropdownMenuItem(value: DonationSubtype.maintenance, child: Text('Maintenance')),
-            DropdownMenuItem(value: DonationSubtype.general, child: Text('General Contribution')),
+            GmwfSelectItem(DonationSubtype.sadqaAtyaat, 'Sadqa & Atyaat'),
+            GmwfSelectItem(DonationSubtype.zakat, 'Zakat Eligible'),
+            GmwfSelectItem(DonationSubtype.sadqaWajiba, 'Sadqa Wajiba'),
+            GmwfSelectItem(DonationSubtype.fitrana, 'Fitrana'),
+            GmwfSelectItem(DonationSubtype.fidya, 'Fidya / Kaffarah'),
+            GmwfSelectItem(DonationSubtype.iftar, 'Iftar Support'),
+            GmwfSelectItem(DonationSubtype.construction, 'Construction'),
+            GmwfSelectItem(DonationSubtype.maintenance, 'Maintenance'),
+            GmwfSelectItem(DonationSubtype.general, 'General Contribution'),
           ],
           onChanged: (sub) => setState(() => _subtype = sub),
         ),
@@ -1594,27 +1571,20 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
         Row(
           children: [
             Expanded(
-              child: DropdownButtonFormField<String>(
+              child: GmwfSelect<String>(
+                label: 'Payment Method',
+                showLabel: false,
+                icon: Icons.payment_rounded,
                 value: _paymentMethod,
-                dropdownColor: c.surface,
-                isExpanded: true,
-                decoration: InputDecoration(
-                  labelText: 'Payment Method',
-                  labelStyle: TextStyle(color: c.textSecondary, fontSize: 11.5),
-                  prefixIcon: Icon(Icons.payment_rounded, color: c.brand, size: 18),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.border)),
-                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.border)),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-                ),
+                expand: true,
+                height: 44,
                 items: const [
-                  DropdownMenuItem(value: 'Cash', child: Text('Cash', overflow: TextOverflow.ellipsis)),
-                  DropdownMenuItem(value: 'Bank Transfer', child: Text('Bank Transfer', overflow: TextOverflow.ellipsis)),
-                  DropdownMenuItem(value: 'Cheque', child: Text('Cheque', overflow: TextOverflow.ellipsis)),
-                  DropdownMenuItem(value: 'Online', child: Text('Online', overflow: TextOverflow.ellipsis)),
+                  GmwfSelectItem('Cash', 'Cash'),
+                  GmwfSelectItem('Bank Transfer', 'Bank Transfer'),
+                  GmwfSelectItem('Cheque', 'Cheque'),
+                  GmwfSelectItem('Online', 'Online'),
                 ],
-                onChanged: (m) {
-                  if (m != null) setState(() => _paymentMethod = m);
-                },
+                onChanged: (m) => setState(() => _paymentMethod = m),
               ),
             ),
             const SizedBox(width: 10),
@@ -2155,87 +2125,34 @@ class _DonorPickerDialogState extends State<_DonorPickerDialog> {
   Widget build(BuildContext context) {
     final c = context.comfort;
 
-    return Dialog(
-      clipBehavior: Clip.antiAlias,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: 540,
-          maxHeight: MediaQuery.of(context).size.height * 0.85,
+    return GmwfDialog(
+      icon: Icons.person_search_rounded,
+      title: 'Select Registered Donor',
+      subtitle: 'Search by donor name, phone number, CNIC, or ID',
+      headerActions: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+          decoration: BoxDecoration(
+            color: c.brand.withValues(alpha: 0.10),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Text(
+            '${_filtered.length}',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+              color: c.brand,
+            ),
+          ),
         ),
-        child: Column(
+      ],
+      maxWidth: 540,
+      maxHeight: MediaQuery.of(context).size.height * 0.85,
+      scrollBody: false,
+      bodyPadding: EdgeInsets.zero,
+      body: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            // ── Dialog Header ──
-            Container(
-              padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 12, 14),
-              decoration: BoxDecoration(
-                border: Border(bottom: BorderSide(color: c.border)),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 32,
-                    height: 32,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: c.brand.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Icon(Icons.person_search_rounded, color: c.brand, size: 18),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Flexible(
-                              child: Text(
-                                'Select Registered Donor',
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w700,
-                                  color: c.textPrimary,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: c.brand.withValues(alpha: 0.10),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Text(
-                                '${_filtered.length}',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                  color: c.brand,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          'Search by donor name, phone number, CNIC, or ID',
-                          style: TextStyle(fontSize: 11.5, color: c.textSecondary),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: () => Navigator.pop(context),
-                    icon: Icon(Icons.close_rounded, color: c.textMuted, size: 20),
-                    tooltip: 'Close',
-                  ),
-                ],
-              ),
-            ),
 
             // ── Search Bar ──
             Padding(
@@ -2416,26 +2333,14 @@ class _DonorPickerDialogState extends State<_DonorPickerDialog> {
                       },
                     ),
             ),
-
-            // ── Dialog Footer ──
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              decoration: BoxDecoration(
-                border: Border(top: BorderSide(color: c.border)),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: const Text('Cancel'),
-                  ),
-                ],
-              ),
-            ),
           ],
         ),
-      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+      ],
     );
   }
 }

@@ -6,6 +6,8 @@
 // already draws the header (logo, title, branch, sync, ⋮ menu); on desktop this
 // screen puts its date and quick actions in the hub's top bar.
 
+import 'package:gmwf/widgets/gmwf_loading.dart';
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:intl/intl.dart';
@@ -131,7 +133,7 @@ class _MadrassaOverviewViewState extends ConsumerState<MadrassaOverviewView> {
       try {
         final parsed = DateTime.parse(joinField);
         joinTimestamp = Timestamp.fromDate(parsed);
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'madrassa_overview_view#1'); }
     }
     final joinDate = joinTimestamp?.toDate();
     final daysSinceJoin = (joinDate != null) ? DateTime.now().difference(joinDate).inDays : 0;
@@ -284,7 +286,7 @@ class _MadrassaOverviewViewState extends ConsumerState<MadrassaOverviewView> {
         ? ref.watch(madrassaFeePaymentsProvider((branchId: branchId, year: now.year, month: now.month)))
         : null;
 
-    Widget loader() => Center(child: CircularProgressIndicator(color: c.brand));
+    Widget loader() => GmwfLoading(message: context.isUrdu ? 'جائزہ لوڈ ہو رہا ہے…' : 'Loading the overview…');
     Widget failed(String what, Object e) => Center(
           child: Padding(
             padding: const EdgeInsets.all(Gsp.sp4),

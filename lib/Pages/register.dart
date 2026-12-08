@@ -1,10 +1,13 @@
 // lib/pages/register.dart
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 import 'package:gmwf/pages/home/home_module_host.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:gmwf/widgets/erp/office_erp.dart';
+import 'package:gmwf/widgets/photo_viewer.dart';
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -217,14 +220,14 @@ class _RegisterState extends State<Register>
           addBranchIfNew(val['id']?.toString() ?? '', val['name']?.toString() ?? '');
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'register#1'); }
 
     try {
       final custom = FinanceLocalStorage.getAllBranches([]);
       for (final b in custom) {
         addBranchIfNew(b['id']?.toString() ?? '', b['name']?.toString() ?? '');
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'register#2'); }
 
     if (localList.isEmpty) {
       for (final def in [
@@ -309,7 +312,7 @@ class _RegisterState extends State<Register>
             for (final b in remoteList) {
               await BranchDeskSettings.rememberBranchName(b['id'].toString(), b['name'].toString());
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'register#3'); }
 
           final updatedBranches = applyFilter(remoteList);
           if (mounted) {
@@ -327,7 +330,7 @@ class _RegisterState extends State<Register>
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'register#4'); }
   }
 
   Future<void> _loadStudentsForBranch(String bId) async {
@@ -396,7 +399,7 @@ class _RegisterState extends State<Register>
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'register#5'); }
 
     try {
       final res = await FirebaseFirestore.instance
@@ -412,7 +415,7 @@ class _RegisterState extends State<Register>
           return true;
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'register#6'); }
 
     return false;
   }
@@ -435,7 +438,7 @@ class _RegisterState extends State<Register>
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'register#7'); }
 
     try {
       final res = await FirebaseFirestore.instance
@@ -451,7 +454,7 @@ class _RegisterState extends State<Register>
           return true;
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'register#8'); }
 
     return false;
   }
@@ -919,13 +922,13 @@ class _RegisterState extends State<Register>
               }
             }
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'register#9'); }
       }
 
       try {
         unawaited(LocalStorageService.pushLocalUsersToFirestore());
         SyncService().triggerUpload(urgent: true);
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'register#10'); }
 
       final registeredName = _usernameController.text.trim();
       _formKey.currentState?.reset();
@@ -1897,7 +1900,11 @@ class _RegisterState extends State<Register>
       child: Row(
         children: [
           GestureDetector(
-            onTap: _pickProfileImage,
+            // With a photo: open it full size (Change photo is inside). Without: pick one.
+            onTap: (_profilePictureBase64 != null && _profilePictureBase64!.isNotEmpty)
+                ? () => GmwfPhotoViewer.show(context,
+                    source: _profilePictureBase64!, title: 'Profile photo', onChange: _pickProfileImage)
+                : _pickProfileImage,
             child: Stack(
               children: [
                 Container(
@@ -2132,22 +2139,15 @@ class _RegisterState extends State<Register>
     String? Function(String?)? validator,
     String Function(String)? itemLabel,
   }) {
-    final c = context.comfort;
-    return DropdownButtonFormField<String>(
-      initialValue: initialValue,
-      hint: Text(hint, style: GText.body2(c.textMuted)),
-      isExpanded: true,
-      icon: const Icon(Icons.keyboard_arrow_down_rounded),
-      decoration: InputDecoration(
-        isDense: true,
-        prefixIcon: Icon(icon, size: 18),
-        errorStyle: const TextStyle(fontSize: 11),
-      ),
-      items: items.map((e) => DropdownMenuItem(
-        value: e,
-        child: Text(itemLabel != null ? itemLabel(e) : e, style: GText.body2(c.textPrimary)),
-      )).toList(),
-      onChanged: onChanged,
+    return GmwfSelectField<String>(
+      label: hint.replaceAll('*', '').trim(),
+      showLabel: false,
+      hint: hint,
+      icon: icon,
+      value: items.contains(initialValue) ? initialValue : null,
+      enabled: onChanged != null,
+      items: [for (final e in items) GmwfSelectItem(e, itemLabel != null ? itemLabel(e) : e)],
+      onChanged: (v) => onChanged?.call(v),
       validator: validator,
     );
   }
@@ -2163,56 +2163,46 @@ class _RegisterState extends State<Register>
     final bool branchExists = _selectedBranch != null && _branches.any((b) => b['name'] == _selectedBranch);
     final String? effectiveValue = branchExists ? _selectedBranch : null;
 
-    return DropdownButtonFormField<String>(
+    final field = GmwfSelectField<String>(
       key: ValueKey('branch_${requiresBranch}_${effectiveValue}_${_branches.length}'),
-      initialValue: effectiveValue,
-      isExpanded: true,
-      icon: const Icon(Icons.keyboard_arrow_down_rounded),
-      decoration: InputDecoration(
-        isDense: true,
-        prefixIcon: const Icon(Icons.location_city_rounded, size: 18),
-        suffixIcon: isBranchLoading && requiresBranch
-            ? SizedBox(
-                width: 24, height: 24,
-                child: IconButton(
-                  padding: EdgeInsets.zero,
-                  icon: const Icon(GIcons.refresh, size: 18),
-                  tooltip: 'Reload branches',
-                  onPressed: _loadBranches,
-                ),
-              )
-            : null,
-        errorStyle: const TextStyle(fontSize: 11),
-      ),
-      hint: Text(hintText, style: GText.body2(c.textMuted)),
+      label: 'Branch',
+      showLabel: false,
+      hint: hintText,
+      icon: Icons.location_city_rounded,
+      value: effectiveValue,
+      enabled: requiresBranch,
       items: !requiresBranch
-          ? []
-          : _branches.map((b) {
-              final name = b['name'] as String;
-              return DropdownMenuItem(
-                value: name,
-                child: Text(name, style: GText.body2(c.textPrimary)),
-              );
-            }).toList(),
-      onChanged: !requiresBranch
-          ? null
-          : (v) {
-              setState(() {
-                _selectedBranch = v;
-                _branchManuallySelected = true; // Mark user as having explicitly chosen
-                _selectedStudentId = null;
-                if (_selectedRole == 'Madrassa Parent') {
-                  final bId = _getBranchId();
-                  _loadStudentsForBranch(bId);
-                }
-              });
-            },
+          ? const []
+          : [for (final b in _branches) GmwfSelectItem(b['name'] as String, b['name'] as String)],
+      onChanged: (v) {
+        setState(() {
+          _selectedBranch = v;
+          _branchManuallySelected = true; // Mark user as having explicitly chosen
+          _selectedStudentId = null;
+          if (_selectedRole == 'Madrassa Parent') {
+            final bId = _getBranchId();
+            _loadStudentsForBranch(bId);
+          }
+        });
+      },
       validator: (v) {
         if (requiresBranch && v == null) {
           return 'Branch is mandatory';
         }
         return null;
       },
+    );
+    if (!(isBranchLoading && requiresBranch)) return field;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(child: field),
+        IconButton(
+          icon: Icon(GIcons.refresh, size: 18, color: c.textSecondary),
+          tooltip: 'Reload branches',
+          onPressed: _loadBranches,
+        ),
+      ],
     );
   }
 
@@ -2224,7 +2214,7 @@ class _RegisterState extends State<Register>
     if (!isDispensaryRelated || _selectedBranch == null) return const SizedBox.shrink();
 
     String bId = '';
-    try { bId = _getBranchId().toLowerCase().trim(); } catch (_) {}
+    try { bId = _getBranchId().toLowerCase().trim(); } catch (e, st) { logQuiet(e, st, 'register#11'); }
 
     List<Map<String, dynamic>> rawDispensaries = CampSessionService.getCampsForBranch(bId, includeClosed: false);
     if (rawDispensaries.isEmpty) return const SizedBox.shrink();
@@ -2315,23 +2305,18 @@ class _RegisterState extends State<Register>
                       : Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text('Shift: ', style: GText.caption(c.textMuted)),
-                            DropdownButton<String>(
+                            GmwfSelect<String>(
+                              label: 'Shift',
                               value: currentSession,
-                              underline: const SizedBox.shrink(),
-                              isDense: true,
-                              style: GText.body2(c.textPrimary),
+                              height: 32,
+                              menuWidth: 200,
                               items: const [
-                                DropdownMenuItem(value: 'morning', child: Text('☀️ Morning')),
-                                DropdownMenuItem(value: 'evening', child: Text('🌅 Evening')),
-                                DropdownMenuItem(value: 'night', child: Text('🌙 Night')),
-                                DropdownMenuItem(value: 'all', child: Text('📑 All Sessions')),
+                                GmwfSelectItem('morning', '☀️ Morning'),
+                                GmwfSelectItem('evening', '🌅 Evening'),
+                                GmwfSelectItem('night', '🌙 Night'),
+                                GmwfSelectItem('all', '📑 All Sessions'),
                               ],
-                              onChanged: (val) {
-                                if (val != null) {
-                                  setState(() => _campSessions[id] = val);
-                                }
-                              },
+                              onChanged: (val) => setState(() => _campSessions[id] = val),
                             ),
                           ],
                         ),
@@ -2350,23 +2335,18 @@ class _RegisterState extends State<Register>
                     Icon(Icons.location_on, size: 16, color: c.textMuted),
                     const SizedBox(width: Gsp.sp2),
                     Expanded(child: Text(campId, style: GText.body2Bold(c.textPrimary))),
-                    Text('Shift: ', style: GText.caption(c.textMuted)),
-                    DropdownButton<String>(
+                    GmwfSelect<String>(
+                      label: 'Shift',
                       value: currentSession,
-                      underline: const SizedBox.shrink(),
-                      isDense: true,
-                      style: GText.body2(c.textPrimary),
+                      height: 32,
+                      menuWidth: 200,
                       items: const [
-                        DropdownMenuItem(value: 'morning', child: Text('☀️ Morning')),
-                        DropdownMenuItem(value: 'evening', child: Text('🌅 Evening')),
-                        DropdownMenuItem(value: 'night', child: Text('🌙 Night')),
-                        DropdownMenuItem(value: 'all', child: Text('📑 All Sessions')),
+                        GmwfSelectItem('morning', '☀️ Morning'),
+                        GmwfSelectItem('evening', '🌅 Evening'),
+                        GmwfSelectItem('night', '🌙 Night'),
+                        GmwfSelectItem('all', '📑 All Sessions'),
                       ],
-                      onChanged: (val) {
-                        if (val != null) {
-                          setState(() => _campSessions[campId] = val);
-                        }
-                      },
+                      onChanged: (val) => setState(() => _campSessions[campId] = val),
                     ),
                   ],
                 ),
@@ -2456,7 +2436,7 @@ class _RegisterState extends State<Register>
     if (_selectedRole != 'Madrassa Teacher') return const SizedBox.shrink();
 
     String bId = '';
-    try { bId = _getBranchId().toLowerCase().trim(); } catch (_) {}
+    try { bId = _getBranchId().toLowerCase().trim(); } catch (e, st) { logQuiet(e, st, 'register#12'); }
     final List<String> availableSessions = CampSessionService.getMadrassaSessions(bId);
 
     const shiftOptions = [
@@ -2564,29 +2544,30 @@ class _RegisterState extends State<Register>
           ),
           const SizedBox(height: Gsp.sp3),
           // Dropdown selector backup
-          DropdownButtonFormField<String>(
-            initialValue: filteredShifts.any((s) => s['value'] == _selectedMadrassaSession)
+          GmwfSelect<String>(
+            label: 'Shift',
+            showLabel: false,
+            value: filteredShifts.any((s) => s['value'] == _selectedMadrassaSession)
                 ? _selectedMadrassaSession
                 : (filteredShifts.isNotEmpty ? filteredShifts.first['value'] as String : 'morning'),
-            isExpanded: true,
-            decoration: const InputDecoration(isDense: true),
-            items: filteredShifts.map((s) => DropdownMenuItem(
-              value: s['value'] as String,
-              child: Text('${s['label']} (${s['arabic']}) • ${s['time']}'),
-            )).toList(),
+            expand: true,
+            height: 44,
+            menuWidth: 340,
+            items: [
+              for (final s in filteredShifts)
+                GmwfSelectItem(s['value'] as String, '${s['label']} (${s['arabic']}) • ${s['time']}'),
+            ],
             onChanged: (val) {
-              if (val != null) {
-                setState(() {
-                  _selectedMadrassaSession = val;
-                  if (val == 'all') {
-                    _selectedMadrassaSessions.clear();
-                    _selectedMadrassaSessions.addAll(['morning', 'evening', 'night']);
-                  } else {
-                    _selectedMadrassaSessions.clear();
-                    _selectedMadrassaSessions.add(val);
-                  }
-                });
-              }
+              setState(() {
+                _selectedMadrassaSession = val;
+                if (val == 'all') {
+                  _selectedMadrassaSessions.clear();
+                  _selectedMadrassaSessions.addAll(['morning', 'evening', 'night']);
+                } else {
+                  _selectedMadrassaSessions.clear();
+                  _selectedMadrassaSessions.add(val);
+                }
+              });
             },
           ),
         ],
@@ -2595,7 +2576,6 @@ class _RegisterState extends State<Register>
   }
 
   Widget _buildChildDropdown() {
-    final c = context.comfort;
     final hasBranch = _selectedBranch != null;
     final hintText = !hasBranch
         ? 'Select Branch first *'
@@ -2604,31 +2584,24 @@ class _RegisterState extends State<Register>
     final studentExists = _branchStudents.any((s) => s['id'] == _selectedStudentId);
     final selectedId = studentExists ? _selectedStudentId : null;
 
-    return DropdownButtonFormField<String>(
+    return GmwfSelectField<String>(
       key: ValueKey('child_${_selectedBranch}_$selectedId'),
-      initialValue: selectedId,
-      isExpanded: true,
-      icon: const Icon(Icons.keyboard_arrow_down_rounded),
-      decoration: const InputDecoration(
-        isDense: true,
-        prefixIcon: Icon(Icons.child_care_rounded, size: 18),
-        errorStyle: TextStyle(fontSize: 11),
-      ),
-      hint: Text(hintText, style: GText.body2(c.textMuted)),
+      label: 'Child',
+      showLabel: false,
+      hint: hintText,
+      icon: Icons.child_care_rounded,
+      value: selectedId,
+      enabled: hasBranch,
+      menuWidth: 340,
       items: !hasBranch
-          ? []
+          ? const []
           : _branchStudents.map((s) {
               final id = s['id'] as String;
               final name = s['name'] as String? ?? 'Unknown';
               final roll = s['rollNumber'] as String? ?? '';
-              return DropdownMenuItem(
-                value: id,
-                child: Text('$name (Roll: $roll)', style: GText.body2(c.textPrimary)),
-              );
+              return GmwfSelectItem<String>(id, '$name (Roll: $roll)');
             }).toList(),
-      onChanged: !hasBranch
-          ? null
-          : (v) => setState(() => _selectedStudentId = v),
+      onChanged: (v) => setState(() => _selectedStudentId = v),
       validator: (v) => v == null ? 'Child selection is mandatory' : null,
     );
   }

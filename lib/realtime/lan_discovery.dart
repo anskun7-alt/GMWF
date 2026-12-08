@@ -2,6 +2,7 @@
 // Automatic server discovery: mDNS → UDP broadcast → parallel subnet scan.
 // No manual IP needed. Usually finds server in under 3 seconds.
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -67,7 +68,7 @@ class LanDiscovery {
             debugPrint('mDNS found: $ip:$port');
             s?.call('Found server at $ip');
             c.complete(DiscoveredServer(ip: ip, port: port, method: 'mdns'));
-            try { d.stop(); } catch (_) {}
+            try { d.stop(); } catch (e, st) { logQuiet(e, st, 'lan_discovery#1'); }
           }
         }
       }, onError: (Object e) {
@@ -77,7 +78,7 @@ class LanDiscovery {
         if (e is MissingPluginException) _mdnsUnavailable = true;
       }, cancelOnError: true);
       Future.delayed(const Duration(seconds: 8), () {
-        try { d.stop(); } catch (_) {}
+        try { d.stop(); } catch (e, st) { logQuiet(e, st, 'lan_discovery#2'); }
       });
     } catch (e) {
       debugPrint('mDNS error: $e');
@@ -98,7 +99,7 @@ class LanDiscovery {
         reusePort: !(Platform.isWindows),
       );
       sock.listen((ev) {
-        if (c.isCompleted) { try { sock.close(); } catch (_) {} return; }
+        if (c.isCompleted) { try { sock.close(); } catch (e, st) { logQuiet(e, st, 'lan_discovery#3'); } return; }
         if (ev == RawSocketEvent.read) {
           final dg = sock.receive();
           if (dg != null) {
@@ -140,7 +141,7 @@ class LanDiscovery {
                   if (reachable && !c.isCompleted) {
                     debugPrint('UDP found & verified: $ip:$port');
                     s?.call('Found server at $ip');
-                    try { sock.close(); } catch (_) {}
+                    try { sock.close(); } catch (e, st) { logQuiet(e, st, 'lan_discovery#4'); }
                     c.complete(DiscoveredServer(ip: ip, port: port, method: 'udp'));
                   }
                 }));
@@ -149,7 +150,7 @@ class LanDiscovery {
           }
         }
       });
-      Future.delayed(const Duration(seconds: 10), () { try { sock.close(); } catch (_) {} });
+      Future.delayed(const Duration(seconds: 10), () { try { sock.close(); } catch (e, st) { logQuiet(e, st, 'lan_discovery#5'); } });
     } catch (e) {
       debugPrint('UDP error: $e');
     }
@@ -233,7 +234,7 @@ class LanDiscovery {
       }
     } on SocketException {
       // unreachable
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'lan_discovery#6'); }
   }
 
   static Future<bool> isReachable(String ip, int port) async {

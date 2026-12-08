@@ -5,7 +5,9 @@
 // Changes stay on screen until Save; only changed students are written.
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 
 import '../../constants/school_constants.dart';
@@ -46,16 +48,13 @@ class DailyLogTabState extends State<DailyLogTab> {
   /// Asks before throwing away unsaved marks. True = go ahead.
   Future<bool> confirmDiscard() async {
     if (_changes.isEmpty) return true;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Unsaved marks'),
-        content: Text('${_changes.length} ${_changes.length == 1 ? 'student has' : 'students have'} unsaved marks. Discard them?'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep editing')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Discard')),
-        ],
-      ),
+    final ok = await confirmGmwf(
+      context,
+      title: 'Unsaved marks',
+      message: '${_changes.length} ${_changes.length == 1 ? 'student has' : 'students have'} unsaved marks. Discard them?',
+      confirmLabel: 'Discard',
+      cancelLabel: 'Keep editing',
+      danger: true,
     );
     if (ok == true) setState(_changes.clear);
     return ok == true;
@@ -112,12 +111,15 @@ class DailyLogTabState extends State<DailyLogTab> {
     final ctl = TextEditingController(text: e.behaviourNote);
     final note = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Behaviour note · ${s.name}'),
-        content: TextField(controller: ctl, autofocus: true, maxLines: 3, decoration: const InputDecoration(hintText: 'What happened? (shown on the parent report)')),
+      builder: (ctx) => GmwfDialog(
+        icon: GIcons.edit,
+        title: 'Behaviour note',
+        subtitle: s.name,
+        maxWidth: 440,
+        body: TextField(controller: ctl, autofocus: true, maxLines: 3, decoration: const InputDecoration(hintText: 'What happened? (shown on the parent report)')),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, ctl.text.trim()), child: const Text('Done')),
+          GmwfPrimaryButton(label: 'Done', onPressed: () => Navigator.pop(ctx, ctl.text.trim())),
         ],
       ),
     );
@@ -155,36 +157,26 @@ class DailyLogTabState extends State<DailyLogTab> {
           if (picked != null) await _goTo(picked);
         },
       ),
-      SizedBox(
-        width: 140,
-        child: DropdownButtonFormField<String>(
-          key: ValueKey('grade-$_grade'),
-          initialValue: _grade,
-          isExpanded: true,
-          decoration: const InputDecoration(isDense: true, labelText: 'Class'),
-          items: [for (final g in _c.gradeOptions) DropdownMenuItem(value: g, child: Text(g))],
-          onChanged: (v) async {
-            if (v == null || v == _grade) return;
-            if (await confirmDiscard()) setState(() => _grade = v);
-          },
-        ),
+      GmwfSelect<String>(
+        label: 'Class',
+        value: _grade,
+        items: [for (final g in _c.gradeOptions) GmwfSelectItem(g, g)],
+        onChanged: (v) async {
+          if (v == _grade) return;
+          if (await confirmDiscard()) setState(() => _grade = v);
+        },
       ),
-      SizedBox(
-        width: 120,
-        child: DropdownButtonFormField<String>(
-          key: ValueKey('section-$_section'),
-          initialValue: _section,
-          isExpanded: true,
-          decoration: const InputDecoration(isDense: true, labelText: 'Section'),
-          items: [
-            const DropdownMenuItem(value: 'All', child: Text('All')),
-            for (final s in SchoolConstants.sections) DropdownMenuItem(value: s, child: Text(s)),
-          ],
-          onChanged: (v) async {
-            if (v == null || v == _section) return;
-            if (await confirmDiscard()) setState(() => _section = v);
-          },
-        ),
+      GmwfSelect<String>(
+        label: 'Section',
+        value: _section,
+        items: [
+          const GmwfSelectItem('All', 'All'),
+          for (final s in SchoolConstants.sections) GmwfSelectItem(s, s),
+        ],
+        onChanged: (v) async {
+          if (v == _section) return;
+          if (await confirmDiscard()) setState(() => _section = v);
+        },
       ),
       if (!readOnly && unmarked > 0)
         OutlinedButton.icon(

@@ -1,3 +1,4 @@
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 import 'cloud/lan_firestore_gate.dart';
 import 'package:flutter/foundation.dart';
@@ -61,7 +62,7 @@ class UserThemeService {
           if (role != null && role.isNotEmpty) return role;
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'user_theme_service#1'); }
     return null;
   }
 
@@ -94,7 +95,7 @@ class UserThemeService {
           if (raw != null && raw.trim().isNotEmpty) return GThemeChoice.fromStorageKey(raw);
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'user_theme_service#2'); }
     return defaultThemeChoiceForRole(effectiveRole);
   }
 
@@ -146,7 +147,7 @@ class UserThemeService {
         box.put('is_dark_mode', isDark);
         box.put('visual_theme', theme.storageKey);
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'user_theme_service#3'); }
   }
 
   /// Notifies all active theme listeners that custom accent color or theme settings changed
@@ -156,7 +157,7 @@ class UserThemeService {
     if (Hive.isBoxOpen('app_settings')) {
       try {
         Hive.box('app_settings').put('is_dark_mode', isDark);
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'user_theme_service#4'); }
     }
     currentThemeNotifier.notifyTheme();
   }
@@ -182,7 +183,7 @@ class UserThemeService {
           return activeUser.toString().trim().toLowerCase().replaceAll(RegExp(r'[^a-zA-Z0-9_]'), '_');
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'user_theme_service#5'); }
 
     try {
       final user = FirebaseAuth.instance.currentUser;
@@ -192,7 +193,7 @@ class UserThemeService {
       if (user != null && user.email != null && user.email!.isNotEmpty) {
         return user.email!.trim().toLowerCase().replaceAll(RegExp(r'[^a-zA-Z0-9_]'), '_');
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'user_theme_service#6'); }
 
     return 'default_guest';
   }
@@ -225,7 +226,7 @@ class UserThemeService {
           return fallback;
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'user_theme_service#7'); }
     return false;
   }
 

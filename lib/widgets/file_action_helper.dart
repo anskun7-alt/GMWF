@@ -1,5 +1,6 @@
 // lib/widgets/file_action_helper.dart
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -33,7 +34,7 @@ class FileActionHelper {
         await file.writeAsBytes(bytes, flush: true);
         return file.path;
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'file_action_helper#1'); }
 
     final tempDir = await getTemporaryDirectory();
     final file = File('${tempDir.path}/$fileName');
@@ -69,7 +70,7 @@ class FileActionHelper {
         debugPrint('[FileActionHelper] Save to $resolvedPath failed: $e, using temp file path');
         try {
           resolvedPath = await getTempFilePath(fileName, bytes);
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'file_action_helper#2'); }
       }
     }
 
@@ -125,7 +126,7 @@ class FileActionHelper {
       } catch (_) {
         try {
           await OpenFilex.open(File(resolvedPath!).parent.path);
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'file_action_helper#3'); }
       }
     }
 
@@ -251,7 +252,7 @@ class FileActionHelper {
         Directory? targetDir;
         try {
           targetDir = await getDownloadsDirectory();
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'file_action_helper#4'); }
         targetDir ??= await getApplicationDocumentsDirectory();
 
         final outDir = Directory('${targetDir.path}/GMWF_Prescriptions');
@@ -265,7 +266,7 @@ class FileActionHelper {
         final winPath = destFile.path.replaceAll('/', '\\');
         try {
           await Process.run('powershell', ['-NoProfile', '-Command', 'Set-Clipboard -Path "$winPath"']);
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'file_action_helper#5'); }
 
         // 2. Open WhatsApp (Windows Native Desktop App or Web)
         final encodedText = Uri.encodeComponent(text);
@@ -278,7 +279,7 @@ class FileActionHelper {
         try {
           final nativeAppUri = Uri.parse(nativeUriStr);
           launchedNative = await launchUrl(nativeAppUri, mode: LaunchMode.externalApplication);
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'file_action_helper#6'); }
 
         if (!launchedNative) {
           try {
@@ -287,7 +288,7 @@ class FileActionHelper {
             if (res.exitCode == 0) {
               launchedNative = true;
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'file_action_helper#7'); }
         }
 
         // Fallback to WhatsApp Web only if Desktop protocol is not available
@@ -313,7 +314,7 @@ class FileActionHelper {
         } catch (_) {
           try {
             await OpenFilex.open(outDir.path);
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'file_action_helper#8'); }
         }
         return;
       } catch (e) {

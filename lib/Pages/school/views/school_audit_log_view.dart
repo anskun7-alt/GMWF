@@ -5,6 +5,7 @@
 // and text; click a row to see the before → after values.
 // Principal / School Admin / executives only.
 
+import 'package:gmwf/widgets/gmwf_loading.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -84,6 +85,27 @@ class _SchoolAuditLogViewState extends State<SchoolAuditLogView> {
   String _user = 'All';
   String? _selectedId;
 
+  // The boxes are opened once, not on every rebuild (each key typed in the
+  // search box showed the loader again). Opened again only when the open
+  // failed or the audit box was closed since.
+  Future<void>? _boxesOpen;
+  bool _boxesOpened = false;
+  Future<void> get _boxesOpening {
+    final current = _boxesOpen;
+    if (current != null && (!_boxesOpened || Hive.isBoxOpen(LocalStorageService.schoolAuditLogsBox))) {
+      return current;
+    }
+    final made = SchoolLocalStorage.ensureBoxesOpen();
+    _boxesOpen = made;
+    _boxesOpened = false;
+    made.then<void>((_) {
+      if (identical(_boxesOpen, made)) _boxesOpened = true;
+    }, onError: (Object _) {
+      if (identical(_boxesOpen, made)) _boxesOpen = null;
+    });
+    return made;
+  }
+
   @override
   void dispose() {
     _search.dispose();
@@ -105,9 +127,9 @@ class _SchoolAuditLogViewState extends State<SchoolAuditLogView> {
       );
     }
     return FutureBuilder<void>(
-      future: SchoolLocalStorage.ensureBoxesOpen(),
+      future: _boxesOpening,
       builder: (context, snap) {
-        if (snap.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
+        if (snap.connectionState != ConnectionState.done) return const GmwfLoading(message: 'Loading the audit log…');
         return ValueListenableBuilder<Box>(
           valueListenable: DebouncedBoxListenable.shared(Hive.box(LocalStorageService.schoolAuditLogsBox)),
           builder: (context, _, _) => _build(context, SchoolLocalStorage.getAuditLogsCached(widget.branchId).map(_Entry.new).toList()),

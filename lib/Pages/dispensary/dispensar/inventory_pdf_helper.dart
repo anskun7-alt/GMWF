@@ -1,5 +1,6 @@
 // lib/pages/dispensary/dispensar/inventory_pdf_helper.dart
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/master_proforma_service.dart';
 import 'dart:typed_data';
 import 'package:flutter/services.dart' show rootBundle;
@@ -100,7 +101,7 @@ class InventoryPdfHelper {
         type:              FileType.custom,
         allowedExtensions: ['pdf'],
       );
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'inventory_pdf_helper#1'); }
 
     final result = {'path': path, 'bytes': pdfBytes, 'name': fileName};
     if (context != null && context.mounted) {

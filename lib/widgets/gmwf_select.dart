@@ -44,7 +44,26 @@ class GmwfSelect<T> extends StatefulWidget {
     this.searchAfter = 8,
     this.menuWidth = 260,
     this.enabled = true,
+    this.hint,
+    this.expand = false,
+    this.hasError = false,
+    this.notifySame = false,
   });
+
+  /// Form fields: picking the item already shown still calls [onChanged], as a
+  /// raw dropdown did (the shown value can be a fallback that was never stored).
+  final bool notifySame;
+
+  /// Shown (muted) while [value] matches none of the [items], e.g. "Choose…".
+  /// Without a hint the first item shows, as before.
+  final String? hint;
+
+  /// The button fills the width it is given (form fields). Filters stay as wide
+  /// as their words.
+  final bool expand;
+
+  /// Red border (a form field that failed its check).
+  final bool hasError;
 
   /// What the control filters or picks ("Type", "Batch", "Branch"). Shown on the button.
   final String label;
@@ -81,12 +100,13 @@ class _GmwfSelectState<T> extends State<GmwfSelect<T>> {
     for (final i in widget.items) {
       if (i.value == widget.value) return i;
     }
+    if (widget.hint != null) return null;
     return widget.items.isEmpty ? null : widget.items.first;
   }
 
   void _pick(T v) {
     _controller.close();
-    if (v != widget.value) widget.onChanged(v);
+    if (widget.notifySame || v != widget.value) widget.onChanged(v);
   }
 
   @override
@@ -224,17 +244,30 @@ class _GmwfSelectState<T> extends State<GmwfSelect<T>> {
         decoration: BoxDecoration(
           color: open ? c.brandSoft : c.surface,
           borderRadius: BorderRadius.circular(Gr.r3),
-          border: Border.all(color: open ? c.brand : c.border, width: open ? 1.3 : 1),
+          border: Border.all(
+            color: widget.hasError ? c.danger : (open ? c.brand : c.border),
+            width: open || widget.hasError ? 1.3 : 1,
+          ),
         ),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
+        child: Row(mainAxisSize: widget.expand ? MainAxisSize.max : MainAxisSize.min, children: [
           if (widget.icon != null) ...[
             Icon(widget.icon, size: 15, color: c.brand),
             const SizedBox(width: 6),
           ],
           if (widget.showLabel) Text('${widget.label}: ', style: GText.body2(c.textSecondary)),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 180),
-            child: Text(cur?.label ?? '—', overflow: TextOverflow.ellipsis, style: GText.body2Bold(c.textPrimary)),
+          // Flexible: in a narrow slot (phones) the value shortens with "…" instead of
+          // running out of the button.
+          Flexible(
+            fit: widget.expand ? FlexFit.tight : FlexFit.loose,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: widget.expand ? double.infinity : 180),
+              child: Text(
+                cur?.label ?? widget.hint ?? '—',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: cur == null && widget.hint != null ? GText.body2(c.textMuted) : GText.body2Bold(c.textPrimary),
+              ),
+            ),
           ),
           const SizedBox(width: 4),
           AnimatedRotation(
@@ -243,6 +276,98 @@ class _GmwfSelectState<T> extends State<GmwfSelect<T>> {
             child: Icon(GIcons.chevronDown, size: 16, color: c.textSecondary),
           ),
         ]),
+      ),
+    );
+  }
+}
+
+/// [GmwfSelect] as a form field: full width, a "nothing chosen yet" hint and a
+/// validator, so forms need no raw dropdown. The value may be null (nothing
+/// chosen); [onChanged] always gets a real choice.
+///
+///   GmwfSelectField(
+///     label: 'Category',
+///     value: _category,            // String?
+///     hint: 'Choose…',
+///     items: [for (final c in cats) GmwfSelectItem(c, c)],
+///     validator: (v) => v == null ? 'Choose a category' : null,
+///     onChanged: (v) => setState(() => _category = v),
+///   )
+class GmwfSelectField<T extends Object> extends StatelessWidget {
+  const GmwfSelectField({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.items,
+    required this.onChanged,
+    this.hint = 'Choose…',
+    this.validator,
+    this.icon,
+    this.height = 44,
+    this.enabled = true,
+    this.showLabel = true,
+    this.searchAfter = 8,
+    this.menuWidth = 280,
+    this.autovalidateMode,
+  });
+
+  final String label;
+  final T? value;
+  final List<GmwfSelectItem<T>> items;
+  final ValueChanged<T> onChanged;
+  final String hint;
+  final FormFieldValidator<T>? validator;
+  final IconData? icon;
+  final double height;
+  final bool enabled;
+  final bool showLabel;
+  final int searchAfter;
+  final double menuWidth;
+  final AutovalidateMode? autovalidateMode;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.comfort;
+    return FormField<T>(
+      // A new value from the parent replaces the field's own.
+      key: ValueKey<Object?>(value),
+      initialValue: value,
+      validator: validator,
+      enabled: enabled,
+      autovalidateMode: autovalidateMode,
+      builder: (state) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          GmwfSelect<T?>(
+            label: label,
+            value: value,
+            hint: hint,
+            expand: true,
+            hasError: state.hasError,
+            notifySame: true,
+            icon: icon,
+            height: height,
+            enabled: enabled,
+            showLabel: showLabel,
+            searchAfter: searchAfter,
+            menuWidth: menuWidth,
+            items: [
+              for (final i in items)
+                GmwfSelectItem<T?>(i.value, i.label, icon: i.icon, count: i.count, color: i.color, subtitle: i.subtitle),
+            ],
+            onChanged: (v) {
+              if (v == null) return;
+              state.didChange(v);
+              onChanged(v);
+            },
+          ),
+          if (state.hasError)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(start: 10, top: 4),
+              child: Text(state.errorText ?? '', style: GText.caption(c.danger)),
+            ),
+        ],
       ),
     );
   }

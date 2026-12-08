@@ -8,6 +8,7 @@
 //     long-press it to see the key map.
 //   • The choice is remembered per device (app_settings: school_urdu_phonetic).
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
@@ -40,7 +41,7 @@ class UrduPhoneticScope extends StatefulWidget {
     enabled.value = on;
     try {
       if (Hive.isBoxOpen('app_settings')) Hive.box('app_settings').put(_prefKey, on);
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'urdu_phonetic_scope#1'); }
   }
 
   @override

@@ -16,6 +16,7 @@ import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'package:gmwf/widgets/erp/office_erp.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
 import 'package:intl/intl.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../../services/local_storage_service.dart';
@@ -602,9 +603,12 @@ class _LoansTabState extends State<LoansTab> {
         return StatefulBuilder(builder: (dialogCtx, setDState) {
           final isFixed = repaymentType == 'fixed';
           final c = dialogCtx.comfort;
-          return AlertDialog(
-            title: const Text('Issue New Loan / Advance', style: TextStyle(fontWeight: FontWeight.bold)),
-            content: SingleChildScrollView(
+          return GmwfDialog(
+            icon: Icons.payments_rounded,
+            title: 'Issue New Loan / Advance',
+            maxWidth: 500,
+            scrollBody: false,
+            body: SingleChildScrollView(
               child: SizedBox(
                 width: 450,
                 child: Column(
@@ -733,7 +737,8 @@ class _LoansTabState extends State<LoansTab> {
             ),
             actions: [
               TextButton(onPressed: () => Navigator.pop(dialogCtx), child: const Text('Cancel')),
-              FilledButton(
+              GmwfPrimaryButton(
+                label: access == FinanceAccess.requestOnly ? 'Submit Request' : 'Issue',
                 onPressed: () async {
                   if (selectedEmpId == null) {
                     showCustomSnackBar(context, 'Please select an employee.', error: true);
@@ -791,7 +796,6 @@ class _LoansTabState extends State<LoansTab> {
                     showCustomSnackBar(context, 'Error issuing loan: $e', error: true);
                   }
                 },
-                child: Text(access == FinanceAccess.requestOnly ? 'Submit Request' : 'Issue'),
               ),
             ],
           );
@@ -808,9 +812,11 @@ class _LoansTabState extends State<LoansTab> {
       context: context,
       builder: (ctx) {
         final c = ctx.comfort;
-        return AlertDialog(
-          title: Text('Record Repayment — ${loan['employeeName']}', style: const TextStyle(fontWeight: FontWeight.bold)),
-          content: Column(
+        return GmwfDialog(
+          icon: Icons.payments_rounded,
+          title: 'Record Repayment',
+          subtitle: '${loan['employeeName']}',
+          body: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -834,7 +840,8 @@ class _LoansTabState extends State<LoansTab> {
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-            FilledButton(
+            GmwfPrimaryButton(
+              label: access == FinanceAccess.requestOnly ? 'Submit Request' : 'Record',
               onPressed: () async {
                 final amtMinor = _parsePaisa(amountCtrl.text);
                 if (amtMinor <= 0) {
@@ -880,7 +887,6 @@ class _LoansTabState extends State<LoansTab> {
                   showCustomSnackBar(context, 'Error recording repayment: $e', error: true);
                 }
               },
-              child: Text(access == FinanceAccess.requestOnly ? 'Submit Request' : 'Record'),
             ),
           ],
         );
@@ -895,9 +901,11 @@ class _LoansTabState extends State<LoansTab> {
       context: context,
       builder: (ctx) {
         final c = ctx.comfort;
-        return AlertDialog(
-          title: const Text('Void Repayment Entry', style: TextStyle(fontWeight: FontWeight.bold)),
-          content: Column(
+        return GmwfDialog(
+          icon: GIcons.warning,
+          tone: c.danger,
+          title: 'Void Repayment Entry',
+          body: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -913,8 +921,9 @@ class _LoansTabState extends State<LoansTab> {
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-            FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: c.danger, foregroundColor: c.onBrand),
+            GmwfPrimaryButton(
+              label: 'Confirm Void',
+              danger: true,
               onPressed: () async {
                 final reason = reasonCtrl.text.trim();
                 if (reason.isEmpty) {
@@ -964,7 +973,6 @@ class _LoansTabState extends State<LoansTab> {
                   showCustomSnackBar(context, 'Error voiding repayment: $e', error: true);
                 }
               },
-              child: const Text('Confirm Void'),
             ),
           ],
         );
@@ -979,9 +987,11 @@ class _LoansTabState extends State<LoansTab> {
       context: context,
       builder: (ctx) {
         final c = ctx.comfort;
-        return AlertDialog(
-          title: const Text('Write-off / Close Loan Manually', style: TextStyle(fontWeight: FontWeight.bold)),
-          content: Column(
+        return GmwfDialog(
+          icon: GIcons.warning,
+          tone: c.danger,
+          title: 'Write-off / Close Loan Manually',
+          body: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -997,8 +1007,9 @@ class _LoansTabState extends State<LoansTab> {
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-            FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: c.danger, foregroundColor: c.onBrand),
+            GmwfPrimaryButton(
+              label: 'Submit Request',
+              danger: true,
               onPressed: () async {
                 final reason = reasonCtrl.text.trim();
                 if (reason.isEmpty) {
@@ -1030,7 +1041,6 @@ class _LoansTabState extends State<LoansTab> {
                   showCustomSnackBar(context, 'Error processing write-off: $e', error: true);
                 }
               },
-              child: const Text('Submit Request'),
             ),
           ],
         );

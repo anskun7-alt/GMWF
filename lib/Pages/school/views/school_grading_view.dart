@@ -9,6 +9,7 @@
 //                    breakdown, bimonthly compulsory event flags, and real
 //                    printable PDF report cards (single or whole class).
 
+import 'package:gmwf/widgets/gmwf_loading.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -382,7 +383,7 @@ class _SchoolGradingViewState extends State<SchoolGradingView> {
     return FutureBuilder<void>(
       future: _ready,
       builder: (context, snap) {
-        if (snap.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
+        if (snap.connectionState != ConnectionState.done) return const GmwfLoading(message: 'Loading grades…');
         final boxes = SchoolGradeService.watchedBoxes
             .where(Hive.isBoxOpen)
             .map((b) => DebouncedBoxListenable.shared(Hive.box(b)))

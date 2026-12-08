@@ -7,6 +7,7 @@
 // left-to-right; buttons Open file (main), Show in folder, Copy path, Close. Phones: "Report
 // generated" with Open / share.
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -67,7 +68,7 @@ class _FileSavedDialogBody extends StatelessWidget {
     } catch (_) {
       try {
         await launchUrl(Uri.file(p.dirname(path)), mode: LaunchMode.externalApplication);
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'file_saved_dialog#1'); }
     }
   }
 

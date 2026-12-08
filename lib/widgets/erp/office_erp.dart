@@ -22,6 +22,7 @@
 // Built only on gmwf_ui (follows the user's app theme: GMWF / Nexus / Twilight,
 // light or dark). Directional icons come from GIcons, so they mirror in Urdu.
 
+import 'package:gmwf/theme/theme_cache.dart';
 import 'package:gmwf/design/components/app_toast.dart' as toast; // the app's notifications
 import 'package:flutter/material.dart';
 import 'package:gmwf/widgets/gmwf_select.dart';
@@ -41,6 +42,32 @@ abstract final class OfficeErp {
 
   /// True when there is room for a table plus a side panel.
   static bool wide(BuildContext context) => MediaQuery.sizeOf(context).width >= 1100;
+
+  /// Below this width a toolbar is two short rows and a table is a compact list.
+  static const double phoneWidth = 600;
+
+  /// Small buttons for phone toolbars. One ThemeData per app theme (never a new one
+  /// per build: that re-themes everything below).
+  static ThemeData phoneTheme(BuildContext context) {
+    final theme = Theme.of(context);
+    final c = context.comfort;
+    return ThemeCache.memo('erpPhone|${identityHashCode(theme)}', () {
+      ButtonStyle small(ButtonStyle? base, Color text) => (base ?? const ButtonStyle()).merge(ButtonStyle(
+            minimumSize: const WidgetStatePropertyAll(Size(0, 34)),
+            padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: Gsp.sp3)),
+            textStyle: WidgetStatePropertyAll(GText.label(text)),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            visualDensity: VisualDensity.compact,
+          ));
+      return theme.copyWith(
+        visualDensity: VisualDensity.compact,
+        filledButtonTheme: FilledButtonThemeData(style: small(theme.filledButtonTheme.style, c.onBrand)),
+        outlinedButtonTheme: OutlinedButtonThemeData(style: small(theme.outlinedButtonTheme.style, c.textPrimary)),
+        textButtonTheme: TextButtonThemeData(style: small(theme.textButtonTheme.style, c.brand)),
+        iconButtonTheme: IconButtonThemeData(style: IconButton.styleFrom(iconSize: 20, minimumSize: const Size(34, 34))),
+      );
+    });
+  }
 
   /// True for the consolidated "All Branches" scope ('all', 'global', empty).
   static bool isAllBranches(String? branchId) {
@@ -913,6 +940,27 @@ class OfficeErpToolbar extends StatelessWidget {
                 ),
               ),
             );
+      // Phones (user, 2026-12-08: "a lot of things are way too big", filters filled the
+      // screen and pushed the list off it): the search box, then ONE line of small
+      // filters and buttons that scrolls sideways. Two short rows, whatever the count.
+      if (box.maxWidth < OfficeErp.phoneWidth && (filters.isNotEmpty || trailing.isNotEmpty)) {
+        final items = [...filters, ...trailing];
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+          if (searchBox != null) ...[searchBox, const SizedBox(height: Gsp.sp2)],
+          Theme(
+            data: OfficeErp.phoneTheme(context),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(children: [
+                for (final (i, w) in items.indexed) ...[
+                  if (i > 0) const SizedBox(width: Gsp.sp2),
+                  w,
+                ],
+              ]),
+            ),
+          ),
+        ]);
+      }
       // Several trailing buttons squeezed the left side until every filter sat on
       // its own line (Donations with the detail panel open, 2026-12-03). Below
       // 1100 px: search + buttons on the first row, filters wrap on the second.
@@ -1184,34 +1232,39 @@ class OfficeErpPickFilter extends StatelessWidget {
     } else {
       summary = '$shownCount of ${options.length}';
     }
-    return SizedBox(
-      width: width,
-      height: 38,
-      child: InkWell(
-        borderRadius: Gr.input,
-        onTap: () => _open(context),
-        child: InputDecorator(
-          decoration: InputDecoration(
-            isDense: true,
-            labelText: label,
-            contentPadding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: 6),
-            suffixIcon: active
-                ? IconButton(
-                    tooltip: 'Show all',
-                    visualDensity: VisualDensity.compact,
-                    icon: Icon(Icons.close_rounded, size: 16, color: c.textSecondary),
-                    onPressed: () => _apply({...hidden}..removeAll(options.keys)),
-                  )
-                : Icon(Icons.filter_list_rounded, size: 16, color: c.textMuted),
-          ),
-          child: Text(
-            summary,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: GText.body2(active ? c.brandStrong : c.textPrimary)
-                .copyWith(fontWeight: active ? FontWeight.w600 : null),
-          ),
+    // Same look as [OfficeErpFilter] / GmwfSelect ("Label: value ▾"), so a toolbar's
+    // filters read as one row of the same control (user, 2026-12-07). [width] is kept for
+    // callers; the button sizes itself to its text. Brand border while a filter is on.
+    return InkWell(
+      borderRadius: BorderRadius.circular(Gr.r3),
+      onTap: () => _open(context),
+      child: Container(
+        height: 38,
+        padding: EdgeInsetsDirectional.only(start: 10, end: active ? 2 : 10),
+        decoration: BoxDecoration(
+          color: active ? c.brandSoft : c.surface,
+          borderRadius: BorderRadius.circular(Gr.r3),
+          border: Border.all(color: active ? c.brand : c.border),
         ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Text('$label: ', style: GText.body2(c.textSecondary)),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 180),
+            child: Text(summary, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.body2Bold(c.textPrimary)),
+          ),
+          const SizedBox(width: 4),
+          if (active)
+            IconButton(
+              tooltip: 'Show all',
+              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+              padding: EdgeInsets.zero,
+              icon: Icon(GIcons.close, size: 16, color: c.textSecondary),
+              onPressed: () => _apply({...hidden}..removeAll(options.keys)),
+            )
+          else
+            Icon(GIcons.chevronDown, size: 16, color: c.textSecondary),
+        ]),
       ),
     );
   }
@@ -1412,7 +1465,7 @@ class _OfficeErpTableState<T> extends State<OfficeErpTable<T>> {
         padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3),
         decoration: BoxDecoration(color: c.surface, border: Border(top: BorderSide(color: c.border))),
         child: Row(children: [
-          Text('Rows per page', style: GText.caption(c.textMuted)),
+          if (box.maxWidth >= 380) Text('Rows per page', style: GText.caption(c.textMuted)),
           const SizedBox(width: Gsp.sp2),
           DropdownButton<int>(
             value: _pageSize,
@@ -1441,6 +1494,64 @@ class _OfficeErpTableState<T> extends State<OfficeErpTable<T>> {
           ),
         ]),
       );
+
+      // Phones (user, 2026-12-08: lists were cut off and needed sideways scrolling):
+      // each record is a short block — the main column on top, then up to four more
+      // facts, two per line with a small heading. Tapping opens the record as before.
+      if (box.maxWidth < OfficeErp.phoneWidth) {
+        final lead = [for (final i in visible) if (widget.columns[i].width != null && widget.columns[i].width! <= 56 && widget.columns[i].label.isEmpty) i];
+        final data = [for (final i in visible) if (!lead.contains(i)) i];
+        final facts = data.skip(1).take(4).toList();
+        final half = (box.maxWidth - Gsp.sp3 * 2 - Gsp.sp3) / 2;
+        final list = ListView.builder(
+          itemCount: pageRows.length,
+          itemBuilder: (context, r) {
+            final row = pageRows[r];
+            final selected = widget.rowKey(row) == widget.selectedKey;
+            final tint = widget.rowColor?.call(row);
+            return Material(
+              color: selected ? c.brandSoft : tint ?? c.surface,
+              child: InkWell(
+                onTap: widget.onRowTap == null ? null : () => widget.onRowTap!(row),
+                child: Container(
+                  decoration: BoxDecoration(
+                    border: Border(
+                      bottom: BorderSide(color: c.border),
+                      left: BorderSide(color: selected ? c.brand : Colors.transparent, width: 3),
+                    ),
+                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                    Row(children: [
+                      for (final i in lead) ...[
+                        SizedBox(width: widget.columns[i].width, child: widget.columns[i].cell(row)),
+                        const SizedBox(width: Gsp.sp2),
+                      ],
+                      if (data.isNotEmpty) Expanded(child: widget.columns[data.first].cell(row)),
+                    ]),
+                    if (facts.isNotEmpty) ...[
+                      const SizedBox(height: Gsp.sp1),
+                      Wrap(spacing: Gsp.sp3, runSpacing: Gsp.sp1, children: [
+                        for (final i in facts)
+                          SizedBox(
+                            width: half,
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                              if (widget.columns[i].label.isNotEmpty)
+                                Text(widget.columns[i].label.toUpperCase(),
+                                    maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.overline(c.textMuted).copyWith(fontSize: 9)),
+                              Align(alignment: AlignmentDirectional.centerStart, child: widget.columns[i].cell(row)),
+                            ]),
+                          ),
+                      ]),
+                    ],
+                  ]),
+                ),
+              ),
+            );
+          },
+        );
+        return Column(children: [Expanded(child: list), footer]);
+      }
 
       // Only the grid scrolls sideways; the paging footer always stays in view.
       final grid = Column(children: [header, Expanded(child: body)]);

@@ -1,10 +1,12 @@
 // lib/pages/branches.dart
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:gmwf_ui/gmwf_ui.dart'
     show GComfortColors, GComfortColorsContext, GEmptyIllustration, GEmptyIllustrationKind, GIcons, GText, Gr, Gsp;
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/sync_state_chip.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:gmwf/widgets/gmwf_loading.dart';
@@ -380,7 +382,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                         DateFormat('dd MMM yyyy').tryParse(dk);
             if (alt != null) dk = dfDdmmyy.format(alt);
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'branches#1'); }
       }
       if (dateIndexMap[dk] == null) {
         final tsStr = (val['dispensedAt'] ?? val['createdAt'] ?? val['timestamp'])?.toString();
@@ -424,7 +426,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'branches#2'); }
 
     if (extraRecords != null) {
       for (final val in extraRecords) {
@@ -2858,6 +2860,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
         OfficeErpChip(r.isVitals ? 'Vitals only' : 'Normal', color: r.isVitals ? c.chart4 : null),
         OfficeErpChip(BranchLabels.text(r.type.toUpperCase(), branchId)),
         if (r.isFrequent) OfficeErpChip('Frequent 🔥', color: c.warning),
+        SyncStateChip.forRecord(p, proofOnly: true),
       ],
       actions: [
         FilledButton.icon(

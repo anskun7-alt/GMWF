@@ -10,6 +10,8 @@
 // Data: StockDriftLog (box stock_drift_log — the LAN server sends every entry to all desks),
 // the stock book (live), and StockRepair.quarantined() (box stock_quarantine).
 
+import 'package:gmwf/widgets/gmwf_dialog.dart';
+import 'package:gmwf/widgets/gmwf_loading.dart';
 import 'package:gmwf/design/components/app_toast.dart' as toast; // the app's notifications
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
@@ -129,7 +131,7 @@ class _StockReportPageState extends State<StockReportPage> {
         ? const SizedBox(height: 44)
         : _TabsWithCounts(needsCount: _negatives().length, quarantine: _quarantined().length);
     final body = !_boxesReady
-        ? const Center(child: CircularProgressIndicator())
+        ? const GmwfLoading(message: 'Loading the stock report…')
         : TabBarView(children: [
             MedicineLedgerPage(
               branchId: widget.branchId,
@@ -452,11 +454,11 @@ class _StockReportPageState extends State<StockReportPage> {
       context: context,
       builder: (ctx) {
         final c = ctx.comfort;
-        return AlertDialog(
-          backgroundColor: c.surface,
-          shape: RoundedRectangleBorder(borderRadius: Gr.modal),
-          title: Text('Counted on the shelf', style: GText.h3(c.textPrimary)),
-          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        return GmwfDialog(
+          icon: GIcons.edit,
+          title: 'Counted on the shelf',
+          maxWidth: 420,
+          body: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text((it['name'] ?? id).toString(), style: GText.body1Bold(c.textPrimary)),
             Text(_poolLabel(it['pool']), style: GText.caption(c.textSecondary)),
             const SizedBox(height: Gsp.sp3),
@@ -470,10 +472,9 @@ class _StockReportPageState extends State<StockReportPage> {
           ]),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-            FilledButton(
+            GmwfPrimaryButton(
+              label: 'Save count',
               onPressed: () => Navigator.pop(ctx, double.tryParse(ctrl.text.trim())),
-              style: FilledButton.styleFrom(backgroundColor: c.brand, foregroundColor: c.onBrand),
-              child: const Text('Save count'),
             ),
           ],
         );
@@ -565,17 +566,13 @@ class _StockReportPageState extends State<StockReportPage> {
   }
 
   Future<void> _dismissQuarantine(Map<String, dynamic> q) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Remove this entry?'),
-        content: Text('${q['medicineId']} (${_fmtQty(q['quantity'])}) will be removed from this list. '
-            'Stock figures do not change.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Remove')),
-        ],
-      ),
+    final ok = await confirmGmwf(
+      context,
+      title: 'Remove this entry?',
+      message: '${q['medicineId']} (${_fmtQty(q['quantity'])}) will be removed from this list. '
+          'Stock figures do not change.',
+      confirmLabel: 'Remove',
+      danger: true,
     );
     if (ok != true) return;
     final box = Hive.box(StockRepair.quarantineBox);

@@ -4,6 +4,7 @@
 // Design system: 8pt grid · Blue=primary · Green=money · Purple=donations
 // All Material Icons (rounded) · Consistent stroke · No random colors
 // ════════════════════════════════════════════════════════════════════════════════
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/branch_lock.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'dart:math';
@@ -199,7 +200,57 @@ void _statsCachePut(String key, BranchStats stats) {
   _statsCache[key] = _StatsCacheEntry(stats, DateTime.now());
 }
 
-void invalidateDashboardCache() => _statsCache.clear();
+void invalidateDashboardCache() {
+  _statsCache.clear();
+  _statsCacheEpoch++;
+}
+
+int _statsCacheEpoch = 0;
+
+/// Keeps the stats future a FutureBuilder is showing, so a rebuild does not
+/// start the load again. A new future is made exactly when the old code's new
+/// future would have brought something new: another [key], the stats cache
+/// emptied or expired (5 minutes) or filled by a newer fetch ([stamp] = the
+/// cached stats this future stands for), or [invalidateDashboardCache].
+class DashStatsFuture<T> {
+  Object? _key;
+  Future<T>? _future;
+  bool _pending = false;
+  int _epoch = -1;
+  List<Object?>? _stamp;
+
+  Future<T> of(Object key, Future<T> Function() make, List<Object?> Function() stamp) {
+    final current = _future;
+    if (current != null && _key == key && _epoch == _statsCacheEpoch) {
+      if (_pending) return current;
+      final was = _stamp;
+      final now = stamp();
+      if (was != null && was.length == now.length) {
+        var same = true;
+        for (var i = 0; i < now.length; i++) {
+          if (now[i] == null || !identical(now[i], was[i])) {
+            same = false;
+            break;
+          }
+        }
+        if (same) return current;
+      }
+    }
+    final made = make();
+    _key = key;
+    _future = made;
+    _pending = true;
+    _epoch = _statsCacheEpoch;
+    _stamp = null;
+    void finished() {
+      if (!identical(_future, made)) return;
+      _pending = false;
+      _stamp = stamp();
+    }
+    made.then<void>((_) => finished(), onError: (Object _) => finished());
+    return made;
+  }
+}
 
 final Map<String, _StatsCacheEntry> _statsCache = {};
 
@@ -551,7 +602,7 @@ Future<BranchStats> fetchBranchStats(String originalBranchId, {DashboardFilter? 
             }
           }
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'dashboard_widgets#1'); }
     }
 
     // 5. Local numbers are final (Pure local-first architecture — 0 Firestore reads)
@@ -1776,7 +1827,7 @@ class _BranchPerformanceTableState extends State<BranchPerformanceTable> {
           gmwf += amt;
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'dashboard_widgets#2'); }
     return {'jamia': jamia, 'gmwf': gmwf};
   }
 
@@ -1985,7 +2036,7 @@ class _BranchTableRow extends StatelessWidget {
             branchGmwf += amt;
           }
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'dashboard_widgets#3'); }
     }
 
     return Column(children: [
@@ -2380,18 +2431,36 @@ class TopBranchBanner extends StatelessWidget {
   ));
 }
 
-class ExecutiveTopBranchFetcher extends StatelessWidget {
+class ExecutiveTopBranchFetcher extends StatefulWidget {
   final RoleThemeData t;
   final List<Map<String, dynamic>> branches;
   final void Function(String)? onGoToBranch;
   const ExecutiveTopBranchFetcher({super.key, required this.t, required this.branches, this.onGoToBranch});
 
   @override
+  State<ExecutiveTopBranchFetcher> createState() => _ExecutiveTopBranchFetcherState();
+}
+
+class _ExecutiveTopBranchFetcherState extends State<ExecutiveTopBranchFetcher> {
+  final _topFuture = DashStatsFuture<Map<String, dynamic>>();
+
+  RoleThemeData get t => widget.t;
+  List<Map<String, dynamic>> get branches => widget.branches;
+  void Function(String)? get onGoToBranch => widget.onGoToBranch;
+
+  @override
   Widget build(BuildContext context) => ValueListenableBuilder<DashboardFilter>(
     valueListenable: dashboardController,
     builder: (context, filter, child) {
+      // One load per filter + branch list; a rebuild reuses it while the
+      // per-branch stats it was made from are still the cached ones.
+      final topFuture = _topFuture.of(
+        '${_statsCacheKey('', filter)}|${branches.map((b) => '${b['id']}:${b['name']}').join(',')}',
+        () => _findTop(filter),
+        () => [for (final b in branches) statsCacheGet(_statsCacheKey(b['id'] as String, filter))],
+      );
       return FutureBuilder<Map<String, dynamic>>(
-        future: _findTop(filter),
+        future: topFuture,
         builder: (_, snap) {
           if (!snap.hasData) return DashLoadingCard(t: t, height: 88);
           final d = snap.data!;
@@ -2896,7 +2965,7 @@ class ServiceRevenueCard extends StatelessWidget {
 // L. BRANCH SUMMARY CARD (kept — backward compat, used standalone)
 // ════════════════════════════════════════════════════════════════════════════════
 
-class BranchSummaryCard extends StatelessWidget {
+class BranchSummaryCard extends StatefulWidget {
   final RoleThemeData t;
   final String branchId;
   final String branchName;
@@ -2909,8 +2978,28 @@ class BranchSummaryCard extends StatelessWidget {
   });
 
   @override
+  State<BranchSummaryCard> createState() => _BranchSummaryCardState();
+}
+
+class _BranchSummaryCardState extends State<BranchSummaryCard> {
+  final _statsFuture = DashStatsFuture<BranchStats>();
+
+  RoleThemeData get t => widget.t;
+  String get branchId => widget.branchId;
+  String get branchName => widget.branchName;
+  String? get location => widget.location;
+  int? get revenueTarget => widget.revenueTarget;
+
+  // One load per branch; a rebuild reuses it while its stats are still the cached ones.
+  Future<BranchStats> get _stats => _statsFuture.of(
+        branchId,
+        () => fetchBranchStats(branchId),
+        () => [statsCacheGet(_statsCacheKey(branchId, null))],
+      );
+
+  @override
   Widget build(BuildContext context) => FutureBuilder<BranchStats>(
-    future: fetchBranchStats(branchId),
+    future: _stats,
     builder: (_, snap) {
       final loading = snap.connectionState == ConnectionState.waiting;
       final s = snap.data ?? const BranchStats();

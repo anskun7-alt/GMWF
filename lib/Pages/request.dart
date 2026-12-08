@@ -1,3 +1,4 @@
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf/services/cloud/cloud_db.dart';
@@ -5,6 +6,7 @@ import 'package:gmwf/services/cloud/lan_firestore_gate.dart';
 import 'package:gmwf/services/network_health_service.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:gmwf/widgets/erp/office_erp.dart';
@@ -421,7 +423,7 @@ class _RequestPageState extends State<RequestPage>
             _username = uData['username']?.toString();
           }
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'request#1'); }
 
       final effBId = (widget.branchId.isNotEmpty && widget.branchId != 'all')
           ? widget.branchId
@@ -822,7 +824,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
             });
           });
           _firestoreSubs.add(sub);
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'request#2'); }
       }
     }
   }
@@ -860,7 +862,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
         _nameCache[docId] = n;
         return n;
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'request#3'); }
     final looksLikeId = requesterId.length >= 20 && !requesterId.contains(' ');
     return looksLikeId ? 'Staff (${requesterId.substring(0, 6)}…)' : requesterId;
   }
@@ -2255,23 +2257,15 @@ class _StableRequestTabState extends State<_StableRequestTab>
                   ),
                 ]),
                 const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  initialValue: validBloodGroups.contains(selectedBloodGroup) ? selectedBloodGroup : 'N/A',
-                  isExpanded: true,
-                  style: GText.body2(c.textPrimary),
-                  decoration: InputDecoration(
-                    labelText: "Blood Group",
-                    prefixIcon: Icon(Icons.bloodtype_outlined, size: 18, color: c.textMuted),
-                  ),
-                  items: validBloodGroups
-                      .map((bg) => DropdownMenuItem<String>(
-                            value: bg,
-                            child: Text(bg),
-                          ))
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) setState(() => selectedBloodGroup = v);
-                  },
+                GmwfSelect<String>(
+                  label: "Blood Group",
+                  icon: Icons.bloodtype_outlined,
+                  value: validBloodGroups.contains(selectedBloodGroup) ? selectedBloodGroup : 'N/A',
+                  expand: true,
+                  height: 44,
+                  searchAfter: 12,
+                  items: [for (final bg in validBloodGroups) GmwfSelectItem(bg, bg)],
+                  onChanged: (v) => setState(() => selectedBloodGroup = v),
                 ),
                 groupLabel("Status"),
                 Row(children: [
@@ -2334,7 +2328,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
                         await box.put(requestId, updReq);
                       }
                     }
-                  } catch (_) {}
+                  } catch (e, st) { logQuiet(e, st, 'request#4'); }
                   if (!LanFirestoreGate.isLanDesk) {
                     try {
                       await FirebaseFirestore.instance
@@ -2343,7 +2337,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
                           .collection('edit_requests')
                           .doc(requestId)
                           .update({'draftData': newProposed});
-                    } catch (_) {}
+                    } catch (e, st) { logQuiet(e, st, 'request#5'); }
                   }
                   Navigator.pop(ctx);
                   AppToast.showSnackBar(context,
@@ -2525,7 +2519,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
 
     try {
       await SyncService().forceFullRefresh(widget.branchId);
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'request#6'); }
 
     if (mounted) {
       setState(() => _isApprovingAll = false);
@@ -3131,7 +3125,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
           if (snap.exists && snap.data() != null) {
             data = snap.data() as Map<String, dynamic>;
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'request#7'); }
       }
 
       // Inventory requests: the decision itself goes in the inventory log (one entry per

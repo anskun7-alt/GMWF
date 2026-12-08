@@ -1,6 +1,7 @@
 // Blocks the app when its core data files are held by another copy of GMWF on this PC
 // (Hive "lock failed … another process has locked a portion of the file"). Running with
 // tokens / prescriptions / queue / stock boxes closed lost data silently (Haji Camp PCs).
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:io';
 
 import 'package:bitsdojo_window/bitsdojo_window.dart';
@@ -52,7 +53,7 @@ class _CoreStorageLockedScreenState extends State<_CoreStorageLockedScreen> {
       if (!kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
         try {
           appWindow.show();
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'core_storage_lock_gate#1'); }
       }
     });
   }

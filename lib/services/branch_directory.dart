@@ -10,6 +10,7 @@
 //     shown to people is cleaned.)
 //   • Offboarded / deleted branches do not show.
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/branch_records.dart';
 
 import 'local_storage_service.dart';
@@ -93,7 +94,7 @@ class BranchDirectory {
 
     try {
       addStored();
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'branch_directory#1'); }
     for (final id in _defaultNames.keys) {
       if (!off.contains(id)) byId.putIfAbsent(id, () => '');
     }

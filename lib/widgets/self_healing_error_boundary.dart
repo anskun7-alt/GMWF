@@ -1,3 +1,4 @@
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:io' show Platform, exit;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart' show SystemNavigator;
@@ -32,17 +33,17 @@ class _SelfHealingErrorViewState extends State<SelfHealingErrorView> {
 
     try {
       RoleSimulatorService.reset();
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'self_healing_error_boundary#1'); }
 
     try {
       AuthHomeWrapper.clearSession();
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'self_healing_error_boundary#2'); }
 
     try {
       AuthService().signOut().catchError((e) {
         debugPrint('[SelfHealingErrorView] signOut notice: $e');
       });
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'self_healing_error_boundary#3'); }
 
     void performNav() {
       try {
@@ -85,7 +86,7 @@ class _SelfHealingErrorViewState extends State<SelfHealingErrorView> {
         try {
           appWindow.close();
           return;
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'self_healing_error_boundary#4'); }
         exit(0);
       } else {
         SystemNavigator.pop();
@@ -93,7 +94,7 @@ class _SelfHealingErrorViewState extends State<SelfHealingErrorView> {
     } catch (_) {
       try {
         exit(0);
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'self_healing_error_boundary#5'); }
     }
   }
 

@@ -7,6 +7,7 @@
 // Look (2026-11-27): theme tokens only, radius 14, compact fields,
 // title · content · actions. Urdu text falls back to Noori Nastaliq.
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -252,7 +253,7 @@ class _MadrassaEditTeacherDialogState extends State<MadrassaEditTeacherDialog> {
             'passwordHash': LocalStorageService.hashPassword(newPass),
             'updatedAt': FieldValue.serverTimestamp(),
           }, SetOptions(merge: true));
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'madrassa_edit_teacher_dialog#1'); }
       }
 
       // Also ensure LocalStorageService indexes the updated user offline across all key variants

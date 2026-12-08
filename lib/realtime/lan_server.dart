@@ -169,7 +169,7 @@ class LanServer {
         'from': enhanced['_clientId']?.toString() ?? '',
         'msg': jsonEncode(copy),
       });
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'lan_server#1'); }
   }
 
   /// Sends a (re)connecting desk every logged event after [lastSeq] for its branch.
@@ -201,13 +201,13 @@ class LanServer {
           countTraffic('out event-log replay');
           sent++;
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'lan_server#2'); }
       if (sent % 100 == 0) await Future<void>.delayed(const Duration(milliseconds: 10));
     }
     // Tell the desk where the log stands, so it can record it even if nothing was for it.
     try {
       socket.add(jsonEncode({'event_type': 'event_log_position', '_logSeq': _eventSeq, '_logEpoch': _logEpoch}));
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'lan_server#3'); }
     if (sent > 0) vprint('[LanServer] 📜 Replayed $sent missed event(s) to ${info['username']} (after #$from)');
   }
 
@@ -262,13 +262,13 @@ class LanServer {
       for (final v in Hive.box(LocalStorageService.entriesBox).values) {
         if (v is Map) _noteIssuedSerial(v['serial']?.toString());
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'lan_server#4'); }
     // A reversed token's number is not free again (it is gone from the entries above).
     try {
       for (final s in LocalStorageService.reversedSerials()) {
         _noteIssuedSerial(s);
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'lan_server#5'); }
   }
 
   void _reserveSerial(WebSocket socket, Map<String, dynamic> data) {
@@ -301,7 +301,7 @@ class LanServer {
         'prefix':     prefix,
         'seq':        seq,
       }));
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'lan_server#6'); }
   }
 
   // ── Dispense approval: one counter per token ──────────────────────────────
@@ -329,7 +329,7 @@ class LanServer {
         final v = box.get(k);
         if (v is Map && (v['dispenseStatus'] ?? '').toString().toLowerCase() == 'dispensed') return true;
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'lan_server#7'); }
     return false;
   }
 
@@ -368,7 +368,7 @@ class LanServer {
         'result': result,
         if (holderName != null && holderName.isNotEmpty) 'holder': holderName,
       }));
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'lan_server#8'); }
   }
 
   // ── [LIVENESS] Track last active timestamp for each socket to evict silent/dead sockets ──
@@ -446,7 +446,7 @@ class LanServer {
                 ..contentType = _getContentType(pathStr);
               await webFile.openRead().pipe(request.response);
               return;
-            } catch (_) {}
+            } catch (e, st) { logQuiet(e, st, 'lan_server#9'); }
           }
 
           // HTTP endpoint: return connected client details
@@ -540,7 +540,7 @@ class LanServer {
         vprint('[LanServer] ⏱️ Client $sid closed/timed out — evicting');
         // dart:io rejects 1001 ("close code must be 1000 or in the range 3000-4999", seen in
         // gmwf_crash.log), so the dead socket was never closed.
-        try { dead.close(4000, 'Liveness timeout'); } catch (_) {}
+        try { dead.close(4000, 'Liveness timeout'); } catch (e, st) { logQuiet(e, st, 'lan_server#10'); }
         _removeClient(dead);
       }
     });
@@ -637,7 +637,7 @@ class LanServer {
             for (final sub in localSubnets) {
               try {
                 _udpSocket?.send(payload, InternetAddress('$sub.255'), AppNetwork.udpBroadcastPort);
-              } catch (_) {}
+              } catch (e, st) { logQuiet(e, st, 'lan_server#11'); }
             }
           } catch (e) {
             if (kDebugMode) vprint('[LanServer] UDP send error: $e');
@@ -913,7 +913,7 @@ class LanServer {
           });
 
           for (final oldWs in staleSockets) {
-            try { oldWs.close(); } catch (_) {}
+            try { oldWs.close(); } catch (e, st) { logQuiet(e, st, 'lan_server#12'); }
             _clients.remove(oldWs);
             _socketById.remove(oldWs.hashCode.toString());
             _clientInfo.remove(oldWs);
@@ -1449,7 +1449,7 @@ class LanServer {
         trafficBytesOut += rawMessage.length;
         forwarded++;
         _messagesSent++;
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'lan_server#13'); }
     }
     if (forwarded > 0) vprint('[LanServer] Broadcast → $forwarded client(s)');
   }
@@ -1483,14 +1483,14 @@ class LanServer {
     for (final client in _clients) {
       if (client.readyState == WebSocket.open &&
           _clientInfo.containsKey(client)) {
-        try { client.add(countMsg); } catch (_) {}
+        try { client.add(countMsg); } catch (e, st) { logQuiet(e, st, 'lan_server#14'); }
       }
     }
   }
 
   Future<void> stop() async {
     vprint('[LanServer] Shutting down (${_clients.length} clients)...');
-    try { _peerWatchSocket?.close(); } catch (_) {}
+    try { _peerWatchSocket?.close(); } catch (e, st) { logQuiet(e, st, 'lan_server#15'); }
     _peerWatchSocket = null;
     _unsavedRetryTimer?.cancel();
     _unsavedRetryTimer = null;
@@ -1506,7 +1506,7 @@ class LanServer {
     _processedMessageIds.clear();
     
     for (final client in _clients) {
-      try { client.close(); } catch (_) {}
+      try { client.close(); } catch (e, st) { logQuiet(e, st, 'lan_server#16'); }
     }
     _clients.clear();
     _socketById.clear();
@@ -1522,7 +1522,7 @@ class LanServer {
     if (!kIsWeb && PythonRunnerService.instance.isRunning) {
       try {
         await PythonRunnerService.instance.stopProcess();
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'lan_server#17'); }
     }
     vprint('[LanServer] Fully stopped');
   }

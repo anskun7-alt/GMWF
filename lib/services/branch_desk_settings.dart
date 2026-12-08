@@ -23,6 +23,7 @@
 //     desks never send it.
 // Screens listen to [revision], so a change shows without a restart.
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -556,7 +557,7 @@ class BranchDeskSettings {
           'data': data,
           'timestamp': DateTime.now().toIso8601String(),
         });
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'branch_desk_settings#1'); }
     }
   }
 
@@ -774,7 +775,7 @@ class BranchDeskSettings {
     try {
       final p = payloadFor(b);
       if (p != null) send(p);
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'branch_desk_settings#2'); }
   }
 
   /// A LAN message from the server (realtime_router).

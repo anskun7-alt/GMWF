@@ -9,7 +9,7 @@ import 'package:gmwf/services/user_language_service.dart';
 class MadrassaLocale {
   final String appName = 'Gulzar Madina';
   final String appSubtitle = 'Madrassa Management';
-  final String logout = 'Logout';
+  final String logout = 'Log out';
   final String save = 'Save';
   final String cancel = 'Cancel';
   final String confirm = 'Confirm';
@@ -869,7 +869,7 @@ extension MadrassaTranslationExtension on BuildContext {
       'Guardian Portal': 'سرپرست پورٹل',
       'Search by name or roll number...': 'نام یا رول نمبر سے تلاش کریں...',
       'No matching students found.': 'کوئی مماثل طالب علم نہیں ملا۔',
-      'Logout': 'لاگ آؤٹ',
+      'Log out': 'لاگ آؤٹ',
       'Academic Summary': 'تعلیمی خلاصہ',
       'Attendance': 'حاضری',
       'Clean': 'صاف',

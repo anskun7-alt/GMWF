@@ -1,3 +1,4 @@
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:gmwf/design/tokens/soft_palette.dart';
@@ -178,7 +179,7 @@ class MedicineTypeIcon extends StatelessWidget {
       if (Hive.isBoxOpen('app_settings')) {
         return Hive.box('app_settings').get(styleKey, defaultValue: 'new') == 'classic';
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'medicine_icon_badge#1'); }
     return false;
   }
 

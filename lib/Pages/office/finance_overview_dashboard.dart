@@ -344,7 +344,11 @@ class _FinanceOverviewDashboardState extends State<FinanceOverviewDashboard> {
           ]),
         ),
         Divider(height: 1, color: c.border),
-        Padding(padding: padding, child: child),
+        // Phones: a little less air inside every section.
+        Padding(
+          padding: MediaQuery.sizeOf(context).width < 600 ? const EdgeInsets.all(Gsp.sp3) : padding,
+          child: child,
+        ),
       ]),
     );
   }
@@ -390,9 +394,9 @@ class _FinanceOverviewDashboardState extends State<FinanceOverviewDashboard> {
       subtitle: _monthTitle,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         bar('Money in', GIcons.trendUp, _monthInflow, c.success),
-        const SizedBox(height: Gsp.sp4),
+        SizedBox(height: MediaQuery.sizeOf(context).width < 600 ? Gsp.sp3 : Gsp.sp4),
         bar('Money out', GIcons.trendDown, _monthOutflow, c.danger),
-        const SizedBox(height: Gsp.sp4),
+        SizedBox(height: MediaQuery.sizeOf(context).width < 600 ? Gsp.sp3 : Gsp.sp4),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2 + 2),
           decoration: BoxDecoration(

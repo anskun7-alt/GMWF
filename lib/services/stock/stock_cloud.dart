@@ -12,6 +12,7 @@
 // as a confirmed base (quantity + rev + lastOps). The ledger adds the movements the cloud
 // does not have yet. No timestamps are compared and nothing is floored.
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -107,7 +108,7 @@ class StockCloud {
     try {
       try {
         await flushDeferred();
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'stock_cloud#1'); }
       final pending = StockLedger.pendingUpload(branch: branch);
       final byItem = <String, List<StockMovement>>{};
       for (final m in pending) {
@@ -205,7 +206,7 @@ class StockCloud {
     try {
       QuotaService.recordWrites(1);
       CloudUsageMeter.recordWrites([path]);
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'stock_cloud#2'); }
   }
 
   /// Marks [f]'s eventual error as handled (the caller already stopped waiting for it).
@@ -225,7 +226,7 @@ class StockCloud {
     _lastNote[kind] = now;
     try {
       SyncLog.write(line);
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'stock_cloud#3'); }
   }
 
   /// Writes medicine details (never quantity) for a batch, e.g. a new medicine or a name

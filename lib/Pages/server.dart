@@ -24,6 +24,7 @@
 //   [FIX-0.3] Standardized attendance event mapping and Firestore ingestion
 //           to branches/{branchId}/employee_attendance/{dateKey}/records/{employeeId}.
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/branch_records.dart';
 import '../utils/ui_stall_monitor.dart';
 import '../services/branch_scope.dart';
@@ -279,7 +280,7 @@ class _ServerDashboardWithSyncState
         final v = Hive.box('app_settings').get(key)?.toString().trim().toLowerCase();
         if (v != null && v.isNotEmpty && v != 'null') return v;
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'server#1'); }
     return null;
   }
 
@@ -314,7 +315,7 @@ class _ServerDashboardWithSyncState
           if (id.isNotEmpty && id != 'all' && !CampSessionService.isKarachiFamily(id)) ids.add(id);
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'server#2'); }
     final list = ids.toList()..sort();
     return list;
   }
@@ -487,7 +488,7 @@ class _ServerDashboardWithSyncState
           candidate = sel;
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'server#3'); }
     if (CampSessionService.isKarachiFamily(candidate)) {
       return 'karachi';
     }
@@ -541,7 +542,7 @@ class _ServerDashboardWithSyncState
       if (Hive.isBoxOpen('app_settings')) {
         Hive.box('app_settings').put('server_authenticated', true);
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'server#4'); }
     _initializeSync();
     // Real firewall check (the banner used to show on every Windows PC). Rechecked every 5 min.
     unawaited(_checkFirewall());
@@ -723,7 +724,7 @@ if ($blocked) { 'BLOCKED' } elseif ($ok) { 'OK' } else { 'MISSING' }
       ).timeout(timeout);
       return (code: res.exitCode, out: res.stdout.toString().trim());
     } finally {
-      try { await file.delete(); } catch (_) {}
+      try { await file.delete(); } catch (e, st) { logQuiet(e, st, 'server#5'); }
     }
   }
 
@@ -805,7 +806,7 @@ exit 0
       if (mounted) _showError('Could not change the firewall automatically: $e');
     } finally {
       _isFixingFirewall = false;
-      try { await fixFile.delete(); } catch (_) {}
+      try { await fixFile.delete(); } catch (e, st) { logQuiet(e, st, 'server#6'); }
     }
   }
 
@@ -1098,7 +1099,7 @@ exit 0
     _udpBroadcastTimer?.cancel();
     try {
       _serverUdpSocket?.close();
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'server#7'); }
     _serverUdpSocket = null;
 
     try {
@@ -1140,9 +1141,9 @@ exit 0
         for (final sub in localSubnets) {
           try {
             _serverUdpSocket?.send(message, io.InternetAddress('$sub.255'), AppNetwork.udpBroadcastPort);
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'server#8'); }
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'server#9'); }
     });
   }
 
@@ -1152,25 +1153,25 @@ exit 0
       _udpBroadcastTimer?.cancel();
       try {
         _serverUdpSocket?.close();
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'server#10'); }
       _serverUdpSocket = null;
 
       await Future.wait([
         Future(() async {
-          try { await MultiServerService().stopHeartbeat(_serverBranch); } catch (_) {}
+          try { await MultiServerService().stopHeartbeat(_serverBranch); } catch (e, st) { logQuiet(e, st, 'server#11'); }
         }),
         Future(() async {
-          try { await _syncManager?.stop(); } catch (_) {}
+          try { await _syncManager?.stop(); } catch (e, st) { logQuiet(e, st, 'server#12'); }
         }),
         Future(() async {
-          try { await _server?.stop(); } catch (_) {}
+          try { await _server?.stop(); } catch (e, st) { logQuiet(e, st, 'server#13'); }
         }),
         Future(() async {
-          try { await ZkTecoNetworkService.stopServer(); } catch (_) {}
+          try { await ZkTecoNetworkService.stopServer(); } catch (e, st) { logQuiet(e, st, 'server#14'); }
         }),
         if (!kIsWeb && PythonRunnerService.instance.isRunning)
           Future(() async {
-            try { await PythonRunnerService.instance.stopProcess(); } catch (_) {}
+            try { await PythonRunnerService.instance.stopProcess(); } catch (e, st) { logQuiet(e, st, 'server#15'); }
           }),
       ]).timeout(const Duration(seconds: 4), onTimeout: () {
         debugPrint('[Server] Component shutdown timed out, proceeding');
@@ -1180,7 +1181,7 @@ exit 0
       // [FIX-1.2] Disable attendance server role when server stops
       try {
         await LocalStorageService.setAttendanceServerRole(false);
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'server#16'); }
 
       if (mounted) {
         setState(() {
@@ -1262,7 +1263,7 @@ exit 0
 
         try {
           await ZkTecoNetworkService.syncAllDevices().timeout(const Duration(seconds: 4));
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'server#17'); }
       }());
 
       final clients = stats['clients'] ?? 0;
@@ -1503,7 +1504,7 @@ exit 0
                     _addLog('🧹 Auto-compacted & cleaned $removed stale/redundant items from sync queue');
                     try {
                       setDialogState(() {});
-                    } catch (_) {} // dialog closed while the purge ran
+                    } catch (e, st) { logQuiet(e, st, 'server#18'); } // dialog closed while the purge ran
                     setState(() => _syncQueueSize = _syncManager!.queueSize);
                     _showSuccess('Queue optimized. Clean queue size: ${_syncManager!.queueSize}');
                   },
@@ -1748,7 +1749,7 @@ exit 0
     _overviewTicker?.cancel();
     try {
       _beaconSocket?.close();
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'server#19'); }
     _updateTimer?.cancel();
     _syncTimer?.cancel();
     _queueStatsTimer?.cancel();
@@ -1758,7 +1759,7 @@ exit 0
     _connectivitySub?.cancel();
     try {
       _serverUdpSocket?.close();
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'server#20'); }
     _syncManager?.stop();
     _server?.stop();
     if (!kIsWeb && PythonRunnerService.instance.isRunning) {
@@ -2769,7 +2770,7 @@ class ServerSyncManager {
           map[t] = (map[t] ?? 0) + 1;
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'server#21'); }
     return map;
   }
 
@@ -3109,7 +3110,7 @@ class ServerSyncManager {
           '_senderUsername': 'Traffic: $summary',
           'data': {'summary': summary},
         });
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'server#22'); }
     });
 
     // ── Today's tokens a desk has not confirmed, every 5 s ───────────────────
@@ -3387,7 +3388,7 @@ class ServerSyncManager {
                   }
                 }
               }
-            } catch (_) {}
+            } catch (e, st) { logQuiet(e, st, 'server#23'); }
 
             // ── DIRECT CLOUD SYNC & ENQUEUE ON SERVER ──
             try {
@@ -3505,7 +3506,7 @@ class ServerSyncManager {
                   LocalStorageService.invalidateLocalEntriesCache();
                 }
               }
-            } catch (_) {}
+            } catch (e, st) { logQuiet(e, st, 'server#24'); }
             debugPrint('[SSM] ✅ Prescription saved locally: $serial');
 
             // ── DIRECT CLOUD SYNC & ENQUEUE ON SERVER ──
@@ -4007,7 +4008,7 @@ class ServerSyncManager {
                 final qBox = await _syncQueueBox();
                 final cloudBranch = LocalStorageService.sanitizeBranchId(msgBranch);
                 await qBox.delete(_tokenQueueKey(cloudBranch, serial.toUpperCase()));
-              } catch (_) {}
+              } catch (e, st) { logQuiet(e, st, 'server#25'); }
               await LocalStorageService.enqueueSync({
                 'type': 'token_reversal',
                 'branchId': LocalStorageService.sanitizeBranchId(msgBranch),
@@ -4517,7 +4518,7 @@ class ServerSyncManager {
           entryCopy.remove('medicines');
           entryCopy.remove('prescriptions');
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'server#26'); }
 
       if (presc != null && presc.isNotEmpty) {
         entryCopy['status'] = 'completed';
@@ -4931,7 +4932,7 @@ class ServerSyncManager {
     // 5. Trigger cloud sync in background (never block LAN catchup response)
     try {
       unawaited(triggerSync(urgent: true));
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'server#27'); }
 
     return stats;
   }
@@ -6019,7 +6020,7 @@ class ServerSyncManager {
                 stagedKeys.add(key);
                 stagedRev[key] = rev;
               }
-            } catch (_) {}
+            } catch (e, st) { logQuiet(e, st, 'server#28'); }
           }
 
           if (stagedKeys.isNotEmpty) {
@@ -6028,7 +6029,7 @@ class ServerSyncManager {
               await CloudDb.runWith(CloudWriteContext(force: force), () => batch.commit())
                   .timeout(const Duration(seconds: 90));
               for (final cb in postCommitCallbacks) {
-                try { await cb(); } catch (_) {}
+                try { await cb(); } catch (e, st) { logQuiet(e, st, 'server#29'); }
               }
               for (final k in stagedKeys) {
                 // A token event merged into this item while it uploaded: keep it (the newer
@@ -6203,7 +6204,7 @@ class ServerSyncManager {
                   'fatalError': e.toString(),
                   'quarantinedAt': DateTime.now().toIso8601String(),
                 });
-              } catch (_) {}
+              } catch (e, st) { logQuiet(e, st, 'server#30'); }
               await box.delete(key);
             } else {
               await box.put(key, updated);
@@ -6213,7 +6214,7 @@ class ServerSyncManager {
             await box.put(key, updated);
           }
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'server#31'); }
       return false;
     }
   }
@@ -6309,7 +6310,7 @@ class ServerSyncManager {
               .collection('dispensary').doc(dk)
               .collection(dk).doc(s);
           await setDoc(dispRef, cleanData);
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'server#32'); }
 
         // Direct write embedded prescription to patient timeline so historical data is easily found
         final pCnic = (cleanData['patientCnic'] ?? cleanData['cnic'] ?? '').toString().trim();
@@ -6320,7 +6321,7 @@ class ServerSyncManager {
                 .collection('prescriptions').doc(pCnic)
                 .collection('prescriptions').doc(s);
             await setDoc(pRef1, cleanData);
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'server#33'); }
           // (No copy under patients/{cnic}/prescriptions: nothing reads it, and on the shared
           // 20k-writes/day plan each extra copy per token adds up.)
         }
@@ -6339,7 +6340,7 @@ class ServerSyncManager {
                   .collection('patients').doc(pid);
               await setDoc(patRef, patData);
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'server#34'); }
         }
 
         // Update local entry so pendingSync is cleared and marked synced on the server
@@ -6390,7 +6391,7 @@ class ServerSyncManager {
                 await eBox.put(targetKey, updated);
               }
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'server#35'); }
         }
 
         if (batch != null && postCommitCallbacks != null) {
@@ -6449,7 +6450,7 @@ class ServerSyncManager {
                 .collection('prescriptions').doc(cnic)
                 .collection('prescriptions').doc(s);
             await setDoc(pRef1, Map<String, dynamic>.from(cleanData)..addAll(updateMap));
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'server#36'); }
         }
         try {
           final dispRef = db
@@ -6457,7 +6458,7 @@ class ServerSyncManager {
               .collection('dispensary').doc(effectiveDateKey)
               .collection(effectiveDateKey).doc(s);
           await setDoc(dispRef, Map<String, dynamic>.from(cleanData)..addAll(updateMap));
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'server#37'); }
 
         // Update local entry so prescription status is synced on the server
         Future<void> applyPrescriptionSync() async {
@@ -6485,7 +6486,7 @@ class ServerSyncManager {
                 await eBox.put(targetKey, updated);
               }
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'server#38'); }
         }
 
         if (batch != null && postCommitCallbacks != null) {
@@ -6578,7 +6579,7 @@ class ServerSyncManager {
               .collection('dispensary').doc(dk)
               .collection(dk).doc(s);
           await setDoc(dispRef, Map<String, dynamic>.from(cleanData)..addAll(statusPatch));
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'server#39'); }
 
         // Update local entry so dispenseStatus is synced on the server
         Future<void> applyDispenseSync() async {
@@ -6609,7 +6610,7 @@ class ServerSyncManager {
                 await eBox.put(targetKey, updated);
               }
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'server#40'); }
         }
 
         if (batch != null && postCommitCallbacks != null) {
@@ -6866,7 +6867,7 @@ class ServerSyncManager {
               await aBox.put(hKey, updated);
             }
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'server#41'); }
         debugPrint('✅ save_attendance → branches/$effectiveBranchId/employee_attendance/$dtKey/records/$empId');
         break;
 
@@ -6969,7 +6970,7 @@ class ServerSyncManager {
           if (fsEmpData[f] is String) {
             try {
               fsEmpData[f] = Timestamp.fromDate(DateTime.parse(fsEmpData[f] as String));
-            } catch (_) {}
+            } catch (e, st) { logQuiet(e, st, 'server#42'); }
           }
         }
         fsEmpData['lastSyncedAt'] = FieldValue.serverTimestamp();
@@ -6987,7 +6988,7 @@ class ServerSyncManager {
               await box.put(localId, updated);
             }
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'server#43'); }
         debugPrint('✅ save_employee → branches/$bId/employees/$localId');
         break;
 
@@ -7097,7 +7098,7 @@ class ServerSyncManager {
               }
             }
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'server#44'); }
         break;
 
       case 'delete_donation':
@@ -7172,7 +7173,7 @@ class ServerSyncManager {
               }
             }
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'server#45'); }
         debugPrint('✅ $type → branches/$effectiveBranchId/dasterkhwaan/$effectiveDt ($qty tokens)');
         break;
 

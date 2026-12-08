@@ -7,6 +7,7 @@
 
 import 'package:gmwf/design/components/app_toast.dart' as toast; // the app's notification host
 import 'package:gmwf/services/master_proforma_service.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 
@@ -52,12 +53,11 @@ class _ProformaHiddenMatchesState extends State<ProformaHiddenMatches> {
       context: context,
       builder: (ctx) {
         final c = ctx.comfort;
-        return AlertDialog(
-          backgroundColor: c.surface,
-          title: Text('Request from HQ', style: GText.h3(c.textPrimary)),
-          content: SizedBox(
-            width: 420,
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        return GmwfDialog(
+          icon: GIcons.send,
+          title: 'Request from HQ',
+          maxWidth: 460,
+          body: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(
                 '${(item['formula'] ?? item['name']).toString()} ${(item['dose'] ?? '').toString()} · ${(item['type'] ?? '').toString()}',
                 style: GText.body1Bold(c.textPrimary),
@@ -71,13 +71,12 @@ class _ProformaHiddenMatchesState extends State<ProformaHiddenMatches> {
                 decoration: const InputDecoration(labelText: 'Why is it needed? (optional)'),
               ),
             ]),
-          ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-            FilledButton.icon(
+            GmwfPrimaryButton(
               onPressed: () => Navigator.pop(ctx, true),
-              icon: const Icon(GIcons.send, size: 18),
-              label: const Text('Send request'),
+              icon: GIcons.send,
+              label: 'Send request',
             ),
           ],
         );

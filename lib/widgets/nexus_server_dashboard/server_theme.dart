@@ -1,3 +1,4 @@
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' show GComfortColors, GTheme, GThemeChoice, GThemeFamily;
 import 'package:hive_flutter/hive_flutter.dart';
@@ -316,7 +317,7 @@ class ServerThemeController extends ChangeNotifier {
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'server_theme#1'); }
   }
 
   void _saveToStorage() {
@@ -340,6 +341,6 @@ class ServerThemeController extends ChangeNotifier {
         }
         box.put('server_dashboard_theme', key);
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'server_theme#2'); }
   }
 }

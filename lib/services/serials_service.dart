@@ -1,3 +1,4 @@
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/branch_records.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
@@ -267,7 +268,7 @@ Future<Map<String, int>> _getDailySerialsSummary(String branchId, String ds, Str
       if (cached is Map) {
         return Map<String, int>.from(cached.cast<String, int>());
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'serials_service#1'); }
   }
   
   // 2. LOCAL-FIRST: Count from local Hive boxes (entriesBox + dispensaryBox)
@@ -329,7 +330,7 @@ Future<Map<String, int>> _getDailySerialsSummary(String branchId, String ds, Str
       DateTime? dsDay;
       try {
         if (RegExp(r'^\d{6}$').hasMatch(ds)) dsDay = LocalStorageService.parseDdMMyy(ds);
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'serials_service#2'); }
       final dayRows = dsDay != null
           ? await DispensaryArchive.historyEntriesInRange(LocalStorageService.entriesBox, dsDay, dsDay)
           : await DispensaryArchive.historyEntriesAll(LocalStorageService.entriesBox);
@@ -380,7 +381,7 @@ Future<Map<String, int>> _getDailySerialsSummary(String branchId, String ds, Str
         }
       }
     }
-  } catch (_) {}
+  } catch (e, st) { logQuiet(e, st, 'serials_service#3'); }
 
   // Scan dispensaryBox
   try {
@@ -431,7 +432,7 @@ Future<Map<String, int>> _getDailySerialsSummary(String branchId, String ds, Str
         }
       }
     }
-  } catch (_) {}
+  } catch (e, st) { logQuiet(e, st, 'serials_service#4'); }
 
   // 3. If local data found, compute summary from it
   if (localTokenMap.isNotEmpty) {
@@ -581,7 +582,7 @@ Future<Map<String, int>> _getDailySerialsSummary(String branchId, String ds, Str
               gmwfSerials.add(uniqueKey);
             }
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'serials_service#5'); }
       }
     }
   } catch (e) {
@@ -662,7 +663,7 @@ Map<String, int> _buildSummaryFromTokenMap(
         final box = Hive.box('branch_data_cache');
         box.put(cacheKey, daySummary);
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'serials_service#6'); }
   }
 
   return daySummary;
@@ -698,7 +699,7 @@ Stream<Map<String, int>> serialsCountStream(String branchId, DateTime start, Dat
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'serials_service#7'); }
     final ids = branchMaps
         .map((b) => (b['id'] ?? '').toString().toLowerCase().trim())
         .where((id) => id.isNotEmpty && id != 'all' && id != 'global')
@@ -757,7 +758,7 @@ Stream<Map<String, int>> _serialsCountStreamForBranch(String branchId, DateTime 
         initialCached = merged;
       }
     }
-  } catch (_) {}
+  } catch (e, st) { logQuiet(e, st, 'serials_service#8'); }
 
   // 2. Fetch past days summaries in parallel
   final Future<Map<String, int>> pastSummaryFuture = () async {
@@ -796,20 +797,20 @@ Stream<Map<String, int>> _serialsCountStreamForBranch(String branchId, DateTime 
     if (Hive.isBoxOpen('branch_data_cache')) {
       streams.add(Hive.box('branch_data_cache').watch());
     }
-  } catch (_) {}
+  } catch (e, st) { logQuiet(e, st, 'serials_service#9'); }
   try {
     if (Hive.isBoxOpen(LocalStorageService.entriesBox)) {
       streams.add(Hive.box(LocalStorageService.entriesBox).watch());
     }
-  } catch (_) {}
+  } catch (e, st) { logQuiet(e, st, 'serials_service#10'); }
   try {
     if (Hive.isBoxOpen(LocalStorageService.dispensaryBox)) {
       streams.add(Hive.box(LocalStorageService.dispensaryBox).watch());
     }
-  } catch (_) {}
+  } catch (e, st) { logQuiet(e, st, 'serials_service#11'); }
   try {
     streams.add(RealtimeManager().messageStream);
-  } catch (_) {}
+  } catch (e, st) { logQuiet(e, st, 'serials_service#12'); }
 
   Stream<Map<String, int>> liveStream = Stream.fromFuture(computeCombined());
   if (streams.isNotEmpty) {
@@ -879,7 +880,7 @@ Stream<Map<String, Map<String, int>>> facilityShiftBreakdownStream(String branch
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'serials_service#13'); }
 
     final sTotal = sMornTotal + sEveTotal + sNightTotal;
     final hTotal = hMornTotal + hEveTotal + hNightTotal;

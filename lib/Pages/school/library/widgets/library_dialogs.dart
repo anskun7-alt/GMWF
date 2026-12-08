@@ -5,7 +5,9 @@
 // through LibraryRules / SchoolLibraryService and reports errors inline.
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:flutter/services.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 
@@ -41,53 +43,33 @@ class _LibraryDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.comfort;
-    return Dialog(
-      insetPadding: const EdgeInsets.all(Gsp.sp4),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: width, maxHeight: MediaQuery.sizeOf(context).height * 0.9),
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Gsp.sp5, Gsp.sp5, Gsp.sp3, Gsp.sp3),
+    // Shared app dialog shell. The subtitle (a book title or a member name,
+    // often Urdu) stays a LibraryTitle so it keeps its Nastaliq face.
+    return GmwfDialog(
+      icon: icon,
+      title: title,
+      maxWidth: width,
+      maxHeight: MediaQuery.sizeOf(context).height * 0.9,
+      actions: actions,
+      body: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (subtitle != null) ...[
+          LibraryTitle(subtitle!, size: 13, color: c.textSecondary, weight: FontWeight.w400),
+          const SizedBox(height: Gsp.sp3),
+        ],
+        if (error != null) ...[
+          Container(
+            padding: const EdgeInsets.all(Gsp.sp3),
+            decoration: BoxDecoration(color: c.dangerBg, borderRadius: Gr.input),
             child: Row(children: [
-              GModuleTile(icon: icon, size: 38),
-              const SizedBox(width: Gsp.sp3),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(title, style: GText.h3(c.textPrimary)),
-                  if (subtitle != null) LibraryTitle(subtitle!, size: 13, color: c.textSecondary, weight: FontWeight.w400),
-                ]),
-              ),
-              IconButton(tooltip: 'Close', icon: const Icon(GIcons.close), onPressed: () => Navigator.of(context).pop()),
+              Icon(GIcons.error, size: GIconSize.sm, color: c.danger),
+              const SizedBox(width: Gsp.sp2),
+              Expanded(child: Text(error!, style: GText.body2(c.danger))),
             ]),
           ),
-          const Divider(height: 1),
-          Flexible(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(Gsp.sp5),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                if (error != null) ...[
-                  Container(
-                    padding: const EdgeInsets.all(Gsp.sp3),
-                    decoration: BoxDecoration(color: c.dangerBg, borderRadius: Gr.input),
-                    child: Row(children: [
-                      Icon(GIcons.error, size: GIconSize.sm, color: c.danger),
-                      const SizedBox(width: Gsp.sp2),
-                      Expanded(child: Text(error!, style: GText.body2(c.danger))),
-                    ]),
-                  ),
-                  const SizedBox(height: Gsp.sp4),
-                ],
-                child,
-              ]),
-            ),
-          ),
-          const Divider(height: 1),
-          Padding(
-            padding: const EdgeInsets.all(Gsp.sp4),
-            child: Wrap(alignment: WrapAlignment.end, spacing: Gsp.sp2, runSpacing: Gsp.sp2, children: actions),
-          ),
-        ]),
-      ),
+          const SizedBox(height: Gsp.sp4),
+        ],
+        child,
+      ]),
     );
   }
 }
@@ -207,27 +189,35 @@ class _BookFormDialogState extends State<_BookFormDialog> {
 
   Future<_DupChoice?> _askDuplicate(LibraryBook existing, int adding) => showDialog<_DupChoice>(
         context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('This book is already in the library'),
-          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        builder: (ctx) => GmwfDialog(
+          icon: GIcons.info,
+          title: 'This book is already in the library',
+          maxWidth: 520,
+          body: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
               LibraryCover(title: existing.title, coverUrl: existing.coverUrl, width: 40),
               const SizedBox(width: Gsp.sp3),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   LibraryTitle(existing.title),
-                  Text('${existing.author.isEmpty ? 'Unknown author' : existing.author} · ${existing.totalCopies} '
-                      '${existing.totalCopies == 1 ? 'copy' : 'copies'}'),
+                  Text(
+                    '${existing.author.isEmpty ? 'Unknown author' : existing.author} · ${existing.totalCopies} '
+                    '${existing.totalCopies == 1 ? 'copy' : 'copies'}',
+                    style: GText.caption(ctx.comfort.textSecondary),
+                  ),
                 ]),
               ),
             ]),
             const SizedBox(height: Gsp.sp3),
-            Text('Add the $adding new ${adding == 1 ? 'copy' : 'copies'} to it instead of creating a second entry?'),
+            Text(
+              'Add the $adding new ${adding == 1 ? 'copy' : 'copies'} to it instead of creating a second entry?',
+              style: GText.body2(ctx.comfort.textSecondary),
+            ),
           ]),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
             TextButton(onPressed: () => Navigator.pop(ctx, _DupChoice.saveNew), child: const Text('Save as separate book')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, _DupChoice.addCopies), child: Text('Add $adding to existing')),
+            GmwfPrimaryButton(label: 'Add $adding to existing', onPressed: () => Navigator.pop(ctx, _DupChoice.addCopies)),
           ],
         ),
       );
@@ -270,22 +260,23 @@ class _BookFormDialogState extends State<_BookFormDialog> {
       const SizedBox(height: Gsp.sp3),
       Row(children: [
         Expanded(
-          child: DropdownButtonFormField<String>(
-            initialValue: cats.contains(_category) ? _category : 'General',
-            isExpanded: true,
-            decoration: const InputDecoration(labelText: 'Category'),
-            items: [for (final cat in cats) DropdownMenuItem(value: cat, child: Text(cat, overflow: TextOverflow.ellipsis))],
-            onChanged: (v) => setState(() => _category = v ?? 'General'),
+          child: GmwfSelect<String>(
+            label: 'Category',
+            value: cats.contains(_category) ? _category : 'General',
+            hint: 'Choose…',
+            expand: true,
+            height: 44,
+            items: [for (final cat in cats) GmwfSelectItem(cat, cat)],
+            onChanged: (v) => setState(() => _category = v),
           ),
         ),
         const SizedBox(width: Gsp.sp3),
         Expanded(
-          child: DropdownButtonFormField<String>(
-            initialValue: libraryLanguages.contains(_language) ? _language : null,
-            isExpanded: true,
-            decoration: const InputDecoration(labelText: 'Language'),
-            items: [for (final l in libraryLanguages) DropdownMenuItem(value: l, child: Text(l))],
-            onChanged: (v) => setState(() => _language = v ?? ''),
+          child: GmwfSelectField<String>(
+            label: 'Language',
+            value: libraryLanguages.contains(_language) ? _language : null,
+            items: [for (final l in libraryLanguages) GmwfSelectItem(l, l)],
+            onChanged: (v) => setState(() => _language = v),
           ),
         ),
       ]),
@@ -901,7 +892,6 @@ Future<bool> showLibraryMemberAccessDialog(
   final ok = await showDialog<bool>(
     context: context,
     builder: (ctx) => StatefulBuilder(builder: (ctx, setS) {
-      final c = ctx.comfort;
       return _LibraryDialog(
         icon: GIcons.shield,
         title: 'Library access',
@@ -944,14 +934,18 @@ Future<bool> showLibraryMemberAccessDialog(
             onChanged: (v) => setS(() => custom = v),
           ),
           if (custom)
-            DropdownButtonFormField<int>(
-              initialValue: limit.clamp(1, 20),
-              decoration: const InputDecoration(labelText: 'Books at a time'),
-              items: [
-                for (var i = 1; i <= 20; i++)
-                  DropdownMenuItem(value: i, child: Text('$i ${i == 1 ? 'book' : 'books'}', style: GText.body1(c.textPrimary))),
-              ],
-              onChanged: (v) => setS(() => limit = v ?? limit),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: GmwfSelect<int>(
+                label: 'Books at a time',
+                value: limit.clamp(1, 20),
+                height: 44,
+                searchAfter: 20,
+                items: [
+                  for (var i = 1; i <= 20; i++) GmwfSelectItem(i, '$i ${i == 1 ? 'book' : 'books'}'),
+                ],
+                onChanged: (v) => setS(() => limit = v),
+              ),
             ),
           const SizedBox(height: Gsp.sp2),
           TextField(controller: notes, maxLines: 2, decoration: const InputDecoration(labelText: 'Library notes')),

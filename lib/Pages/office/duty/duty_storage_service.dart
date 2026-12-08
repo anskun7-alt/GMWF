@@ -100,6 +100,10 @@ class DutyStorageService {
     DutyItem item, {
     String? jobTitle,
   }) async {
+    // The Chairman never has tasks (user, 2026-12-08).
+    if (DutyRules.isTaskFreeEmployee(FinanceLocalStorage.getEmployee(employeeId))) {
+      throw StateError('The Chairman is never given tasks.');
+    }
     final existing =
         await getAssignedDutiesForEmployee(employeeId, jobTitle: jobTitle);
     final updated = [
@@ -129,8 +133,36 @@ class DutyStorageService {
     required String date,
     String? jobTitle,
   }) async {
-    final existing = await getDailySheet(employeeId, date);
+    var existing = await getDailySheet(employeeId, date);
     final emp = FinanceLocalStorage.getEmployee(employeeId);
+
+    // The Chairman never has tasks (user, 2026-12-08): an empty day, never
+    // saved, so nothing reaches anyone's approvals.
+    if (DutyRules.isTaskFreeEmployee(emp, accountRole: jobTitle)) {
+      return DutyRules.buildDailySheet(
+        employeeId: employeeId,
+        branchId: branchId,
+        date: date,
+        assignedDuties: const [],
+      );
+    }
+
+    // A task assigned after today's sheet was made must still show today.
+    // Only today's sheet: past days are never changed.
+    if (existing != null && date == _todayKey()) {
+      final duties = await getAssignedDutiesForEmployee(
+        employeeId,
+        jobTitle: jobTitle ?? emp?['role']?.toString(),
+      );
+      final added = DutyRules.tasksMissingFromSheet(existing, duties);
+      if (added.isNotEmpty) {
+        existing = existing.copyWith(
+          tasks: [...existing.tasks, ...added],
+          updatedAt: DateTime.now(),
+        );
+        await saveDailySheet(existing);
+      }
+    }
     final attRaw = FinanceLocalStorage.attendanceBox.get('${employeeId}_$date');
     final att = attRaw is Map ? Map<String, dynamic>.from(attRaw) : null;
 
@@ -190,6 +222,11 @@ class DutyStorageService {
     );
     await saveDailySheet(sheet);
     return sheet;
+  }
+
+  static String _todayKey() {
+    final n = DateTime.now();
+    return '${n.year.toString().padLeft(4, '0')}-${n.month.toString().padLeft(2, '0')}-${n.day.toString().padLeft(2, '0')}';
   }
 
   static Future<void> saveDailySheet(DailyDutySheet sheet) async {

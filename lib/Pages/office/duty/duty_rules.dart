@@ -55,7 +55,20 @@ class YearPerformanceSummary {
   final IncrementTierTarget? nextTier;
   final List<MissedTaskStat> missedTasks;
 
+  /// Tasks on all counted days together (for "tasks a day").
+  final int taskCount;
+
+  /// False when no working day with tasks exists yet (score means nothing).
+  bool get hasData => possiblePoints > 0;
+
+  /// Average number of tasks on a counted day.
+  double get tasksPerDay => workingDaysCount > 0 ? taskCount / workingDaysCount : 0.0;
+
+  /// Rupee amount the increment adds to this person's own salary.
+  double get incrementAmount => potentialNextYearSalary - currentSalary;
+
   const YearPerformanceSummary({
+    this.taskCount = 0,
     required this.workingDaysCount,
     required this.approvedPoints,
     required this.possiblePoints,
@@ -130,20 +143,24 @@ class DutyRules {
     int? remainingWorkingDaysInYear,
   }) {
     int workingDays = 0;
+    int taskCount = 0;
     double approved = 0.0;
     double possible = 0.0;
 
     final Map<String, _MutableMissedStat> missedByDuty = {};
 
     for (final sheet in sheets) {
-      if (!sheet.isWorkingDay) continue;
+      // A day with no tasks (or off / leave / holiday) does not count.
+      if (!sheet.isWorkingDay || sheet.tasks.isEmpty) continue;
       workingDays++;
+      taskCount += sheet.tasks.length;
       approved += sheet.approvedPoints;
       possible += sheet.possiblePoints;
 
+      // Each task is an equal share of the day (DailyDutySheet.dayPoints).
+      final share = sheet.taskShare;
       for (final task in sheet.tasks) {
-        final effective = task.effectiveApprovedPoints;
-        final missed = (task.maxPoints - effective).clamp(0.0, task.maxPoints);
+        final missed = share * (1.0 - task.approvedFraction);
         final stat = missedByDuty.putIfAbsent(
           task.dutyId,
           () => _MutableMissedStat(
@@ -152,7 +169,7 @@ class DutyRules {
             titleUr: task.dutyTitleUr,
           ),
         );
-        stat.possiblePoints += task.maxPoints;
+        stat.possiblePoints += share;
         if (missed > 0) {
           stat.missedPoints += missed;
           if (!task.claimedDone) {
@@ -224,6 +241,7 @@ class DutyRules {
       });
 
     return YearPerformanceSummary(
+      taskCount: taskCount,
       workingDaysCount: workingDays,
       approvedPoints: approved,
       possiblePoints: possible,
@@ -343,6 +361,26 @@ class DutyRules {
     );
   }
 
+  /// Tasks active on the sheet's day that the sheet does not hold yet
+  /// (assigned after the sheet was made).
+  static List<DutyTaskClaim> tasksMissingFromSheet(
+    DailyDutySheet sheet,
+    List<DutyItem> assignedDuties,
+  ) {
+    final have = {for (final t in sheet.tasks) t.dutyId};
+    return [
+      for (final d in assignedDuties)
+        if (d.isActiveOnDate(sheet.date) && !have.contains(d.id))
+          DutyTaskClaim(
+            dutyId: d.id,
+            dutyTitleEn: d.titleEn,
+            dutyTitleUr: d.titleUr,
+            maxPoints: d.points,
+            isOnTimeArrival: d.isOnTimeArrival,
+          ),
+    ];
+  }
+
   /// Employee (or HQ Manager on their behalf) claims a task as done/not done.
   static DailyDutySheet claimTask({
     required DailyDutySheet sheet,
@@ -436,6 +474,80 @@ class DutyRules {
     }).toList();
 
     return sheet.copyWith(tasks: updatedTasks, updatedAt: ts);
+  }
+
+  /// Rejects every task still waiting for review on [sheet] ("Reject all",
+  /// user 2026-12-08). Tasks already decided are left as they are.
+  static DailyDutySheet rejectAllPending({
+    required DailyDutySheet sheet,
+    required String actorId,
+    required String actorRole,
+    String reason = 'Rejected all by supervisor',
+    DateTime? now,
+  }) {
+    var updated = sheet;
+    for (final t in sheet.tasks) {
+      if (t.status != DutyApprovalStatus.pending) continue;
+      updated = reviewTask(
+        sheet: updated,
+        dutyId: t.dutyId,
+        decision: DutyApprovalStatus.rejected,
+        actorId: actorId,
+        actorRole: actorRole,
+        reason: reason,
+        now: now,
+      );
+    }
+    return updated;
+  }
+
+  // ── Who has tasks, who sees what (user, 2026-12-08) ───────────────────────
+
+  static String _role(Object? r) => (r ?? '').toString().trim().toLowerCase().replaceAll('_', ' ');
+
+  /// The Chairman never has tasks assigned (user, 2026-12-08).
+  static bool isTaskFreeRole(Object? role) {
+    final r = _role(role);
+    return r == 'chairman' || r == 'ceo';
+  }
+
+  /// A staff record of the Chairman (job title or the linked account's role).
+  static bool isTaskFreeEmployee(Map<String, dynamic>? emp, {Object? accountRole}) {
+    if (isTaskFreeRole(accountRole)) return true;
+    if (emp == null) return false;
+    for (final k in const ['role', 'designation', 'jobTitle', 'position', 'userRole']) {
+      if (isTaskFreeRole(emp[k])) return true;
+    }
+    return false;
+  }
+
+  /// Chairman and HQ Manager see the tasks of every branch (only they touch
+  /// other branches' data); everyone else only their own branch.
+  static bool seesAllBranches(Object? role) {
+    final r = _role(role);
+    return r == 'chairman' ||
+        r == 'ceo' ||
+        r == 'admin' ||
+        r == 'hq manager' ||
+        r == 'hqmanager' ||
+        r == 'headquarters manager' ||
+        r == 'hq' ||
+        r == 'manager';
+  }
+
+  /// One person's day in the "Team today" list: nothing ticked = pending,
+  /// some ticked = partial, all ticked = done (user, 2026-12-08).
+  /// [sheet] null = the person has not opened today yet; [dueCount] = tasks
+  /// due today from their assignments.
+  static TeamDayStatus teamDayStatus({DailyDutySheet? sheet, required int dueCount}) {
+    if (sheet == null) return dueCount == 0 ? TeamDayStatus.noTasks : TeamDayStatus.pending;
+    if (!sheet.isWorkingDay) return TeamDayStatus.dayOff;
+    final tasks = sheet.tasks.where((t) => !t.isOnTimeArrival).toList();
+    if (tasks.isEmpty) return TeamDayStatus.noTasks;
+    final done = tasks.where((t) => t.claimedDone).length;
+    if (done == 0) return TeamDayStatus.pending;
+    if (done == tasks.length) return TeamDayStatus.done;
+    return TeamDayStatus.partial;
   }
 
   /// Chairman manually overrides an employee's increment (approve, block, revert,
@@ -554,6 +666,9 @@ class DutyRules {
     return (request: decidedRequest, updatedIncrement: updated);
   }
 }
+
+/// A person's tasks today, as shown to managers.
+enum TeamDayStatus { pending, partial, done, noTasks, dayOff }
 
 class _MutableMissedStat {
   final String dutyId;

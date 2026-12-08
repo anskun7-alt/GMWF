@@ -1,3 +1,4 @@
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -148,7 +149,7 @@ class HiddenForceUploader {
       if (await syncedKeysFile.exists()) {
         try {
           await syncedKeysFile.delete();
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'hidden_force_uploader#1'); }
       }
 
       await exportFile.writeAsString(jsonEncode(items), flush: true);
@@ -202,7 +203,7 @@ class HiddenForceUploader {
               pythonExe = py;
               break;
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'hidden_force_uploader#2'); }
         }
       }
 
@@ -295,7 +296,7 @@ class HiddenForceUploader {
       try {
         if (await exportFile.exists()) await exportFile.delete();
         if (await syncedKeysFile.exists()) await syncedKeysFile.delete();
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'hidden_force_uploader#3'); }
 
       // 6. Display Completion Summary Toast
       final remaining = queueBox.length;

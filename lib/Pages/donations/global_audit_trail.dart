@@ -7,6 +7,8 @@
 // description, reason and field changes. The query, the filters and the
 // cached-data fallback are unchanged. Colours come from context.comfort only.
 
+import 'package:gmwf/widgets/gmwf_empty_state.dart';
+import 'package:gmwf/widgets/gmwf_loading.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 import 'package:gmwf/widgets/erp/office_erp.dart';
@@ -165,9 +167,8 @@ class _GlobalAuditTrailScreenState extends State<GlobalAuditTrailScreen> {
   }
 
   Widget _buildLogsList() {
-    final c = context.comfort;
     if (_logsFuture == null) {
-      return Center(child: CircularProgressIndicator(color: c.brand));
+      return GmwfLoading(message: 'Loading the audit trail…');
     }
 
     return FutureBuilder<QuerySnapshot>(
@@ -188,7 +189,7 @@ class _GlobalAuditTrailScreenState extends State<GlobalAuditTrailScreen> {
         }
 
         if (snapshot.connectionState == ConnectionState.waiting && _cachedDocs.isEmpty) {
-          return Center(child: CircularProgressIndicator(color: c.brand));
+          return GmwfLoading(message: 'Loading the audit trail…');
         }
 
         final docs = snapshot.data?.docs ?? _cachedDocs;
@@ -396,19 +397,11 @@ class _GlobalAuditTrailScreenState extends State<GlobalAuditTrailScreen> {
   }
 
   Widget _buildEmptyState() {
-    final c = context.comfort;
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const GEmptyIllustration(
-            GEmptyIllustrationKind.activity,
-            size: 156,
-            fallbackIcon: Icons.assignment_turned_in_rounded,
-          ),
-          const SizedBox(height: Gsp.sp4),
-          Text('No activity logs found', style: GText.body1Bold(c.textSecondary)),
-        ],
+    return const Center(
+      child: GmwfEmptyState(
+        illustration: GEmptyIllustrationKind.activity,
+        title: 'No activity yet',
+        message: 'Changes to donations are listed here as they happen.',
       ),
     );
   }

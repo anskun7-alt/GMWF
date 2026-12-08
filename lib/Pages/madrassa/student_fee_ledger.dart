@@ -1,3 +1,8 @@
+import 'package:gmwf/widgets/gmwf_empty_state.dart';
+import 'package:gmwf/widgets/gmwf_loading.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
+import 'package:gmwf_ui/gmwf_ui.dart' show GEmptyIllustrationKind;
 import 'package:flutter/material.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -134,68 +139,34 @@ class _StudentFeeLedgerScreenState extends State<StudentFeeLedgerScreen> {
 
           final c = ctx.comfort;
 
-          return AlertDialog(
-            backgroundColor: c.surface,
-            shape: const RoundedRectangleBorder(borderRadius: MadrassaErp.cardRadius),
-            title: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: c.brandSoft,
-                    borderRadius: MadrassaErp.radius,
-                  ),
-                  child: Icon(Icons.payment, color: c.brand, size: 20),
-                ),
-                const SizedBox(width: 10),
-                Text('Collect / Deduct Fee Payment', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: c.textPrimary)),
-              ],
-            ),
-            content: SingleChildScrollView(
+          return GmwfDialog(
+            icon: Icons.payment,
+            title: 'Collect / Deduct Fee Payment',
+            maxWidth: 480,
+            onClose: () => Navigator.of(ctx).pop(false),
+            body: SizedBox(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
                     children: [
-                      Expanded(
-                        child: DropdownButtonFormField<int>(
-                          value: selectedMonth,
-                          decoration: InputDecoration(
-                            labelText: 'Month',
-                            labelStyle: TextStyle(color: c.textMuted),
-                            filled: true,
-                            fillColor: c.surfaceSunken,
-                            border: OutlineInputBorder(borderRadius: MadrassaErp.radius, borderSide: BorderSide(color: c.border)),
-                            enabledBorder: OutlineInputBorder(borderRadius: MadrassaErp.radius, borderSide: BorderSide(color: c.border)),
-                          ),
-                          dropdownColor: c.surface,
-                          items: List.generate(12, (i) => DropdownMenuItem(value: i + 1, child: Text(_getMonthName(i + 1), style: TextStyle(color: c.textPrimary)))),
-                          onChanged: (v) {
-                            if (v != null) setDlgState(() => selectedMonth = v);
-                          },
-                        ),
+                      GmwfSelect<int>(
+                        label: 'Month',
+                        value: selectedMonth,
+                        searchAfter: 12,
+                        items: [for (int i = 1; i <= 12; i++) GmwfSelectItem<int>(i, _getMonthName(i))],
+                        onChanged: (v) => setDlgState(() => selectedMonth = v),
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: DropdownButtonFormField<int>(
-                          value: selectedYear,
-                          decoration: InputDecoration(
-                            labelText: 'Year',
-                            labelStyle: TextStyle(color: c.textMuted),
-                            filled: true,
-                            fillColor: c.surfaceSunken,
-                            border: OutlineInputBorder(borderRadius: MadrassaErp.radius, borderSide: BorderSide(color: c.border)),
-                            enabledBorder: OutlineInputBorder(borderRadius: MadrassaErp.radius, borderSide: BorderSide(color: c.border)),
-                          ),
-                          dropdownColor: c.surface,
-                          items: [selectedYear - 1, selectedYear, selectedYear + 1]
-                              .map((y) => DropdownMenuItem(value: y, child: Text('$y', style: TextStyle(color: c.textPrimary))))
-                              .toList(),
-                          onChanged: (v) {
-                            if (v != null) setDlgState(() => selectedYear = v);
-                          },
-                        ),
+                      GmwfSelect<int>(
+                        label: 'Year',
+                        value: selectedYear,
+                        items: [
+                          for (final y in [selectedYear - 1, selectedYear, selectedYear + 1]) GmwfSelectItem<int>(y, '$y'),
+                        ],
+                        onChanged: (v) => setDlgState(() => selectedYear = v),
                       ),
                     ],
                   ),
@@ -317,26 +288,16 @@ class _StudentFeeLedgerScreenState extends State<StudentFeeLedgerScreen> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
+                  GmwfSelect<String>(
+                    label: 'Payment Method',
                     value: paymentMethod,
-                    decoration: InputDecoration(
-                      labelText: 'Payment Method',
-                      labelStyle: TextStyle(color: c.textMuted),
-                      filled: true,
-                      fillColor: c.surfaceSunken,
-                      border: OutlineInputBorder(borderRadius: MadrassaErp.radius, borderSide: BorderSide(color: c.border)),
-                      enabledBorder: OutlineInputBorder(borderRadius: MadrassaErp.radius, borderSide: BorderSide(color: c.border)),
-                    ),
-                    dropdownColor: c.surface,
                     items: const [
-                      DropdownMenuItem(value: 'Cash', child: Text('Cash')),
-                      DropdownMenuItem(value: 'Bank Transfer', child: Text('Bank Transfer')),
-                      DropdownMenuItem(value: 'JazzCash/EasyPaisa', child: Text('JazzCash / EasyPaisa')),
-                      DropdownMenuItem(value: 'Online', child: Text('Online / Card')),
+                      GmwfSelectItem<String>('Cash', 'Cash'),
+                      GmwfSelectItem<String>('Bank Transfer', 'Bank Transfer'),
+                      GmwfSelectItem<String>('JazzCash/EasyPaisa', 'JazzCash / EasyPaisa'),
+                      GmwfSelectItem<String>('Online', 'Online / Card'),
                     ],
-                    onChanged: (v) {
-                      if (v != null) setDlgState(() => paymentMethod = v);
-                    },
+                    onChanged: (v) => setDlgState(() => paymentMethod = v),
                   ),
                   const SizedBox(height: 12),
                   TextField(
@@ -357,15 +318,10 @@ class _StudentFeeLedgerScreenState extends State<StudentFeeLedgerScreen> {
             actions: [
               TextButton(
                 onPressed: () => Navigator.of(ctx).pop(false),
-                child: Text('Cancel', style: TextStyle(color: c.textMuted)),
+                child: const Text('Cancel'),
               ),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: c.brand,
-                  foregroundColor: c.onBrand,
-                  elevation: 0,
-                  shape: const RoundedRectangleBorder(borderRadius: MadrassaErp.radius),
-                ),
+              GmwfPrimaryButton(
+                label: 'Save & Print Receipt',
                 onPressed: () async {
                   final receiptId = 'REC-${DateTime.now().millisecondsSinceEpoch.toString().substring(6)}';
 
@@ -404,7 +360,6 @@ class _StudentFeeLedgerScreenState extends State<StudentFeeLedgerScreen> {
 
                   if (ctx.mounted) Navigator.of(ctx).pop(true);
                 },
-                child: const Text('Save & Print Receipt'),
               ),
             ],
           );
@@ -534,7 +489,7 @@ class _StudentFeeLedgerScreenState extends State<StudentFeeLedgerScreen> {
         ],
       ),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
+          ? const GmwfLoading(message: 'Loading the fee ledger…')
           : Column(
               children: [
                 // Summary cards
@@ -577,24 +532,19 @@ class _StudentFeeLedgerScreenState extends State<StudentFeeLedgerScreen> {
                 Expanded(
                   child: _feeRecords.isEmpty
                       ? Center(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(Icons.receipt_long_outlined, size: 64, color: c.textMuted.withValues(alpha: 0.5)),
-                              const SizedBox(height: 12),
-                              Text('No fee records found for this student', style: TextStyle(fontSize: 15, color: c.textMuted)),
-                              const SizedBox(height: 12),
-                              ElevatedButton(
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: c.brand,
-                                  foregroundColor: c.onBrand,
-                                  elevation: 0,
-                                  shape: const RoundedRectangleBorder(borderRadius: MadrassaErp.radius),
-                                ),
-                                onPressed: _recordPaymentDialog,
-                                child: const Text('Collect First Payment'),
+                          child: GmwfEmptyState(
+                            illustration: GEmptyIllustrationKind.finance,
+                            title: 'No fee records for this student yet',
+                            action: ElevatedButton(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: c.brand,
+                                foregroundColor: c.onBrand,
+                                elevation: 0,
+                                shape: const RoundedRectangleBorder(borderRadius: MadrassaErp.radius),
                               ),
-                            ],
+                              onPressed: _recordPaymentDialog,
+                              child: const Text('Collect First Payment'),
+                            ),
                           ),
                         )
                       : ListView.separated(

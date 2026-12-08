@@ -9,6 +9,7 @@
 // The public method names are unchanged so existing screens keep working.
 // This file no longer imports any madrassa code.
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -98,7 +99,7 @@ class SchoolLocalStorage {
               out[primary] = recompressed;
             }
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'school_local_storage#1'); }
       }
     }
 
@@ -123,7 +124,7 @@ class SchoolLocalStorage {
                 doc['url'] = recompressed;
               }
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'school_local_storage#2'); }
         }
       }
       out['additionalDocuments'] = docList;
@@ -175,7 +176,7 @@ class SchoolLocalStorage {
           out['additionalDocuments'] = docList;
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'school_local_storage#3'); }
 
     return out;
   }

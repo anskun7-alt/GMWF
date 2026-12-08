@@ -1,4 +1,5 @@
 // lib/services/auth_service.dart
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/branch_records.dart';
 import 'dart:async';
 import 'dart:io';
@@ -95,7 +96,7 @@ class AuthService {
           if (p != null && p.trim().isNotEmpty) candidatePasswords.add(p.trim());
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'auth_service#1'); }
 
     // Check Hive local_users for stored password
     try {
@@ -111,7 +112,7 @@ class AuthService {
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'auth_service#2'); }
 
     // Common application default PINs/passwords
     candidatePasswords.addAll(['112233', '123456', '1234', 'password']);
@@ -127,7 +128,7 @@ class AuthService {
             name: appName,
             options: Firebase.app().options,
           );
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'auth_service#3'); }
       }
 
       if (secondaryApp != null) {
@@ -154,7 +155,7 @@ class AuthService {
         }
         try {
           await secondaryAuth.signOut();
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'auth_service#4'); }
       }
     }
 
@@ -163,7 +164,7 @@ class AuthService {
       if (cleanUid.isNotEmpty) await OfflineAuthService.clearCredentialsForUser(cleanUid);
       if (cleanEmail.isNotEmpty) await OfflineAuthService.clearCredentialsForUser(cleanEmail);
       if (cleanUsername.isNotEmpty) await OfflineAuthService.clearCredentialsForUser(cleanUsername);
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'auth_service#5'); }
 
     // 4. Mark permanent tombstone in Firestore (both /deleted_auth_users and /users)
     try {
@@ -313,7 +314,7 @@ class AuthService {
             if (creatorUid.isEmpty) creatorUid = (uData['uid'] ?? '').toString();
           }
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'auth_service#6'); }
 
       final effectiveName = name.trim().isNotEmpty ? name.trim() : username.trim();
       final userData = <String, dynamic>{
@@ -447,7 +448,7 @@ class AuthService {
           data: syncData,
           branchId: branchId,
         ));
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'auth_service#7'); }
       // Trigger immediate cloud sync so the user is available in Firestore instantly
       SyncService().triggerUpload(urgent: true);
 
@@ -538,7 +539,7 @@ class AuthService {
           if (userDoc.exists && userDoc.data() != null) {
             data = userDoc.data();
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'auth_service#8'); }
 
         // Step 2: Email index in root /users (1 targeted query with limit 1)
         if (data == null && user.email != null) {
@@ -549,7 +550,7 @@ class AuthService {
               // Backfill canonical root users/{uid} for instant future logins
               unawaited(_firestore.collection('users').doc(user.uid).set(data, SetOptions(merge: true)).catchError((_) {}));
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'auth_service#9'); }
         }
 
         // Step 3: Legacy collectionGroup fallback only if not in root users
@@ -560,7 +561,7 @@ class AuthService {
               data = qSnap.docs.first.data();
               unawaited(_firestore.collection('users').doc(user.uid).set(data, SetOptions(merge: true)).catchError((_) {}));
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'auth_service#10'); }
         }
 
         if (data == null && user.email != null) {
@@ -570,7 +571,7 @@ class AuthService {
               data = qSnap.docs.first.data();
               unawaited(_firestore.collection('users').doc(user.uid).set(data, SetOptions(merge: true)).catchError((_) {}));
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'auth_service#11'); }
         }
       }
 
@@ -621,7 +622,7 @@ class AuthService {
                   }
                 }
               }
-            } catch (_) {}
+            } catch (e, st) { logQuiet(e, st, 'auth_service#12'); }
           }
           ConnectionManager().start(
             role: role,
@@ -655,11 +656,11 @@ class AuthService {
 
     try {
       onSignOutCallback?.call();
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'auth_service#13'); }
 
     try {
       RoleSimulatorService.reset();
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'auth_service#14'); }
 
     // 1. Instantly clear user session from Hive to prevent auto-login loops
     try {
@@ -705,10 +706,10 @@ class AuthService {
 
         DeviceInfoService.markUserOffline(userId: uid).catchError((_) {});
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'auth_service#15'); }
 
-    try { LanHostManager.stopHost().catchError((_) {}); } catch (_) {}
-    try { RealtimeManager().dispose().catchError((_) {}); } catch (_) {}
+    try { LanHostManager.stopHost().catchError((_) {}); } catch (e, st) { logQuiet(e, st, 'auth_service#16'); }
+    try { RealtimeManager().dispose().catchError((_) {}); } catch (e, st) { logQuiet(e, st, 'auth_service#17'); }
 
     debugPrint('[AuthService] Sign out complete');
   }
@@ -763,7 +764,7 @@ class AuthService {
           };
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'auth_service#18'); }
 
     // 2. Targeted query on root /users collection (bounded, at most 1-2 targeted reads)
     try {

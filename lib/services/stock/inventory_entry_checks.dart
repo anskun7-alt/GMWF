@@ -116,6 +116,25 @@ class InventoryEntryChecks {
     return hasNoExpiry(expiry) ? 'Choose the expiry month first. A new batch cannot be added without one.' : null;
   }
 
+  /// The batch an "expiry only" save (expiry chosen, no quantity) may change, out of the
+  /// live [batches] of one medicine in one pool: the single batch that has no expiry yet,
+  /// else the only batch. Null when the app cannot tell which one is meant (several dated
+  /// batches, or none) — it used to change whichever batch it met first.
+  static T? expiryOnlyTarget<T extends Map>(List<T> batches) {
+    final undated = batches.where((b) => hasNoExpiry(b['expiryDate'])).toList();
+    if (undated.length == 1) return undated.first;
+    if (batches.length == 1) return batches.first;
+    return null;
+  }
+
+  /// Note for an "expiry only" row whose medicine has [batchCount] batches, [undatedCount]
+  /// of them without an expiry. Null when the save can go ahead.
+  static String? expiryOnlyError({required int batchCount, required int undatedCount}) {
+    if (batchCount == 0) return 'No batch here yet: enter a quantity too.';
+    if (undatedCount == 1 || batchCount == 1) return null;
+    return 'This medicine has $batchCount batches. Enter a quantity, or correct the expiry in Med Inventory.';
+  }
+
   /// Moves the rows for which [isNeb] is true together, to where the word "Nebulization"
   /// belongs in a list sorted by name (user: it stays under N, whatever the products inside
   /// are called). [rows] must already be sorted by name in the [ascending] direction.

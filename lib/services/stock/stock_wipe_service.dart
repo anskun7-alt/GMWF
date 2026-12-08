@@ -8,6 +8,7 @@
 //
 // Called by the server's InventoryWipePanel after password verification.
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 import 'dart:math';
 
@@ -123,7 +124,7 @@ class StockWipeService {
       if (cleanPool.isNotEmpty) {
         try {
           SyncLog.write('stock wipe IGNORED (no wipe id) pool=$cleanPool source=$source');
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'stock_wipe_service#1'); }
       }
       return (itemsRemoved: 0, movesRemoved: 0, queuePurged: 0);
     }
@@ -192,7 +193,7 @@ class StockWipeService {
         try {
           SyncLog.write('stock wipe PURGED pool=${pool.key} wipeId=$wipeId wipedAtMs=$wipedAtMs '
               'source=master wipe (this PC) items=${purged.itemsRemoved} moves=${purged.movesRemoved}');
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'stock_wipe_service#2'); }
         itemsWiped = purged.itemsRemoved;
         movesWiped = purged.movesRemoved;
         onProgress?.call('Deleted $itemsWiped local medicine record(s) and $movesWiped ledger movement(s).');
@@ -260,7 +261,7 @@ class StockWipeService {
             await CloudDb.instance
                 .doc('branches/${pool.cloudBranch}/inventory_meta/repair_v1_${pool.collection}')
                 .delete();
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'stock_wipe_service#3'); }
         });
 
         cloudOk = true;
@@ -283,7 +284,7 @@ class StockWipeService {
           syncKey,
           cloudOk ? DateTime.now().toUtc().toIso8601String() : '',
         );
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'stock_wipe_service#4'); }
 
       // 7. ── Second broadcast after cloud purge for any desk that reconnected ─
       _broadcastWipe(pool, wipeId, wipedAtMs);
@@ -344,7 +345,7 @@ class StockWipeService {
           final norm = StockPool.normalizeBranch(doc.id);
           if (norm.isNotEmpty && norm != 'all' && norm != 'global') branchIds.add(norm);
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'stock_wipe_service#5'); }
     }
     if (branchIds.isEmpty) {
       branchIds.addAll(const ['karachi', 'gujrat', 'sialkot', 'rawalpindi']);
@@ -379,7 +380,7 @@ class StockWipeService {
       try {
         await FirebaseSessionGuard.ensureSession(reason: 'cloud_db_auth')
             .timeout(const Duration(seconds: 8), onTimeout: () => false);
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'stock_wipe_service#6'); }
     }
 
     for (final pool in pools) {

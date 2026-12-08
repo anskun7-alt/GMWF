@@ -8,6 +8,7 @@
 //     and how many are in the upload queue (and how many of those failed);
 //   • per device: last poll, newest punch held from it, clock difference to this PC.
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -71,7 +72,7 @@ class AttendanceSelfCheck {
       if (role.isEmpty) {
         try {
           role = (await OfflineAuthService.getCachedUserData())?['role']?.toString() ?? '';
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'attendance_self_check#1'); }
       }
 
       // ── Local day records ──

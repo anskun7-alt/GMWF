@@ -1,3 +1,4 @@
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -54,7 +55,7 @@ class QuotaService {
       _setFlag(_writeDateKey, day);
       _setFlag(_writeCountKey, '${total + count}');
       _setFlag(_backlogCountKey, '${back + (backlog ? count : 0)}');
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'quota_service#1'); }
   }
 
   /// This device's successful cloud writes in the current Firestore quota day.
@@ -255,6 +256,6 @@ class QuotaService {
       } else {
         Hive.box('app_flags').put(key, value);
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'quota_service#2'); }
   }
 }

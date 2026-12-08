@@ -8,6 +8,7 @@
 
 import 'dart:io';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -251,28 +252,27 @@ void showAddCustomDialog({
   showDialog(
     context: context,
     builder: (ctx) {
-      return AlertDialog(
-        title: Text(title),
-        content: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 400),
-          child: TextField(
-            controller: controller,
-            autofocus: true,
-            decoration: InputDecoration(labelText: title, hintText: hint),
-          ),
+      return GmwfDialog(
+        icon: GIcons.add,
+        title: title,
+        maxWidth: 440,
+        body: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: InputDecoration(labelText: title, hintText: hint),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
             child: const Text('Cancel'),
           ),
-          FilledButton(
+          GmwfPrimaryButton(
+            label: 'Add',
             onPressed: () {
               final text = controller.text.trim();
               Navigator.pop(ctx);
               onAdded(text);
             },
-            child: const Text('Add'),
           ),
         ],
       );

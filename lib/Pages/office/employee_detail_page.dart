@@ -9,7 +9,10 @@
 import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:collection/collection.dart';
+import 'package:gmwf/widgets/photo_viewer.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:flutter/services.dart';
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:gmwf/widgets/erp/office_erp.dart';
@@ -128,21 +131,18 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> {
                           children: [
                             Text('DESTINATION BRANCH', style: GText.overline(c.textMuted)),
                             const SizedBox(height: 3),
-                            DropdownButton<String>(
+                            GmwfSelect<String>(
+                              label: 'Destination branch',
+                              showLabel: false,
                               value: targetBranchId,
-                              isDense: true,
-                              isExpanded: true,
-                              underline: const SizedBox.shrink(),
-                              style: GText.body2Bold(c.brand),
+                              expand: true,
                               items: allBranches.map((b) {
                                 final id = b['id']?.toString() ?? '';
                                 String name = b['name']?.toString() ?? id;
                                 if (id == 'karachi-1' || id == 'karachi1') name = 'Karachi';
-                                return DropdownMenuItem(value: id, child: Text('$name ($id)'));
+                                return GmwfSelectItem<String>(id, '$name ($id)');
                               }).toList(),
-                              onChanged: (val) {
-                                if (val != null) setDlgState(() => targetBranchId = val);
-                              },
+                              onChanged: (val) => setDlgState(() => targetBranchId = val),
                             ),
                           ],
                         ),
@@ -719,14 +719,21 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> {
               children: [
                 Stack(
                   children: [
-                    buildInitialsAvatar(
-                      context: context,
-                      name: name,
-                      theme: t,
-                      radius: 22,
-                      imageUrl: emp['profilePictureUrl']?.toString(),
-                      imagePath: emp['profilePicturePath']?.toString(),
-                      gender: emp['gender']?.toString(),
+                    GestureDetector(
+                      // Tap the photo to see it full size.
+                      onTap: (emp['profilePictureUrl']?.toString().trim() ?? '').isEmpty
+                          ? null
+                          : () => GmwfPhotoViewer.show(context,
+                              source: emp['profilePictureUrl'].toString().trim(), title: name),
+                      child: buildInitialsAvatar(
+                        context: context,
+                        name: name,
+                        theme: t,
+                        radius: 22,
+                        imageUrl: emp['profilePictureUrl']?.toString(),
+                        imagePath: emp['profilePicturePath']?.toString(),
+                        gender: emp['gender']?.toString(),
+                      ),
                     ),
                     PositionedDirectional(
                       bottom: 0,
@@ -1004,9 +1011,11 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> {
     final ctrl = TextEditingController(text: SalarySecurity.monthlyOf(emp).toStringAsFixed(0));
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Security taken each month'),
-        content: TextField(
+      builder: (ctx) => GmwfDialog(
+        icon: GIcons.money,
+        title: 'Security taken each month',
+        maxWidth: 420,
+        body: TextField(
           controller: ctrl,
           keyboardType: TextInputType.number,
           inputFormatters: [FilteringTextInputFormatter.digitsOnly],
@@ -1014,7 +1023,7 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> {
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
+          GmwfPrimaryButton(label: 'Save', onPressed: () => Navigator.pop(ctx, true)),
         ],
       ),
     );
@@ -1037,10 +1046,12 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> {
         final suggest = SalarySecurity.suggestRefund(noticeDate: noticeDate, lastDay: lastDay);
         Future<DateTime?> pick(DateTime init) => showGmwfDatePicker(
               context: ctx, initialDate: init, firstDate: DateTime(2020), lastDate: DateTime(2100));
-        return AlertDialog(
-          title: Text('Settle security · PKR ${fmt.format(s.held)} held'),
-          content: SizedBox(
-            width: 420,
+        return GmwfDialog(
+          icon: GIcons.money,
+          title: 'Settle security',
+          subtitle: 'PKR ${fmt.format(s.held)} held',
+          maxWidth: 460,
+          body: SizedBox(
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               ListTile(
                 contentPadding: EdgeInsets.zero,
@@ -1093,12 +1104,12 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> {
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-            FilledButton(
+            GmwfPrimaryButton(
+              label: 'Confirm',
               onPressed: () {
                 if (reasonCtrl.text.trim().isEmpty) return;
                 Navigator.pop(ctx, true);
               },
-              child: const Text('Confirm'),
             ),
           ],
         );

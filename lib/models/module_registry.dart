@@ -22,7 +22,6 @@ import '../pages/server.dart';
 import '../pages/download_screen.dart';
 import '../pages/office/finance_page.dart';
 import '../pages/office/branches_management.dart';
-import '../pages/office/duty/my_duties_page.dart';
 import '../pages/office/duty/duty_management_hub.dart';
 import '../pages/dasterkhwaan/office_boy.dart';
 import '../pages/dasterkhwaan/kitchen.dart';
@@ -365,32 +364,25 @@ class ModuleRegistry {
       category: ModuleCategory.office,
     ),
 
-    // 18. My Duties (Available to all logged-in staff)
+    // 18. Tasks (user, 2026-12-08: "My Duties" and "Duties & Increments" are
+    // one screen). Everyone: My tasks. Supervisors, Principals, Branch / HQ
+    // Managers and the Chairman also get Team today, Approvals, Assign,
+    // Increments and Requests (tabs chosen inside by role). Chairman and HQ
+    // Manager see every branch through the screen's own Branch filter, so no
+    // branch has to be picked first.
     AppModule(
       id: 'my_duties',
-      title: 'My Duties',
-      description: 'Daily duty checklist, on-time status, and yearly increment progress',
+      title: 'Tasks',
+      description: 'Daily tasks, team status, approvals and yearly increments',
       icon: Icons.fact_check_outlined,
       requiredPermission: null,
       isBranchDependent: false,
-      supportsGlobalWrapper: true,
-      builder: (context, data) => MyDutiesPage(userData: data),
-      category: ModuleCategory.office,
-    ),
-
-    // 19. Duties & Increments Management (Supervisors, Principals, Branch/HQ Manager, Chairman)
-    AppModule(
-      id: 'duty_management',
-      title: 'Duties & Increments',
-      description: 'Approve daily duties, assign tasks, and manage yearly increments',
-      icon: Icons.workspace_premium_outlined,
-      requiredPermission: null,
-      isBranchDependent: true,
       supportsGlobalWrapper: true,
       builder: (context, data) => DutyManagementHub(
         branchId: (data['branchId'] ?? 'all').toString(),
         userRole: (data['role'] ?? 'staff').toString(),
         userId: (data['uid'] ?? data['id'] ?? 'system').toString(),
+        userData: data,
       ),
       category: ModuleCategory.office,
     ),
@@ -963,8 +955,7 @@ class ModuleRegistry {
         'loans': 'Loans & Advances',
         'expenses': 'Expenses',
         'finance_reports': 'Finance Reports',
-        'my_duties': 'My Duties',
-        'duty_management': 'Duties & Increments',
+        'my_duties': 'Tasks',
       };
 
       return modules

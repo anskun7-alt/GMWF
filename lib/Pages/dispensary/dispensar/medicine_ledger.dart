@@ -1,6 +1,9 @@
 // lib/pages/dispensary/dispensar/medicine_ledger.dart
 
+import 'package:gmwf/widgets/gmwf_loading.dart';
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:flutter/services.dart';
 import 'package:gmwf/design/design_system.dart';
@@ -41,7 +44,7 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
         final dark = Hive.box('app_settings').get('is_dark_mode');
         if (dark != null) return dark == true;
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'medicine_ledger#1'); }
     return Theme.of(context).brightness == Brightness.dark;
   }
 
@@ -76,7 +79,7 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
     setState(() => _viewMode = mode);
     try {
       if (Hive.isBoxOpen('app_settings')) Hive.box('app_settings').put(_viewModeKey, mode);
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'medicine_ledger#2'); }
   }
 
   @override
@@ -87,7 +90,7 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
           Hive.box('app_settings').get(_viewModeKey, defaultValue: 'month') == 'medicine') {
         _viewMode = 'medicine';
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'medicine_ledger#3'); }
     StockMonthBook.backfillOnce().then((_) {
       if (mounted) setState(() {});
     });
@@ -383,7 +386,7 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
             }
           }
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'medicine_ledger#4'); }
 
       // Dispenses recorded by the stock book (one log per token, with the units really taken).
       // Tokens found here are not counted again from the dispensary records below.
@@ -429,7 +432,7 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
             });
           }
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'medicine_ledger#5'); }
 
       // 2. Query Removals (Dispensing) over the selected month
       final List<DateTime> daysToFetch = [];
@@ -496,7 +499,7 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
                     }
                     firestoreRecords.add(data);
                   }
-                } catch (_) {}
+                } catch (e, st) { logQuiet(e, st, 'medicine_ledger#6'); }
               }
             }
 
@@ -511,7 +514,7 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
                 firestoreRecords.add(doc.data());
               }
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'medicine_ledger#7'); }
         }
 
         final combinedDaily = <String, Map<String, dynamic>>{};
@@ -698,7 +701,6 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
   }
 
   Widget _buildBody() {
-    final c = context.comfort;
     return Column(
       children: [
         _buildFilterHeader(),
@@ -706,7 +708,7 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
           child: _viewMode == 'month'
               ? _buildMonthView()
               : _isLoading
-              ? Center(child: CircularProgressIndicator(color: c.brand))
+              ? GmwfLoading(message: 'Loading the medicine ledger…')
               : _reportData == null
                   ? _buildEmptyState('No records found for this period')
                   : _buildLedgerView(),
@@ -1033,19 +1035,25 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
     if (months.isEmpty) return _buildEmptyState('No stock movements recorded yet');
 
     final thisMonth = StockMonthBook.monthKey(DateTime.now());
-    return ListView(
+    // Built month by month as the list scrolls.
+    final monthList = months.entries.toList(growable: false);
+    return ListView.builder(
       padding: const EdgeInsets.fromLTRB(12, 4, 12, 20),
-      children: [
-        for (final e in months.entries) _buildMonthSection(e.key, e.value, expanded: e.key == thisMonth),
-        Padding(
+      itemCount: monthList.length + 1,
+      itemBuilder: (context, i) {
+        if (i < monthList.length) {
+          final e = monthList[i];
+          return _buildMonthSection(e.key, e.value, expanded: e.key == thisMonth);
+        }
+        return Padding(
           padding: const EdgeInsets.only(top: 6),
           child: Text(
             'Months are kept from the stock movements this PC has received. Older months '
             '(before this update) are in the Medicine-wise view.',
             style: TextStyle(fontSize: 11, color: c.textMuted),
           ),
-        ),
-      ],
+        );
+      },
     );
   }
 
@@ -1096,7 +1104,8 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
         child: Theme(
           data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
           child: ExpansionTile(
-            key: ValueKey('ledger_month_$monthKey'),
+            // PageStorageKey: an opened month stays open after it scrolls out of view.
+            key: PageStorageKey<String>('ledger_month_$monthKey'),
             initiallyExpanded: expanded,
             leading: Icon(Icons.calendar_month_rounded, color: c.brand),
             title: Row(children: [
@@ -1716,42 +1725,13 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
     required List<Map<String, String>> items,
     required ValueChanged<String?> onChanged,
   }) {
-    final c = context.comfort;
-    return Container(
+    return GmwfSelect<String?>(
+      label: 'Camp',
+      showLabel: false,
       height: 38,
-      padding: const EdgeInsets.symmetric(horizontal: 10),
-      decoration: BoxDecoration(
-        color: c.surfaceSunken,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: c.border),
-      ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<String>(
-          value: items.any((i) => i['id'] == value) ? value : items.first['id'],
-          isDense: true,
-          icon: Icon(Icons.keyboard_arrow_down_rounded, size: 18, color: c.textSecondary),
-          dropdownColor: c.surface,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-            color: c.textPrimary,
-          ),
-          items: items.map((i) {
-            return DropdownMenuItem<String>(
-              value: i['id'],
-              child: Text(
-                i['label']!,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: c.textPrimary,
-                ),
-              ),
-            );
-          }).toList(),
-          onChanged: onChanged,
-        ),
-      ),
+      value: items.any((i) => i['id'] == value) ? value : items.first['id'],
+      items: [for (final i in items) GmwfSelectItem<String?>(i['id'], i['label']!)],
+      onChanged: onChanged,
     );
   }
 

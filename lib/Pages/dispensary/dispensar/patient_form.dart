@@ -1,5 +1,6 @@
 // lib/pages/dispensary/dispensar/patient_form.dart
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:gmwf/services/cloud/cloud_db.dart';
 import 'package:gmwf/services/cloud/sync_log.dart';
@@ -23,6 +24,7 @@ import 'package:gmwf/services/stock/nebulization_kit.dart';
 import 'package:gmwf/services/stock/stock_ledger.dart';
 import 'package:gmwf/services/stock/stock_movement.dart';
 import 'package:gmwf/services/stock/stock_pool.dart';
+import 'package:gmwf/pages/dispensary/widgets/cannula_size_picker.dart';
 import 'package:gmwf/services/stock/stock_reader.dart';
 import 'patient_form_helper.dart';
 import 'dispense_queue.dart';
@@ -626,7 +628,7 @@ class _PatientFormState extends State<PatientForm> {
           if (_hasMeds(emb)) return emb;
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'patient_form#1'); }
 
     // 2. Strict validated lookup in local prescriptions
     final presc = LocalStorageService.getLocalPrescription(
@@ -775,7 +777,7 @@ class _PatientFormState extends State<PatientForm> {
             if (normStock != null) return normStock;
           }
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'patient_form#2'); }
     }
 
     // 3. Lookup by code / itemCode in Master Proforma catalog
@@ -952,6 +954,9 @@ class _PatientFormState extends State<PatientForm> {
   /// the dispensar takes exactly what the doctor's screen held back for this line.
   double _lineUnits(Map<String, dynamic> medMap, int days) => StockMath.lineUnits(medMap, days);
 
+  /// Cannula size the dispenser picked for this dispense (null = first to expire).
+  String? _cannulaSizeChoice;
+
   /// Movements made by the last dispense on this PC (sent with dispense_completed).
   final List<StockMovement> _lastStockMoves = [];
 
@@ -999,6 +1004,7 @@ class _PatientFormState extends State<PatientForm> {
       entryUid: _entryUidForStock,
       lines: lines,
       days: days,
+      cannulaSize: _cannulaSizeChoice,
     );
     _lastStockMoves.addAll(res.moves);
     if (res.packShort.isNotEmpty && mounted) {
@@ -1343,6 +1349,19 @@ class _PatientFormState extends State<PatientForm> {
       if (autoInfusion.cannulas > 0) '${autoInfusion.cannulas} cannula${autoInfusion.cannulas == 1 ? '' : 's'}',
     ].join(', ');
 
+    // More than one cannula size on the shelf: ask which one is being given, so the
+    // stock book takes the same size. One size (or none tracked) = no question.
+    _cannulaSizeChoice = null;
+    if (autoInfusion.cannulas > 0) {
+      final pool = _patientPool();
+      final sizes = pool == null ? const <({String size, double qty})>[] : StockActions.cannulaSizesInStock(pool);
+      if (sizes.length > 1) {
+        final picked = await showCannulaSizePicker(context, sizes: sizes, needed: autoInfusion.cannulas);
+        if (picked == null || !mounted) return;
+        _cannulaSizeChoice = picked.isEmpty ? null : picked;
+      }
+    }
+
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => _DeskConfirmDialog(
@@ -1652,7 +1671,7 @@ class _PatientFormState extends State<PatientForm> {
             if (_lastStockMoves.isNotEmpty) 'stockMoves': _lastStockMoves.map((m) => m.toMap()).toList(),
           },
         ));
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'patient_form#3'); }
 
       // Clean up legacy non-canonical keys so duplicate records are not kept
       if (entriesBox.containsKey(rawSerial) && rawSerial != canonicalKey) {
@@ -1703,7 +1722,7 @@ class _PatientFormState extends State<PatientForm> {
                   ? 'Dispensed $days-day supply successfully'
                   : 'Dispensed successfully'),
               backgroundColor: context.comfort.success));
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'patient_form#4'); }
       }
       widget.onDispensed?.call();
 
@@ -1746,7 +1765,7 @@ class _PatientFormState extends State<PatientForm> {
                     await eBox.put(targetKey, upd);
                   }
                 }
-              } catch (_) {}
+              } catch (e, st) { logQuiet(e, st, 'patient_form#5'); }
             } catch (e) {
               await LocalStorageService.enqueueSync({
                 'type': 'update_serial_status',
@@ -1770,7 +1789,7 @@ class _PatientFormState extends State<PatientForm> {
         try {
           AppToast.showSnackBar(context, 
               SnackBar(content: Text('Failed to dispense: $e'), backgroundColor: context.comfort.danger));
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'patient_form#6'); }
       }
     }
   }
@@ -1837,7 +1856,7 @@ class _PatientFormState extends State<PatientForm> {
               }
             }
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'patient_form#7'); }
       }
     }
     if (dose.contains('+')) dose = '';
@@ -2722,7 +2741,7 @@ class _PatientFormState extends State<PatientForm> {
             return pPhone.toString().trim();
           }
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'patient_form#8'); }
     }
     return null;
   }
@@ -3643,7 +3662,7 @@ class _PatientFormState extends State<PatientForm> {
         final dark = Hive.box('app_settings').get('is_dark_mode');
         if (dark != null) return dark == true;
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'patient_form#9'); }
     return Theme.of(context).brightness == Brightness.dark;
   }
 
@@ -4758,7 +4777,7 @@ class _PatientPrintOptionsSheetState extends State<_PatientPrintOptionsSheet> {
             return pPhone.toString().trim();
           }
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'patient_form#10'); }
     }
     return null;
   }

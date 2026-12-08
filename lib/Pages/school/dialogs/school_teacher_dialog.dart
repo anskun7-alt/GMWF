@@ -7,6 +7,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 
+import 'package:gmwf/widgets/gmwf_dialog.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import '../../../widgets/media_upload_tile.dart';
 import '../constants/school_constants.dart';
 import '../models/school_teacher.dart';
@@ -113,16 +115,11 @@ class _SchoolTeacherDialogState extends State<SchoolTeacherDialog> {
       context: context,
       builder: (ctx) {
         final c = ctx.comfort;
-        return AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: Gr.modal),
-          title: Row(children: [
-            Icon(GIcons.layers, color: c.brand),
-            const SizedBox(width: Gsp.sp2),
-            Expanded(child: Text('Add faculty document', style: GText.h3(c.textPrimary))),
-          ]),
-          content: SizedBox(
-            width: 420,
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        return GmwfDialog(
+          icon: GIcons.layers,
+          title: 'Add faculty document',
+          maxWidth: 460,
+          body: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Text(
                 'Enter the document name (e.g. Degree Certificate, Appointment Letter, Experience Certificate):',
                 style: GText.body2(c.textSecondary),
@@ -138,15 +135,14 @@ class _SchoolTeacherDialogState extends State<SchoolTeacherDialog> {
                 ),
               ),
             ]),
-          ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-            FilledButton(
+            GmwfPrimaryButton(
+              label: 'Add document',
               onPressed: () {
                 final text = titleCtrl.text.trim();
                 if (text.isNotEmpty) Navigator.pop(ctx, text);
               },
-              child: const Text('Add document'),
             ),
           ],
         );
@@ -327,14 +323,19 @@ class _SchoolTeacherDialogState extends State<SchoolTeacherDialog> {
                   const SizedBox(height: Gsp.sp2),
                   Row(children: [
                     Expanded(
-                      child: DropdownButtonFormField<String>(
-                        initialValue: _selectedDepartment,
-                        isExpanded: true,
-                        decoration: const InputDecoration(labelText: 'Department', isDense: true),
-                        items: [for (final d in _departments) DropdownMenuItem(value: d, child: Text(d))],
-                        onChanged: (v) {
-                          if (v != null) setState(() => _selectedDepartment = v);
-                        },
+                      child: Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: AlignmentDirectional.centerStart,
+                          child: GmwfSelect<String>(
+                            label: 'Department',
+                            value: _selectedDepartment,
+                            height: 44,
+                            items: [for (final d in _departments) GmwfSelectItem(d, d)],
+                            onChanged: (v) => setState(() => _selectedDepartment = v),
+                          ),
+                        ),
                       ),
                     ),
                     const SizedBox(width: Gsp.sp3),
@@ -368,18 +369,20 @@ class _SchoolTeacherDialogState extends State<SchoolTeacherDialog> {
                     ),
                   ]),
                   const SizedBox(height: Gsp.sp3),
-                  DropdownButtonFormField<String>(
-                    initialValue: _status,
-                    decoration: const InputDecoration(labelText: 'Status', isDense: true),
-                    items: const [
-                      DropdownMenuItem(value: 'active', child: Text('Active')),
-                      DropdownMenuItem(value: 'on leave', child: Text('On leave')),
-                      DropdownMenuItem(value: 'inactive', child: Text('Inactive')),
-                      DropdownMenuItem(value: 'revoked', child: Text('Access revoked')),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) setState(() => _status = v);
-                    },
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: GmwfSelect<String>(
+                      label: 'Status',
+                      value: _status,
+                      height: 44,
+                      items: const [
+                        GmwfSelectItem('active', 'Active'),
+                        GmwfSelectItem('on leave', 'On leave'),
+                        GmwfSelectItem('inactive', 'Inactive'),
+                        GmwfSelectItem('revoked', 'Access revoked'),
+                      ],
+                      onChanged: (v) => setState(() => _status = v),
+                    ),
                   ),
                   const SizedBox(height: Gsp.sp3),
                   Text('Assigned classes', style: GText.label(c.textSecondary)),

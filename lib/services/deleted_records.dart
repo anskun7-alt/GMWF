@@ -1,3 +1,4 @@
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hive/hive.dart';
@@ -64,7 +65,7 @@ class DeletedRecords {
       if (raw is Map) {
         return raw.keys.map((e) => e.toString().trim()).where((e) => e.isNotEmpty).toSet();
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'deleted_records#1'); }
     return <String>{};
   }
 
@@ -94,7 +95,7 @@ class DeletedRecords {
       if (!Hive.isBoxOpen(_box)) return null;
       final raw = Hive.box(_box).get(_timesKey(kind));
       if (raw is Map) return DateTime.tryParse((raw[_clean(id ?? '')] ?? '').toString())?.toUtc();
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'deleted_records#2'); }
     return null;
   }
 
@@ -143,7 +144,7 @@ class DeletedRecords {
         }
         await box.flush();
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'deleted_records#3'); }
     if (!cloud) return;
     try {
       await cloudDoc(kind)

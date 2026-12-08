@@ -2,6 +2,7 @@
 //
 // Hive-based local storage + Firestore sync for donation boxes and openings.
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/branch_scope.dart';
 import 'dart:async';
 import 'dart:io';
@@ -695,7 +696,7 @@ class DonationBoxStorage {
         final fsId = raw is Map ? (raw['firestoreId'] ?? '').toString().trim() : '';
         if (fsId.isNotEmpty) return fsId;
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'donation_box_storage#1'); }
     return boxLocalId;
   }
 
@@ -771,7 +772,7 @@ class DonationBoxStorage {
           for (var openDoc in legacy.docs) {
             await store(openingsBox, bId, 'opening', openDoc.id, openDoc.data());
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'donation_box_storage#2'); }
       }
       await hiveBox.flush();
       await openingsBox.flush();

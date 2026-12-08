@@ -1,3 +1,4 @@
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -114,7 +115,7 @@ class FirestoreStructureSanitizer {
                   try {
                     await _db.collection('users').doc(d.id).set(data, SetOptions(merge: true));
                     report['documentsMigrated'] = (report['documentsMigrated'] as int) + 1;
-                  } catch (_) {}
+                  } catch (e, st) { logQuiet(e, st, 'firestore_structure_sanitizer#1'); }
                 } else if (subcol == 'dasterkhwaan') {
                   try {
                     final nestedTokens = await d.reference.collection('tokens').get();
@@ -132,7 +133,7 @@ class FirestoreStructureSanitizer {
                       await t.reference.delete();
                       report['subcollectionDocsDeleted'] = (report['subcollectionDocsDeleted'] as int) + 1;
                     }
-                  } catch (_) {}
+                  } catch (e, st) { logQuiet(e, st, 'firestore_structure_sanitizer#2'); }
 
                   if (targetBranch != bogusBranchId) {
                     await _db
@@ -216,8 +217,8 @@ class FirestoreStructureSanitizer {
                 updated.map((e) => Map<dynamic, dynamic>.from(e)).toList(),
               );
             }
-          } catch (_) {}
-        } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'firestore_structure_sanitizer#3'); }
+        } catch (e, st) { logQuiet(e, st, 'firestore_structure_sanitizer#4'); }
       }
 
       log('🎉 Completed duplicate branch cleanup! Removed ${report['bogusBranchesDeleted']} duplicate branches.');

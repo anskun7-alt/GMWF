@@ -103,3 +103,8 @@ Stored as a `supervisorRole` (and optional named `supervisorUserId`) on the empl
 - **If a supervisor never approves a day:** stays pending and shows as overdue in the inbox; never auto-approved.
 - **Grace time for on-time arrival:** 10 minutes after shift start.
 - **"Principal" login:** existing madrassa principal login; approvals screen lives in Office, madrassa code is not touched.
+
+## 6. Status (2026-12-08)
+- User: include the task marking system in the main plan (`REMAINING_WORK_PLAN_2026-12-05.md`, Phase 8). No longer on hold; nothing built yet.
+- User's wording that day: tasks assigned → users mark them → upper management verifies (approved = done, otherwise not) → users are told the tasks decide the yearly increment: "10 percent on 95 tasks done and 20 on the other remaining 5 percent".
+- To confirm: section 4.1 gives 10% for 90–95%. Does 90–94% still earn 10%, or does the increment start at 95%?

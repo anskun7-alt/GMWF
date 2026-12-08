@@ -34,6 +34,7 @@
 //               between "no WiFi" and "server not found" to help diagnose
 //               AP isolation vs server-not-running issues.
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/branch_records.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -230,7 +231,7 @@ class ConnectionManager {
   void _stopPassiveBeaconWatch() {
     try {
       _passiveBeaconSocket?.close();
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'connection_manager#1'); }
     _passiveBeaconSocket = null;
   }
 
@@ -386,7 +387,7 @@ class ConnectionManager {
             }
           }
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'connection_manager#2'); }
       // Fallback if no local branches found
       if (candidates.isEmpty) candidates.add('karachi');
       
@@ -405,7 +406,7 @@ class ConnectionManager {
               if (ok) return true;
             }
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'connection_manager#3'); }
       }
 
       // Universal system metadata check
@@ -423,7 +424,7 @@ class ConnectionManager {
             if (ok) return true;
           }
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'connection_manager#4'); }
     }
     return false;
     }
@@ -776,7 +777,7 @@ class ConnectionManager {
           return (ip, port);
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'connection_manager#5'); }
     return null;
   }
 
@@ -787,7 +788,7 @@ class ConnectionManager {
         box.delete(_savedIpKey);
         box.delete(_savedPortKey);
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'connection_manager#6'); }
   }
 
   void _saveServer(String ip, int port) {
@@ -799,7 +800,7 @@ class ConnectionManager {
         box.put(_savedIpKey,   ip);
         box.put(_savedPortKey, port);
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'connection_manager#7'); }
   }
 
   // ── Emit ───────────────────────────────────────────────────────────────────

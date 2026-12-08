@@ -1,5 +1,7 @@
 // lib/pages/school/school_dashboard.dart
 
+import 'package:gmwf/pages/office/duty/my_tasks_panel.dart';
+import 'package:gmwf/widgets/gmwf_logout.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf/services/auto_update_service.dart';
 import 'views/school_daily_attendance_view.dart';
@@ -197,34 +199,7 @@ class _SchoolDashboardState extends State<SchoolDashboard> {
     _views = [for (final p in _pages) table[p]!.$2()];
   }
   Future<void> _logout() async {
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) {
-        final c = ctx.comfort;
-        return AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: Gr.modal),
-          title: Row(
-            children: [
-              Icon(GIcons.logout, color: c.danger),
-              const SizedBox(width: Gsp.sp2 + 2),
-              Text('Sign Out', style: GText.h3(c.textPrimary)),
-            ],
-          ),
-          content: Text('Are you sure you want to sign out from the School System?', style: GText.body2(c.textSecondary)),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              style: FilledButton.styleFrom(backgroundColor: c.danger, foregroundColor: c.onBrand),
-              child: const Text('Sign Out'),
-            ),
-          ],
-        );
-      },
-    );
+    final confirm = await confirmLogout(context);
 
     if (confirm == true) {
       try {
@@ -357,6 +332,7 @@ class _SchoolDashboardState extends State<SchoolDashboard> {
         actions: [
           if (_isHq) _branchPicker(context),
           _SchoolSyncBadge(branchId: _effectiveBranchId),
+          const MyTasksButton(),
           IconButton(
             tooltip: 'Settings',
             icon: const Icon(GIcons.settings),
@@ -368,7 +344,10 @@ class _SchoolDashboardState extends State<SchoolDashboard> {
               );
             },
           ),
-          IconButton(tooltip: 'Sign out', icon: const Icon(GIcons.logout), onPressed: _logout),
+          Padding(
+            padding: const EdgeInsetsDirectional.only(start: Gsp.sp1),
+            child: GmwfLogoutButton(compact: true, onPressed: _logout),
+          ),
         ],
         body: KeyedSubtree(key: branchKey, child: IndexedStack(index: safeIndex, children: _views)),
       )),

@@ -1,3 +1,4 @@
+import 'package:gmwf/widgets/gmwf_loading.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -72,15 +73,11 @@ class _MadrassaProgressViewState extends ConsumerState<MadrassaProgressView> {
     final logsAsync = ref.watch(madrassaAllLogsProvider(widget.branchId));
 
     return studentsAsync.when(
-      loading: () => Center(
-        child: CircularProgressIndicator(color: c.brand),
-      ),
+      loading: () => GmwfLoading(message: context.isUrdu ? 'کارکردگی لوڈ ہو رہی ہے…' : 'Loading progress…'),
       error: (e, st) => Center(child: Text('Error loading students: $e', style: GText.body2(c.danger))),
       data: (students) {
         return logsAsync.when(
-          loading: () => Center(
-            child: CircularProgressIndicator(color: c.brand),
-          ),
+          loading: () => GmwfLoading(message: context.isUrdu ? 'کارکردگی لوڈ ہو رہی ہے…' : 'Loading progress…'),
           error: (e, st) => Center(child: Text('Error loading logs: $e', style: GText.body2(c.danger))),
           data: (allLogs) {
             // Process students and compute progress

@@ -13,9 +13,12 @@
 // (USB scanner / paste) instead of silently reading the clipboard.
 
 import 'dart:async';
+import 'dart:io' show File;
+import 'package:gmwf/utils/quiet_log.dart';
 
 import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:gmwf/widgets/erp/office_erp.dart';
 import 'package:gmwf/pages/home/home_module_host.dart';
@@ -869,14 +872,16 @@ class _RamadanWelfareScreenState extends State<RamadanWelfareScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    DropdownButtonFormField<String>(
-                      initialValue: _drawCampaign,
-                      decoration: const InputDecoration(labelText: 'Target Campaign'),
+                    GmwfSelect<String>(
+                      label: 'Target Campaign',
+                      value: _drawCampaign,
+                      expand: true,
+                      height: 44,
                       items: const [
-                        DropdownMenuItem(value: 'rations', child: Text('🍚 GMWF Rations')),
-                        DropdownMenuItem(value: 'libaas', child: Text('👗 GMWF Free Libaas')),
+                        GmwfSelectItem('rations', '🍚 GMWF Rations'),
+                        GmwfSelectItem('libaas', '👗 GMWF Free Libaas'),
                       ],
-                      onChanged: (val) => setState(() => _drawCampaign = val!),
+                      onChanged: (val) => setState(() => _drawCampaign = val),
                     ),
                     const SizedBox(height: Gsp.sp3),
 
@@ -1129,7 +1134,17 @@ class _CnicScanDialogState extends State<_CnicScanDialog> {
     });
     // Barcode / QR (back of the card) and printed text (front), joined.
     final code = await CardPhotoReader.readCode(path);
-    final res = await CardPhotoReader.readText(path);
+    // Whole photo (no frame to cut to); sharpness check + black-and-white retry.
+    final front = await CardPhotoReader.readCardFront(path);
+    final prepared = front.preparedPath;
+    if (prepared != null) {
+      try {
+        File(prepared).deleteSync();
+      } catch (e, st) {
+        logQuiet(e, st, 'ramadan_welfare_screen#scan_prepared');
+      }
+    }
+    final res = front.res;
     if (!mounted || _done) return;
     var parsed = code.read.isSuccess ? code.read : CnicParsedResult.empty();
     if (res.ok) parsed = CardPhotoReader.mergeReads(parsed, CnicParserUtil.parseCardFrontText(res.text));
@@ -1208,11 +1223,13 @@ class _CnicScanDialogState extends State<_CnicScanDialog> {
       icon: Icons.qr_code_scanner_rounded,
       tone: c.info,
       title: 'Scan CNIC',
-      subtitle: 'Scan the barcode / QR code on the BACK of the card now, or paste a code or card text copied from a phone.',
+      subtitle: 'Use the scanner, the camera, or paste the card text.',
       body: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          _scanStep(c, '1', 'Scanner or pasted text', 'Scan the code on the BACK of the card.'),
+          const SizedBox(height: Gsp.sp2),
           TextField(
             controller: _ctrl,
             focusNode: _focus,
@@ -1224,99 +1241,100 @@ class _CnicScanDialogState extends State<_CnicScanDialog> {
             keyboardType: TextInputType.multiline,
             onChanged: _onChanged,
             decoration: InputDecoration(
-              labelText: 'Card code or card text',
               hintText: 'Waiting for the scanner…',
               prefixIcon: const Icon(Icons.qr_code_2_rounded, size: 18),
+              suffixIcon: Padding(
+                padding: const EdgeInsetsDirectional.only(end: 6),
+                child: TextButton.icon(
+                  onPressed: _paste,
+                  icon: const Icon(Icons.content_paste_rounded, size: 16),
+                  label: const Text('Paste'),
+                ),
+              ),
+              suffixIconConstraints: const BoxConstraints(minHeight: 36),
               errorText: _problem,
               errorMaxLines: 3,
             ),
           ),
-          const SizedBox(height: Gsp.sp3),
-          Text(
-            'The CNIC number is read from the code. Most cards do not carry a readable name in the code. '
-            'You can also paste the text of the FRONT of the card (English or Urdu), for example copied with '
-            'Google Lens on a phone: name, father / husband name, CNIC and date of birth are read from it. '
-            'You check everything before it goes into the form.',
-            style: GText.caption(c.textSecondary).copyWith(height: 1.4),
-          ),
-          if (CardPhotoReader.isPhone) ...[
+          const SizedBox(height: Gsp.sp2),
+          _scanNote(c, 'The code gives the CNIC number. The name usually has to be typed.'),
+          const SizedBox(height: 4),
+          _scanNote(c, 'Pasting the FRONT text (for example from Google Lens) also fills the name, father / husband name and date of birth.'),
+          if (CardPhotoReader.isPhone || CardPhotoReader.isAvailable) ...[
             const SizedBox(height: Gsp.sp3),
-            FilledButton.icon(
-              onPressed: () => _camera(auto: true),
-              icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
-              label: const Text('Scan with camera'),
-            ),
+            Row(children: [
+              Expanded(child: Divider(color: c.border)),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3),
+                child: Text('OR', style: GText.caption(c.textMuted).copyWith(fontWeight: FontWeight.w700)),
+              ),
+              Expanded(child: Divider(color: c.border)),
+            ]),
+            const SizedBox(height: Gsp.sp3),
+          ],
+          if (CardPhotoReader.isPhone) ...[
+            _scanStep(c, '2', 'Camera', 'Point the camera at the code on the BACK of the card.'),
             const SizedBox(height: Gsp.sp2),
             if (_reading)
-              Row(children: [
-                SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: c.brand)),
-                const SizedBox(width: Gsp.sp2),
-                Text('Reading the photo…', style: GText.caption(c.textSecondary)),
-              ])
+              _readingRow(c)
             else
-              Row(children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => _phonePhoto(ImageSource.camera),
-                    icon: const Icon(Icons.photo_camera_rounded, size: 16),
-                    label: const Text('Take photo'),
-                  ),
+              _buttonRow([
+                FilledButton.icon(
+                  onPressed: () => _camera(auto: true),
+                  icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
+                  label: const Text('Scan'),
                 ),
-                const SizedBox(width: Gsp.sp2),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => _phonePhoto(ImageSource.gallery),
-                    icon: const Icon(Icons.photo_library_rounded, size: 16),
-                    label: const Text('Upload photo'),
-                  ),
+                OutlinedButton.icon(
+                  onPressed: () => _phonePhoto(ImageSource.camera),
+                  icon: const Icon(Icons.photo_camera_rounded, size: 18),
+                  label: const Text('Take photo'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => _phonePhoto(ImageSource.gallery),
+                  icon: const Icon(Icons.photo_library_rounded, size: 18),
+                  label: const Text('Upload'),
                 ),
               ]),
           ],
           if (CardPhotoReader.isAvailable) ...[
-            const SizedBox(height: Gsp.sp4),
-            Text('Or read a photo of the FRONT of the card', style: GText.body2Bold(c.textPrimary)),
-            const SizedBox(height: 2),
-            Text(
-              'Windows reads the English text (name, father / husband name, CNIC, date of birth). '
-              'Urdu is not read by Windows: type an Urdu name yourself.',
-              style: GText.caption(c.textSecondary).copyWith(height: 1.4),
-            ),
+            _scanStep(c, '2', 'Photo of the FRONT of the card',
+                'Reads the English text only. Type an Urdu name yourself.'),
             const SizedBox(height: Gsp.sp2),
             if (_reading)
-              Row(children: [
-                SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: c.brand)),
-                const SizedBox(width: Gsp.sp2),
-                Text('Reading the photo…', style: GText.caption(c.textSecondary)),
-              ])
+              _readingRow(c)
             else
-              Wrap(spacing: Gsp.sp2, runSpacing: Gsp.sp2, children: [
+              _buttonRow([
                 FilledButton.icon(
                   onPressed: () => _camera(auto: true),
-                  icon: const Icon(Icons.videocam_rounded, size: 16),
+                  icon: const Icon(Icons.videocam_rounded, size: 18),
                   label: const Text('Live camera'),
                 ),
                 OutlinedButton.icon(
                   onPressed: () => _camera(auto: false),
-                  icon: const Icon(Icons.photo_camera_rounded, size: 16),
+                  icon: const Icon(Icons.photo_camera_rounded, size: 18),
                   label: const Text('Take photo'),
                 ),
                 OutlinedButton.icon(
                   onPressed: _choosePhoto,
-                  icon: const Icon(Icons.image_search_rounded, size: 16),
-                  label: const Text('Choose photo…'),
+                  icon: const Icon(Icons.image_search_rounded, size: 18),
+                  label: const Text('Choose photo'),
                 ),
               ]),
           ],
+          const SizedBox(height: Gsp.sp3),
+          _scanNote(c, 'You check every detail before it goes into the form.', icon: GIcons.checkCircle),
         ],
       ),
+      // Footer buttons of one size (user, 2026-12-08).
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
         OutlinedButton.icon(
-          onPressed: _paste,
-          icon: const Icon(Icons.content_paste_rounded, size: 16),
-          label: const Text('Paste'),
+          style: OutlinedButton.styleFrom(minimumSize: _scanButtonSize),
+          onPressed: () => Navigator.pop(context),
+          icon: const Icon(GIcons.close, size: 18),
+          label: const Text('Cancel'),
         ),
         FilledButton.icon(
+          style: FilledButton.styleFrom(minimumSize: _scanButtonSize),
           onPressed: _tryRead,
           icon: const Icon(GIcons.checkCircle, size: 18),
           label: const Text('Fill form'),
@@ -1324,8 +1342,74 @@ class _CnicScanDialogState extends State<_CnicScanDialog> {
       ],
     );
   }
-}
 
+  /// One size for the scan box's buttons.
+  static const _scanButtonSize = Size(140, 44);
+
+  /// "1 · Title" with one short line under it.
+  Widget _scanStep(GComfortColors c, String n, String title, String hint) => Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 22,
+            height: 22,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(color: c.brandSoft, shape: BoxShape.circle),
+            child: Text(n, style: GText.caption(c.brand).copyWith(fontWeight: FontWeight.w700)),
+          ),
+          const SizedBox(width: Gsp.sp2),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title, style: GText.body2Bold(c.textPrimary)),
+              Text(hint, style: GText.caption(c.textSecondary)),
+            ]),
+          ),
+        ],
+      );
+
+  Widget _scanNote(GComfortColors c, String text, {IconData icon = GIcons.info}) => Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: Icon(icon, size: 14, color: c.textMuted),
+          ),
+          const SizedBox(width: 6),
+          Expanded(child: Text(text, style: GText.caption(c.textSecondary).copyWith(height: 1.35))),
+        ],
+      );
+
+  Widget _readingRow(GComfortColors c) => Row(children: [
+        SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: c.brand)),
+        const SizedBox(width: Gsp.sp2),
+        Text('Reading the photo…', style: GText.caption(c.textSecondary)),
+      ]);
+
+  /// Buttons of one width and one height (44) on one line; stacked full width
+  /// when too narrow.
+  Widget _buttonRow(List<Widget> buttons) => LayoutBuilder(
+        builder: (context, box) {
+          Widget sized(Widget b) => SizedBox(height: 44, child: b);
+          if (box.maxWidth < 400) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final (i, b) in buttons.indexed) ...[
+                  if (i > 0) const SizedBox(height: Gsp.sp2),
+                  sized(b),
+                ],
+              ],
+            );
+          }
+          return Row(children: [
+            for (final (i, b) in buttons.indexed) ...[
+              if (i > 0) const SizedBox(width: Gsp.sp2),
+              Expanded(child: sized(b)),
+            ],
+          ]);
+        },
+      );
+}
 /// Urdu / Arabic digits typed on an Urdu keyboard → 0–9, before the field's
 /// own digit rules (which would drop them).
 class _AsciiDigitsFormatter extends TextInputFormatter {

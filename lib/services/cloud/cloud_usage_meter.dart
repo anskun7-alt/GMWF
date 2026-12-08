@@ -11,6 +11,7 @@
 // Firestore SDK by code that does not go through CloudDb (stock transactions, …) — those
 // call [recordWrites] themselves.
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hive/hive.dart';
 
@@ -173,7 +174,7 @@ class CloudUsageMeter {
     try {
       _readInto(_today, _box?.get('cloud_usage_$day'));
       _readInto(_skippedToday, _box?.get('cloud_skipped_$day'));
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'cloud_usage_meter#1'); }
   }
 
   static void _save() {
@@ -189,6 +190,6 @@ class CloudUsageMeter {
           box.delete(old.removeAt(0));
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'cloud_usage_meter#2'); }
   }
 }

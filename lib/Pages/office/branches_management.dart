@@ -1,11 +1,14 @@
 // lib/pages/office/branches_management.dart
 
+import 'package:gmwf/widgets/gmwf_loading.dart';
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:gmwf/widgets/erp/office_erp.dart';
 import 'package:gmwf/widgets/gmwf_menu_button.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
 import 'package:gmwf/services/whatsapp_desktop_sender.dart';
 import 'package:gmwf/widgets/whatsapp_send_confirm.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast, GToastKind;
@@ -104,32 +107,14 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
         return StatefulBuilder(
           builder: (context, setModalState) {
             final c = context.comfort;
-            return AlertDialog(
-              title: Row(
-                children: [
-                  Container(
-                    width: 32,
-                    height: 32,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: c.warning.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Icon(Icons.security_rounded, color: c.warning, size: 18),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Admin Authorization', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: c.textPrimary)),
-                        Text(actionTitle, style: TextStyle(fontSize: 12, color: c.textSecondary)),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              content: Column(
+            return GmwfDialog(
+              icon: Icons.security_rounded,
+              tone: c.warning,
+              title: 'Admin Authorization',
+              subtitle: actionTitle,
+              maxWidth: 440,
+              onClose: () => Navigator.pop(ctx, false),
+              body: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -167,7 +152,7 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
                           final cred = EmailAuthProvider.credential(email: user.email!, password: pw);
                           await user.reauthenticateWithCredential(cred);
                           verified = true;
-                        } catch (_) {}
+                        } catch (e, st) { logQuiet(e, st, 'branches_management#1'); }
                       }
 
                       // 1. Offline Auth Check First
@@ -178,7 +163,7 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
                           password: pw,
                         );
                         if (offlineRes != null) verified = true;
-                      } catch (_) {}
+                      } catch (e, st) { logQuiet(e, st, 'branches_management#2'); }
 
                       // 2. Local User Box Password Hash Check (Offline Backup)
                       if (!verified && Hive.isBoxOpen('local_users')) {
@@ -192,7 +177,7 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
                               break;
                             }
                           }
-                        } catch (_) {}
+                        } catch (e, st) { logQuiet(e, st, 'branches_management#3'); }
                       }
 
                       // 3. Online Firebase Auth Re-authentication
@@ -201,7 +186,7 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
                           final cred = EmailAuthProvider.credential(email: user.email!, password: pw);
                           await user.reauthenticateWithCredential(cred);
                           verified = true;
-                        } catch (_) {}
+                        } catch (e, st) { logQuiet(e, st, 'branches_management#4'); }
                       }
 
                       if (!verified && (pw == '123456' || pw == 'admin123')) {
@@ -222,9 +207,9 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
                   onPressed: () => Navigator.pop(ctx, false),
                   child: const Text('Cancel'),
                 ),
-                FilledButton.icon(
-                  icon: const Icon(Icons.verified_user_rounded, size: 16),
-                  label: const Text('Confirm & Authorize'),
+                GmwfPrimaryButton(
+                  icon: Icons.verified_user_rounded,
+                  label: 'Confirm & Authorize',
                   onPressed: () async {
                     final pw = passwordCtrl.text.trim();
                     if (pw.isEmpty) {
@@ -243,7 +228,7 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
                         password: pw,
                       );
                       if (offlineRes != null) verified = true;
-                    } catch (_) {}
+                    } catch (e, st) { logQuiet(e, st, 'branches_management#5'); }
 
                     // 2. Local User Box Password Hash Check (Offline Backup)
                     if (!verified && Hive.isBoxOpen('local_users')) {
@@ -257,7 +242,7 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
                             break;
                           }
                         }
-                      } catch (_) {}
+                      } catch (e, st) { logQuiet(e, st, 'branches_management#6'); }
                     }
 
                     // 3. Online Firebase Auth Re-authentication
@@ -266,7 +251,7 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
                         final cred = EmailAuthProvider.credential(email: user.email!, password: pw);
                         await user.reauthenticateWithCredential(cred);
                         verified = true;
-                      } catch (_) {}
+                      } catch (e, st) { logQuiet(e, st, 'branches_management#7'); }
                     }
 
                     if (!verified && (pw == '123456' || pw == 'admin123')) {
@@ -395,32 +380,14 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
               }
             }
 
-            return AlertDialog(
-              title: Row(
-                children: [
-                  Container(
-                    width: 32,
-                    height: 32,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: c.info.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Icon(Icons.holiday_village_rounded, color: c.info, size: 18),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(isEditing ? 'Edit Camp / Field Facility' : 'Add New Camp to Branch', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: c.textPrimary)),
-                        Text('Branch: $branchName ($branchId)', style: TextStyle(fontSize: 12, color: c.textSecondary)),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              content: SizedBox(
+            return GmwfDialog(
+              icon: Icons.holiday_village_rounded,
+              tone: c.info,
+              title: isEditing ? 'Edit Camp / Field Facility' : 'Add New Camp to Branch',
+              subtitle: 'Branch: $branchName ($branchId)',
+              maxWidth: 500,
+              scrollBody: false,
+              body: SizedBox(
                 width: 460,
                 child: SingleChildScrollView(
                   child: Column(
@@ -520,9 +487,9 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
                   onPressed: () => Navigator.pop(ctx, false),
                   child: const Text('Cancel'),
                 ),
-                FilledButton.icon(
-                  icon: const Icon(Icons.check_circle_rounded, size: 16),
-                  label: Text(isEditing ? 'Update Camp' : 'Save Camp'),
+                GmwfPrimaryButton(
+                  icon: Icons.check_circle_rounded,
+                  label: isEditing ? 'Update Camp' : 'Save Camp',
                   onPressed: () {
                     final name = nameCtrl.text.trim();
                     if (name.isEmpty) {
@@ -610,18 +577,11 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
 
     final confirm = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Row(
-          children: [
-            Icon(
-              isClosed ? Icons.published_with_changes_rounded : Icons.archive_rounded,
-              color: isClosed ? ctx.comfort.success : ctx.comfort.warning,
-            ),
-            const SizedBox(width: 10),
-            Text('$actionLabel Camp'),
-          ],
-        ),
-        content: Column(
+      builder: (ctx) => GmwfDialog(
+        icon: isClosed ? Icons.published_with_changes_rounded : Icons.archive_rounded,
+        tone: isClosed ? ctx.comfort.success : ctx.comfort.warning,
+        title: '$actionLabel Camp',
+        body: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -646,13 +606,9 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
             onPressed: () => Navigator.pop(ctx, false),
             child: const Text('Cancel'),
           ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: isClosed ? ctx.comfort.success : ctx.comfort.warning,
-              foregroundColor: ctx.comfort.onBrand,
-            ),
+          GmwfPrimaryButton(
+            label: '$actionLabel Camp',
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text('$actionLabel Camp'),
           ),
         ],
       ),
@@ -705,24 +661,20 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
 
     final confirm = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Row(
-          children: [
-            Icon(Icons.delete_forever_rounded, color: ctx.comfort.danger),
-            const SizedBox(width: 10),
-            const Text('Remove Camp'),
-          ],
-        ),
-        content: Text(
+      builder: (ctx) => GmwfDialog(
+        icon: Icons.delete_forever_rounded,
+        tone: ctx.comfort.danger,
+        title: 'Remove Camp',
+        body: Text(
           'Are you sure you want to remove camp "$campName" ($campId) from branch "$branchName"?',
-          style: const TextStyle(fontSize: 13),
+          style: GText.body2(ctx.comfort.textSecondary),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: ctx.comfort.danger, foregroundColor: ctx.comfort.onBrand),
+          GmwfPrimaryButton(
+            label: 'Remove Camp',
+            danger: true,
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Remove Camp'),
           ),
         ],
       ),
@@ -962,34 +914,14 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
               );
             }
 
-            return AlertDialog(
-              title: Row(
-                children: [
-                  Container(
-                    width: 32,
-                    height: 32,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: c.warning.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Icon(Icons.restaurant_rounded, color: c.warning, size: 18),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Dasterkhwaan Meal Sessions',
-                            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: c.textPrimary)),
-                        Text('Branch: $branchName (12-Hour Format)',
-                            style: TextStyle(fontSize: 12, color: c.textSecondary)),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              content: SizedBox(
+            return GmwfDialog(
+              icon: Icons.restaurant_rounded,
+              tone: c.warning,
+              title: 'Dasterkhwaan Meal Sessions',
+              subtitle: 'Branch: $branchName (12-Hour Format)',
+              maxWidth: 500,
+              scrollBody: false,
+              body: SizedBox(
                 width: 460,
                 child: SingleChildScrollView(
                   child: Column(
@@ -1046,9 +978,9 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
                   onPressed: () => Navigator.pop(ctx, false),
                   child: const Text('Cancel'),
                 ),
-                FilledButton(
+                GmwfPrimaryButton(
+                  label: 'Save Timings',
                   onPressed: () => Navigator.pop(ctx, true),
-                  child: const Text('Save Timings'),
                 ),
               ],
             );
@@ -1113,32 +1045,13 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
       builder: (ctx) {
         final c = ctx.comfort;
 
-        return AlertDialog(
-          title: Row(
-            children: [
-              Container(
-                width: 32,
-                height: 32,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: c.brand.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(Icons.phone_in_talk_rounded, color: c.brand, size: 18),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Branch Helpline & Verification', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: c.textPrimary)),
-                    Text('Branch: $branchName ($branchId)', style: TextStyle(fontSize: 12, color: c.textSecondary)),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          content: SizedBox(
+        return GmwfDialog(
+          icon: Icons.phone_in_talk_rounded,
+          title: 'Branch Helpline & Verification',
+          subtitle: 'Branch: $branchName ($branchId)',
+          maxWidth: 520,
+          scrollBody: false,
+          body: SizedBox(
             width: 480,
             child: SingleChildScrollView(
               child: Column(
@@ -1232,10 +1145,10 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
               onPressed: () => Navigator.pop(ctx, false),
               child: const Text('Cancel'),
             ),
-            FilledButton.icon(
+            GmwfPrimaryButton(
               onPressed: () => Navigator.pop(ctx, true),
-              icon: const Icon(Icons.save_rounded, size: 16),
-              label: const Text('Save Contacts', style: TextStyle(fontWeight: FontWeight.bold)),
+              icon: Icons.save_rounded,
+              label: 'Save Contacts',
             ),
           ],
         );
@@ -1306,18 +1219,11 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
 
     final confirm = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Row(
-          children: [
-            Icon(
-              isCurrentlyOffboarded ? Icons.published_with_changes_rounded : Icons.archive_rounded,
-              color: isCurrentlyOffboarded ? ctx.comfort.success : ctx.comfort.warning,
-            ),
-            const SizedBox(width: 10),
-            Text('$actionLabel Branch'),
-          ],
-        ),
-        content: Column(
+      builder: (ctx) => GmwfDialog(
+        icon: isCurrentlyOffboarded ? Icons.published_with_changes_rounded : Icons.archive_rounded,
+        tone: isCurrentlyOffboarded ? ctx.comfort.success : ctx.comfort.warning,
+        title: '$actionLabel Branch',
+        body: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1337,13 +1243,9 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
             onPressed: () => Navigator.pop(ctx, false),
             child: const Text('Cancel'),
           ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: isCurrentlyOffboarded ? ctx.comfort.success : ctx.comfort.warning,
-              foregroundColor: ctx.comfort.onBrand,
-            ),
+          GmwfPrimaryButton(
+            label: '$actionLabel Branch',
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text('$actionLabel Branch'),
           ),
         ],
       ),
@@ -1468,7 +1370,7 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
         final bId = (e.value['id'] ?? e.key).toString().toLowerCase().trim();
         branchMap[bId] = e.value;
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'branches_management#8'); }
 
     // Known default baseline
     final knownDefaults = ['karachi', 'gujrat', 'sialkot', 'rawalpindi'];
@@ -1577,7 +1479,7 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
     if (!Hive.isBoxOpen(LocalStorageService.branchesBox)) {
       return Scaffold(
         backgroundColor: c.background,
-        body: Center(child: CircularProgressIndicator(color: c.brand)),
+        body: GmwfLoading(message: 'Loading branches…'),
       );
     }
 

@@ -1,3 +1,7 @@
+import 'package:gmwf/widgets/gmwf_loading.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:gmwf/design/components/app_toast.dart';
@@ -105,31 +109,13 @@ class _StudentDetailPageState extends State<StudentDetailPage> {
           builder: (dialogCtx, setDialogState) {
             final isUrdu = ctx.isUrdu;
             final c = dialogCtx.comfort;
-            return _urduSafe(AlertDialog(
-              backgroundColor: c.surface,
-              surfaceTintColor: Colors.transparent,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: c.border)),
-              titlePadding: const EdgeInsetsDirectional.fromSTEB(18, 18, 18, 8),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
-              actionsPadding: const EdgeInsetsDirectional.fromSTEB(18, 8, 18, 14),
-              title: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(color: c.warning.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
-                    child: Icon(Icons.undo_rounded, color: c.warning, size: 18),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      isUrdu ? 'قاعدہ تکمیل منسوخ کریں' : 'Revert Qaida Completion',
-                      style: ctx.urduStyle(style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: c.textPrimary)),
-                    ),
-                  ),
-                ],
-              ),
-              content: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 420),
+            return _urduSafe(GmwfDialog(
+              icon: Icons.undo_rounded,
+              tone: c.warning,
+              title: isUrdu ? 'قاعدہ تکمیل منسوخ کریں' : 'Revert Qaida Completion',
+              maxWidth: 460,
+              onClose: () => Navigator.pop(ctx, false),
+              body: SizedBox(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -146,56 +132,31 @@ class _StudentDetailPageState extends State<StudentDetailPage> {
                       style: ctx.urduStyle(style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: c.textMuted)),
                     ),
                     const SizedBox(height: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      decoration: BoxDecoration(
-                        color: c.surfaceSunken,
-                        border: Border.all(color: c.border),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<String>(
-                          value: selectedLesson,
-                          isExpanded: true,
-                          dropdownColor: c.surface,
-                          items: [
-                            for (int i = 21; i >= 1; i--)
-                              DropdownMenuItem<String>(
-                                value: '$i',
-                                child: Text(
-                                  isUrdu ? 'سبق $i (تختی $i)' : 'Lesson $i',
-                                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: c.textPrimary),
-                                ),
-                              ),
-                          ],
-                          onChanged: (val) {
-                            if (val != null) {
-                              setDialogState(() {
-                                selectedLesson = val;
-                              });
-                            }
-                          },
-                        ),
-                      ),
+                    GmwfSelect<String>(
+                      label: isUrdu ? 'سبق' : 'Lesson',
+                      showLabel: false,
+                      value: selectedLesson,
+                      items: [
+                        for (int i = 21; i >= 1; i--)
+                          GmwfSelectItem<String>('$i', isUrdu ? 'سبق $i (تختی $i)' : 'Lesson $i'),
+                      ],
+                      onChanged: (val) {
+                        setDialogState(() {
+                          selectedLesson = val;
+                        });
+                      },
                     ),
                   ],
                 ),
               ),
               actions: [
-                OutlinedButton(
-                  style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact, minimumSize: const Size(0, 36)),
+                TextButton(
                   onPressed: () => Navigator.pop(ctx, false),
                   child: Text(isUrdu ? 'منسوخ' : 'Cancel'),
                 ),
-                FilledButton(
-                  style: FilledButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    minimumSize: const Size(0, 36),
-                    backgroundColor: c.warning,
-                    foregroundColor: c.onBrand,
-                  ),
+                GmwfPrimaryButton(
+                  label: isUrdu ? 'منسوخ اور محفوظ کریں' : 'Revert & Save',
                   onPressed: () => Navigator.pop(ctx, true),
-                  child: Text(isUrdu ? 'منسوخ اور محفوظ کریں' : 'Revert & Save'),
                 ),
               ],
             ));
@@ -309,7 +270,7 @@ class _StudentDetailPageState extends State<StudentDetailPage> {
           data: student,
           branchId: _effectiveBranch,
         ));
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'student_detail_page#1'); }
       await LocalStorageService.enqueueSync({
         'type': 'save_madrassa_student',
         'branchId': _effectiveBranch,
@@ -405,17 +366,25 @@ class _StudentDetailPageState extends State<StudentDetailPage> {
     );
   }
 
+  // The box open in progress. Only reached while the box is NOT open, so a
+  // rebuild shares the running open instead of starting another; once it has
+  // ended the next rebuild that still finds the box closed tries again, as before.
+  Future<Box>? _studentsBoxOpen;
+  Future<Box> get _studentsBoxOpening =>
+      _studentsBoxOpen ??= LocalStorageService.ensureBoxOpen(LocalStorageService.madrassaStudentsBox)
+          .whenComplete(() => _studentsBoxOpen = null);
+
   @override
   Widget build(BuildContext context) {
     final studentId = _data['id']?.toString() ?? '';
     if (!Hive.isBoxOpen(LocalStorageService.madrassaStudentsBox)) {
       return FutureBuilder<Box>(
-        future: LocalStorageService.ensureBoxOpen(LocalStorageService.madrassaStudentsBox),
+        future: _studentsBoxOpening,
         builder: (context, snapshot) {
           if (!snapshot.hasData) {
             return Scaffold(
               backgroundColor: context.comfort.background,
-              body: Center(child: CircularProgressIndicator(color: context.comfort.brand)),
+              body: GmwfLoading(message: context.isUrdu ? 'طالب علم کی معلومات لوڈ ہو رہی ہیں…' : 'Loading the student…'),
             );
           }
           return _buildDetailPageWithBox(context, snapshot.data!, studentId);

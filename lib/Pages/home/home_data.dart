@@ -5,6 +5,7 @@
 // Same pipeline as before: local Hive figures first (instant), then the
 // cloud-merged ones.
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -58,7 +59,7 @@ class HomeSnapshot extends ChangeNotifier {
       if (_key != key) return;
       _cloudLoaded = true;
       _set(d);
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'home_data#1'); }
   }
 
   /// Cloud-merged refetch (Refresh button, pull to refresh).

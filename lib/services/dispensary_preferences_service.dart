@@ -1,3 +1,4 @@
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 import 'cloud/lan_firestore_gate.dart';
 import 'package:flutter/foundation.dart';
@@ -38,7 +39,7 @@ class DispensaryPreferencesService {
           return activeUser.toString().trim().toLowerCase().replaceAll(RegExp(r'[^a-zA-Z0-9_]'), '_');
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'dispensary_preferences_service#1'); }
 
     try {
       final user = FirebaseAuth.instance.currentUser;
@@ -48,7 +49,7 @@ class DispensaryPreferencesService {
       if (user != null && user.email != null && user.email!.isNotEmpty) {
         return user.email!.trim().toLowerCase().replaceAll(RegExp(r'[^a-zA-Z0-9_]'), '_');
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'dispensary_preferences_service#2'); }
 
     return 'default_guest';
   }
@@ -77,7 +78,7 @@ class DispensaryPreferencesService {
         final val = box.get(key);
         if (val is bool) return val;
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'dispensary_preferences_service#3'); }
     return false;
   }
 
@@ -129,7 +130,7 @@ class DispensaryPreferencesService {
         final val = box.get(key);
         if (val is bool) return val;
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'dispensary_preferences_service#4'); }
     return true;
   }
 
@@ -232,7 +233,7 @@ class DispensaryPreferencesService {
         final val = box.get(key);
         if (val is String && val.trim().isNotEmpty) return val.trim();
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'dispensary_preferences_service#5'); }
     return paneLayoutTokensReceptionDispense;
   }
 

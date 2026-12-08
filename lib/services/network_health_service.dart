@@ -1,5 +1,6 @@
 // lib/services/network_health_service.dart
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 import 'dart:io';
 import 'package:connectivity_plus/connectivity_plus.dart';
@@ -108,7 +109,7 @@ class NetworkHealthService {
         if (resp.statusCode == 204 || resp.statusCode == 200) {
           ok = true;
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'network_health_service#1'); }
 
       // 2. DNS resolve probe to google.com / cloudflare.com
       if (!ok) {
@@ -117,7 +118,7 @@ class NetworkHealthService {
           if (res.isNotEmpty && res[0].rawAddress.isNotEmpty) {
             ok = true;
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'network_health_service#2'); }
       }
 
       // 3. Socket probe: Cloudflare 1.1.1.1 HTTPS (port 443) fallback

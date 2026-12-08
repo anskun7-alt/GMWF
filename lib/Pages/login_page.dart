@@ -1,4 +1,5 @@
 // lib/pages/login_page.dart
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/branch_records.dart';
 import '../utils/ui_stall_monitor.dart';
 import 'dart:async';
@@ -164,20 +165,20 @@ class _LoginPageState extends State<LoginPage> {
     try {
       final result = await Connectivity().checkConnectivity().timeout(const Duration(milliseconds: 1000));
       hasInterface = result.any((r) => r != ConnectivityResult.none);
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'login_page#1'); }
 
     // 2. Direct DNS probes to Google and Firebase with realistic mobile cellular timeouts
     try {
       final lookup = await InternetAddress.lookup('google.com')
           .timeout(const Duration(milliseconds: 2500));
       if (lookup.isNotEmpty && lookup[0].rawAddress.isNotEmpty) return true;
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'login_page#2'); }
 
     try {
       final lookup = await InternetAddress.lookup('firebase.google.com')
           .timeout(const Duration(milliseconds: 2500));
       if (lookup.isNotEmpty && lookup[0].rawAddress.isNotEmpty) return true;
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'login_page#3'); }
 
     // 3. If an active network interface (Wi-Fi or Mobile Cellular) is detected,
     // default to online so Firebase Auth can operate directly with its own timeout
@@ -368,7 +369,7 @@ class _LoginPageState extends State<LoginPage> {
               authException = null;
               debugPrint('[LoginPage] ✅ Successfully authenticated via alternate domain: $altEmail');
               break;
-            } catch (_) {}
+            } catch (e, st) { logQuiet(e, st, 'login_page#4'); }
           }
         }
         // Typed an email the profile records differently: try the profile's one too.
@@ -380,7 +381,7 @@ class _LoginPageState extends State<LoginPage> {
                 .timeout(const Duration(seconds: 12));
             email = profileEmail;
             authException = null;
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'login_page#5'); }
         }
       } on TimeoutException {
         // Android can spend longer than 12 s on app verification before the
@@ -485,7 +486,7 @@ class _LoginPageState extends State<LoginPage> {
               'accountStatus': 'active',
               'updatedAt': FieldValue.serverTimestamp(),
             }, SetOptions(merge: true)).catchError((_) {});
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'login_page#6'); }
         }
 
         final currentStatus = (activeUser['status'] ?? activeUser['accountStatus'] ?? 'active').toString().toLowerCase().trim();
@@ -711,7 +712,7 @@ class _LoginPageState extends State<LoginPage> {
               }
             }
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'login_page#7'); }
       }
 
       if (fsUser == null) return false;
@@ -1367,7 +1368,7 @@ class _LoginPageState extends State<LoginPage> {
         final id = (v['id'] ?? v['branchId'] ?? '').toString().trim().toLowerCase();
         if (id.isNotEmpty && !id.contains(' ') && id != 'null' && id != 'all' && id != 'global') ids.add(id);
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'login_page#8'); }
     return ids.toList();
   }
 
@@ -1516,7 +1517,7 @@ class _LoginPageState extends State<LoginPage> {
             }
           }
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'login_page#9'); }
     }
 
     // 4. Specializations & Student IDs
@@ -1657,7 +1658,7 @@ class _LoginPageState extends State<LoginPage> {
           return local;
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'login_page#10'); }
 
     // 2. Targeted Firestore queries on root /users and collectionGroup fallback (at most 2-4 targeted reads)
     try {
@@ -1966,7 +1967,7 @@ class _LoginPageState extends State<LoginPage> {
         }
         return resolved;
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'login_page#11'); }
 
     // 4. Check OfflineAuthService cached user data
     try {
@@ -1995,7 +1996,7 @@ class _LoginPageState extends State<LoginPage> {
           return restored;
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'login_page#12'); }
 
     // 4.5 Check pending sync queue for newly created/registered user profiles
     try {
@@ -2501,7 +2502,7 @@ class _LoginPageState extends State<LoginPage> {
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'login_page#13'); }
 
     return null;
   }

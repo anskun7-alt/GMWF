@@ -11,6 +11,7 @@
 // - Only when the preference actually changes, enqueues ONE tiny write through the
 //   existing sync queue (`sync_box` / `SyncService`, type `save_user_preference`).
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -65,7 +66,7 @@ class AddMedicineModeService {
           return _normalizeKey(activeUser.toString());
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'add_medicine_mode_service#1'); }
 
     try {
       final user = FirebaseAuth.instance.currentUser;
@@ -75,7 +76,7 @@ class AddMedicineModeService {
       if (user != null && user.email != null && user.email!.isNotEmpty) {
         return _normalizeKey(user.email!);
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'add_medicine_mode_service#2'); }
 
     return 'default_guest';
   }
@@ -96,11 +97,11 @@ class AddMedicineModeService {
           if (id.isNotEmpty) return id;
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'add_medicine_mode_service#3'); }
     try {
       final uid = FirebaseAuth.instance.currentUser?.uid.trim() ?? '';
       if (uid.isNotEmpty) return uid;
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'add_medicine_mode_service#4'); }
     return '';
   }
 

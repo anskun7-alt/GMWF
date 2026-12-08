@@ -1,5 +1,6 @@
 // lib/widgets/camp_selector_chip.dart
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -59,7 +60,7 @@ class _CampSelectorChipState extends State<CampSelectorChip> {
           final cb = box.get('current_branch_id')?.toString();
           if (cb != null && cb.isNotEmpty) return cb;
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'camp_selector_chip#1'); }
       return null;
     })();
 
@@ -98,7 +99,7 @@ class _CampSelectorChipState extends State<CampSelectorChip> {
             return CampSessionService.getAssignedCamps(Map<String, dynamic>.from(uData));
           }
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'camp_selector_chip#2'); }
       return CampSessionService.getAssignedCampsFromHive();
     })();
 
@@ -110,7 +111,7 @@ class _CampSelectorChipState extends State<CampSelectorChip> {
             return CampSessionService.getMatchingScheduledCamps(Map<String, dynamic>.from(uData));
           }
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'camp_selector_chip#3'); }
       return <String>[];
     })();
 

@@ -7,6 +7,7 @@
 // Imports palette constants from cook_dialog.dart
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../models/stock_item.dart';
@@ -142,14 +143,14 @@ void showAddStockDialog(
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: DropdownButtonFormField<String>(
-                    initialValue: unit,
-                    decoration: kInputDeco('Unit', Icons.straighten, ctx),
-                    items: units
-                        .map((u) => DropdownMenuItem(
-                            value: u, child: Text(u)))
-                        .toList(),
-                    onChanged: (v) => setModal(() => unit = v!),
+                  child: GmwfSelect<String>(
+                    label: 'Unit',
+                    icon: Icons.straighten,
+                    value: unit,
+                    expand: true,
+                    height: 44,
+                    items: [for (final u in units) GmwfSelectItem(u, u)],
+                    onChanged: (v) => setModal(() => unit = v),
                   ),
                 ),
               ]),

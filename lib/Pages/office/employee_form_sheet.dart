@@ -8,7 +8,10 @@
 
 import 'package:gmwf/widgets/person_match_suggest.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
+import 'package:gmwf/widgets/photo_viewer.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:collection/collection.dart';
@@ -313,7 +316,17 @@ void openEmployeeFormSheet(
                             children: [
                               Stack(
                                 children: [
-                                  Container(
+                                  GestureDetector(
+                                    // A saved photo opens full size (Change photo is inside).
+                                    onTap: (selectedProfileFile == null &&
+                                            existingProfileUrl != null &&
+                                            existingProfileUrl!.isNotEmpty)
+                                        ? () => GmwfPhotoViewer.show(ctx,
+                                            source: existingProfileUrl!,
+                                            title: 'Employee photo',
+                                            onChange: pickProfilePhoto)
+                                        : pickProfilePhoto,
+                                    child: Container(
                                     width: 64,
                                     height: 64,
                                     decoration: BoxDecoration(
@@ -335,6 +348,7 @@ void openEmployeeFormSheet(
                                               : null,
                                     ),
                                     child: !hasPhoto ? Icon(GIcons.profile, size: 32, color: c.textMuted) : null,
+                                  ),
                                   ),
                                   PositionedDirectional(
                                     bottom: 0,
@@ -687,25 +701,22 @@ void openEmployeeFormSheet(
                           label: Text('Transfer Branch', style: GText.label(c.brand)),
                         ),
                     ],
-                    child: DropdownButtonFormField<String>(
+                    child: GmwfSelect<String?>(
+                      label: 'Branch',
+                      showLabel: false,
+                      icon: GIcons.branch,
                       value: selectedBranchId,
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        isDense: true,
-                        prefixIcon: Icon(GIcons.branch, size: 18),
-                      ),
-                      style: GText.body2(c.textPrimary),
+                      expand: true,
+                      height: 44,
+                      menuWidth: 340,
                       items: branchDropdownItems.map((id) {
                         if (id == '+ Add Custom Branch...') {
-                          return DropdownMenuItem(
-                            value: '+ Add Custom Branch...',
-                            child: Text('+ Add Custom Branch...', style: GText.body2Bold(c.brand)),
-                          );
+                          return const GmwfSelectItem<String?>('+ Add Custom Branch...', '+ Add Custom Branch...');
                         }
                         final b = allBranches.firstWhereOrNull((x) => x['id'] == id);
                         String name = b?['name']?.toString() ?? id;
                         if (id == 'karachi-1' || id == 'karachi1') name = 'Karachi';
-                        return DropdownMenuItem(value: id, child: Text('$name ($id)', overflow: TextOverflow.ellipsis));
+                        return GmwfSelectItem<String?>(id, '$name ($id)');
                       }).toList(),
                       onChanged: (val) {
                         if (val == '+ Add Custom Branch...') {
@@ -1317,19 +1328,14 @@ void openEmployeeFormSheet(
                                     // Camp selector
                                     Expanded(
                                       flex: 3,
-                                      child: DropdownButtonFormField<String>(
-                                        value: availableCamps.contains(s['camp']) ? s['camp'] : availableCamps.first,
-                                        isExpanded: true,
-                                        decoration: const InputDecoration(
-                                          labelText: 'Camp',
-                                          isDense: true,
-                                          contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                                        ),
-                                        style: GText.caption(c.textPrimary),
-                                        items: availableCamps.map((camp) => DropdownMenuItem(value: camp, child: Text(camp, overflow: TextOverflow.ellipsis))).toList(),
-                                        onChanged: (val) {
-                                          if (val != null) setState(() => s['camp'] = val);
-                                        },
+                                      child: GmwfSelect<String>(
+                                        label: 'Camp',
+                                        showLabel: false,
+                                        value: availableCamps.contains(s['camp']) ? s['camp']! : availableCamps.first,
+                                        expand: true,
+                                        height: 40,
+                                        items: [for (final camp in availableCamps) GmwfSelectItem(camp, camp)],
+                                        onChanged: (val) => setState(() => s['camp'] = val),
                                       ),
                                     ),
                                     const SizedBox(width: 6),
@@ -1614,24 +1620,21 @@ void openEmployeeFormSheet(
                       spacing: isNarrow ? Gsp.sp2 + 2 : 0,
                       children: [
                         Expanded(
-                          child: DropdownButtonFormField<String>(
-                            initialValue: supervisorRole,
-                            isExpanded: true,
-                            decoration: const InputDecoration(
-                              labelText: 'Reports To (Supervisor)',
-                              prefixIcon: Icon(Icons.supervisor_account_rounded, size: 18),
-                              contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                            ),
+                          child: GmwfSelect<String>(
+                            label: 'Reports to',
+                            icon: Icons.supervisor_account_rounded,
+                            value: supervisorRole,
+                            hint: 'Choose…',
+                            expand: true,
+                            height: 44,
                             items: const [
-                              DropdownMenuItem(value: SupervisorRoles.hqManager, child: Text('HQ Manager')),
-                              DropdownMenuItem(value: SupervisorRoles.branchManager, child: Text('Branch Manager')),
-                              DropdownMenuItem(value: SupervisorRoles.principal, child: Text('Principal (Madrassa)')),
-                              DropdownMenuItem(value: SupervisorRoles.schoolPrincipal, child: Text('School Principal')),
-                              DropdownMenuItem(value: SupervisorRoles.chairman, child: Text('Chairman')),
+                              GmwfSelectItem(SupervisorRoles.hqManager, 'HQ Manager'),
+                              GmwfSelectItem(SupervisorRoles.branchManager, 'Branch Manager'),
+                              GmwfSelectItem(SupervisorRoles.principal, 'Principal (Madrassa)'),
+                              GmwfSelectItem(SupervisorRoles.schoolPrincipal, 'School Principal'),
+                              GmwfSelectItem(SupervisorRoles.chairman, 'Chairman'),
                             ],
-                            onChanged: (val) {
-                              if (val != null) setState(() => supervisorRole = val);
-                            },
+                            onChanged: (val) => setState(() => supervisorRole = val),
                           ),
                         ),
                         Expanded(
@@ -2134,116 +2137,82 @@ void openEmployeeFormSheet(
               if (!isSaving) setState(() => currentStep = idx);
             }
 
-            return Dialog(
-              insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-              clipBehavior: Clip.antiAlias,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 780, maxHeight: 780),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // Header
-                    _erpDialogHeader(
-                      ctx,
-                      icon: GIcons.employee,
-                      title: isEdit ? 'Edit Employee Profile' : 'Add New Employee',
-                      subtitle: 'Instant local save with automated server sync',
-                      onClose: isSaving ? null : () => Navigator.pop(dialogContext),
-                    ),
-
-                    // Step tabs
-                    Container(
-                      padding: const EdgeInsetsDirectional.only(start: Gsp.sp3, end: Gsp.sp3),
-                      decoration: BoxDecoration(
-                        color: c.surfaceSunken,
-                        border: Border(bottom: BorderSide(color: c.border)),
-                      ),
-                      child: OfficeErpTabs(
-                        labels: const ['1. Personal', '2. Job & Pay', '3. Bank & Schedule'],
-                        icons: [
-                          currentStep > 0 ? GIcons.checkCircle : GIcons.profile,
-                          currentStep > 1 ? GIcons.checkCircle : GIcons.employee,
-                          GIcons.bank,
-                        ],
-                        selected: currentStep,
-                        onChanged: goToStep,
-                      ),
-                    ),
-
-                    // Scrollable step body
-                    Expanded(
-                      child: SingleChildScrollView(
-                        padding: const EdgeInsets.fromLTRB(Gsp.sp5, Gsp.sp4, Gsp.sp5, Gsp.sp1),
-                        child: AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 200),
-                          child: currentStep == 0
-                              ? buildPersonalStep()
-                              : (currentStep == 1 ? buildJobStep() : buildBankAndScheduleStep()),
-                        ),
-                      ),
-                    ),
-
-                    // Footer: back / cancel · next · save
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: Gsp.sp5, vertical: Gsp.sp3),
-                      decoration: BoxDecoration(
-                        border: Border(top: BorderSide(color: c.border)),
-                      ),
-                      child: Row(
-                        children: [
-                          if (currentStep > 0)
-                            OutlinedButton.icon(
-                              icon: const Icon(GIcons.back, size: 16),
-                              label: const Text('Back'),
-                              onPressed: isSaving ? null : () => setState(() => currentStep--),
-                            )
-                          else
-                            TextButton(
-                              onPressed: isSaving ? null : () => Navigator.pop(dialogContext),
-                              child: const Text('Cancel'),
-                            ),
-                          const Spacer(),
-                          if (currentStep < 2) ...[
-                            OutlinedButton(
-                              onPressed: () {
-                                if (currentStep == 0 && nameController.text.trim().isEmpty) {
-                                  showCustomSnackBar(ctx, 'Please enter the employee name to continue.', error: true);
-                                  return;
-                                }
-                                setState(() => currentStep++);
-                              },
-                              child: const Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text('Next Step'),
-                                  SizedBox(width: Gsp.sp2),
-                                  Icon(GIcons.forward, size: 16),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: Gsp.sp2),
-                          ],
-                          FilledButton.icon(
-                            icon: isSaving
-                                ? SizedBox(
-                                    width: 16,
-                                    height: 16,
-                                    child: CircularProgressIndicator(strokeWidth: 2, color: c.onBrand),
-                                  )
-                                : const Icon(GIcons.checkCircle, size: 18),
-                            label: Text(
-                              isSaving
-                                  ? 'Saving & Syncing...'
-                                  : (isEdit ? 'Update Employee' : 'Save Employee'),
-                            ),
-                            onPressed: isSaving ? null : handleSave,
-                          ),
-                        ],
-                      ),
-                    ),
+            // Shared app dialog shell. Close does nothing while saving
+            // (the old Close button was switched off then).
+            return GmwfDialog(
+              icon: GIcons.employee,
+              title: isEdit ? 'Edit Employee Profile' : 'Add New Employee',
+              subtitle: 'Instant local save with automated server sync',
+              maxWidth: 780,
+              maxHeight: 780,
+              fillHeight: true,
+              onClose: () {
+                if (!isSaving) Navigator.pop(dialogContext);
+              },
+              // Step tabs
+              belowHeader: Container(
+                color: c.surfaceSunken,
+                padding: const EdgeInsetsDirectional.only(start: Gsp.sp3, end: Gsp.sp3),
+                child: OfficeErpTabs(
+                  labels: const ['1. Personal', '2. Job & Pay', '3. Bank & Schedule'],
+                  icons: [
+                    currentStep > 0 ? GIcons.checkCircle : GIcons.profile,
+                    currentStep > 1 ? GIcons.checkCircle : GIcons.employee,
+                    GIcons.bank,
                   ],
+                  selected: currentStep,
+                  onChanged: goToStep,
                 ),
               ),
+              // Scrollable step body
+              bodyPadding: const EdgeInsets.fromLTRB(Gsp.sp5, Gsp.sp4, Gsp.sp5, Gsp.sp1),
+              body: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 200),
+                child: currentStep == 0
+                    ? buildPersonalStep()
+                    : (currentStep == 1 ? buildJobStep() : buildBankAndScheduleStep()),
+              ),
+              // Footer: back / cancel · next · save
+              footerLeading: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: currentStep > 0
+                    ? OutlinedButton.icon(
+                        icon: const Icon(GIcons.back, size: 16),
+                        label: const Text('Back'),
+                        onPressed: isSaving ? null : () => setState(() => currentStep--),
+                      )
+                    : TextButton(
+                        onPressed: isSaving ? null : () => Navigator.pop(dialogContext),
+                        child: const Text('Cancel'),
+                      ),
+              ),
+              actions: [
+                if (currentStep < 2)
+                  OutlinedButton(
+                    onPressed: () {
+                      if (currentStep == 0 && nameController.text.trim().isEmpty) {
+                        showCustomSnackBar(ctx, 'Please enter the employee name to continue.', error: true);
+                        return;
+                      }
+                      setState(() => currentStep++);
+                    },
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text('Next Step'),
+                        SizedBox(width: Gsp.sp2),
+                        Icon(GIcons.forward, size: 16),
+                      ],
+                    ),
+                  ),
+                GmwfPrimaryButton(
+                  label: isEdit ? 'Update Employee' : 'Save Employee',
+                  icon: GIcons.checkCircle,
+                  busy: isSaving,
+                  busyLabel: 'Saving & Syncing...',
+                  onPressed: handleSave,
+                ),
+              ],
             );
           },
         ),
@@ -2295,61 +2264,7 @@ Widget _formSection(
   );
 }
 
-/// Dialog header of the offboard_dialog shell: tone tile, title, subtitle, close.
-Widget _erpDialogHeader(
-  BuildContext context, {
-  required IconData icon,
-  required String title,
-  String? subtitle,
-  Color? tone,
-  VoidCallback? onClose,
-  bool showClose = true,
-}) {
-  final c = context.comfort;
-  final t = tone ?? c.brand;
-  return Container(
-    padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 12, 14),
-    decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          width: 32,
-          height: 32,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: t.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Icon(icon, color: t, size: 18),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary),
-              ),
-              if (subtitle != null) ...[
-                const SizedBox(height: 2),
-                Text(subtitle, style: GText.caption(c.textSecondary)),
-              ],
-            ],
-          ),
-        ),
-        if (showClose)
-          IconButton(
-            onPressed: onClose,
-            icon: Icon(GIcons.close, color: c.textSecondary),
-          ),
-      ],
-    ),
-  );
-}
-
-/// Small dialog on the offboard_dialog shell: header · scrolling body · footer.
+/// Small dialog on the shared app dialog shell: header · scrolling body · footer.
 Widget _erpDialog(
   BuildContext context, {
   required IconData icon,
@@ -2362,45 +2277,16 @@ Widget _erpDialog(
   bool showClose = true,
   VoidCallback? onClose,
 }) {
-  final c = context.comfort;
-  return Dialog(
-    insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-    clipBehavior: Clip.antiAlias,
-    child: ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: maxWidth, maxHeight: 720),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _erpDialogHeader(
-            context,
-            icon: icon,
-            title: title,
-            subtitle: subtitle,
-            tone: tone,
-            showClose: showClose,
-            onClose: onClose ?? () => Navigator.pop(context),
-          ),
-          Flexible(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(20),
-              child: body,
-            ),
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-            decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
-            child: Wrap(
-              alignment: WrapAlignment.end,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 12,
-              runSpacing: 8,
-              children: actions,
-            ),
-          ),
-        ],
-      ),
-    ),
+  return GmwfDialog(
+    icon: icon,
+    tone: tone,
+    title: title,
+    subtitle: subtitle,
+    maxWidth: maxWidth,
+    showClose: showClose,
+    onClose: onClose ?? () => Navigator.pop(context),
+    body: body,
+    actions: actions,
   );
 }
 
@@ -2515,7 +2401,12 @@ Widget _buildMediaPickerRow({
     padding: const EdgeInsets.symmetric(vertical: Gsp.sp2),
     child: Row(
       children: [
-        Container(
+        GestureDetector(
+          // A saved picture opens full size.
+          onTap: (selectedFile == null && existingUrl != null && existingUrl.isNotEmpty)
+              ? () => GmwfPhotoViewer.show(context, source: existingUrl, title: label, onChange: onPick)
+              : null,
+          child: Container(
           width: 44,
           height: 44,
           decoration: BoxDecoration(
@@ -2534,6 +2425,7 @@ Widget _buildMediaPickerRow({
                 : null,
           ),
           child: !hasImage ? Icon(GIcons.image, color: c.textMuted, size: 18) : null,
+        ),
         ),
         const SizedBox(width: Gsp.sp3),
         Expanded(
@@ -2638,21 +2530,18 @@ void _showBranchTransferDialog({
                         children: [
                           Text('Destination Branch', style: GText.caption(c.textMuted)),
                           const SizedBox(height: 2),
-                          DropdownButton<String>(
+                          GmwfSelect<String>(
+                            label: 'Destination branch',
+                            showLabel: false,
                             value: targetBranchId,
-                            isDense: true,
-                            isExpanded: true,
-                            underline: const SizedBox.shrink(),
-                            style: GText.body2Bold(c.brand),
+                            expand: true,
                             items: branches.map((b) {
                               final id = b['id']?.toString() ?? '';
                               String name = b['name']?.toString() ?? id;
                               if (id == 'karachi-1' || id == 'karachi1') name = 'Karachi';
-                              return DropdownMenuItem(value: id, child: Text('$name ($id)', overflow: TextOverflow.ellipsis));
+                              return GmwfSelectItem<String>(id, '$name ($id)');
                             }).toList(),
-                            onChanged: (val) {
-                              if (val != null) setDlgState(() => targetBranchId = val);
-                            },
+                            onChanged: (val) => setDlgState(() => targetBranchId = val),
                           ),
                         ],
                       ),
@@ -2735,10 +2624,12 @@ Future<(String, DateTime)?> showSalaryChangeDialog(BuildContext context, {requir
     context: context,
     builder: (ctx) => StatefulBuilder(builder: (ctx, setS) {
       final c = ctx.comfort;
-      return AlertDialog(
-        title: Text(up ? 'Salary increment' : 'Salary decrement'),
-        content: SizedBox(
-          width: 420,
+      return GmwfDialog(
+        icon: GIcons.money,
+        tone: up ? c.success : c.danger,
+        title: up ? 'Salary increment' : 'Salary decrement',
+        maxWidth: 460,
+        body: SizedBox(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Text('Rs ${fmt.format(oldSalary)}  →  Rs ${fmt.format(newSalary)}', style: GText.h3(c.textPrimary)),
             Text('${up ? '+' : '−'} Rs ${fmt.format(diff)} per month', style: GText.body2(up ? c.success : c.danger)),
@@ -2764,11 +2655,11 @@ Future<(String, DateTime)?> showSalaryChangeDialog(BuildContext context, {requir
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          FilledButton(
+          GmwfPrimaryButton(
+            label: 'Save change',
             onPressed: () {
               if (reasonC.text.trim().length >= 3) Navigator.pop(ctx, (reasonC.text.trim(), effective));
             },
-            child: const Text('Save change'),
           ),
         ],
       );

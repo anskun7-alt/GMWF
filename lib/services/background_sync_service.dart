@@ -8,6 +8,7 @@
 // alive, to run the upload pass and waits for it. Only when no app isolate exists (the app
 // was closed or killed) does the job open the boxes itself, as the only isolate using them.
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 import 'dart:io' show Platform;
 import 'dart:isolate';
@@ -184,7 +185,7 @@ class BackgroundSyncService {
       // Flush and release the files before Android ends this process.
       try {
         await Hive.close();
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'background_sync_service#1'); }
     }
   }
 }

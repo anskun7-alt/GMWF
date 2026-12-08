@@ -177,9 +177,12 @@ void main() {
         }
       }
 
-      // Driver template has 11 possible points; 10.5 approved
-      expect(sheet1.possiblePoints, 11.0);
-      expect(sheet1.approvedPoints, 10.5);
+      // A working day is 100 points shared equally by its tasks (2026-12-08);
+      // safe driving got 1.5 of its 2 typed points = 75 % of its share.
+      final n = sheet1.tasks.length;
+      final expectedApproved = 100.0 / n * (n - 0.25);
+      expect(sheet1.possiblePoints, 100.0);
+      expect(sheet1.approvedPoints, closeTo(expectedApproved, 1e-9));
 
       // Leave day should contribute 0 possible and 0 approved
       final leaveSheet = DutyRules.buildDailySheet(
@@ -199,17 +202,19 @@ void main() {
       );
 
       expect(summary.workingDaysCount, 1);
-      expect(summary.approvedPoints, 10.5);
-      expect(summary.possiblePoints, 11.0);
-      // 10.5 / 11 = 95.4545% -> 10% increment -> 44,000
-      expect(summary.performancePercent, closeTo(95.45, 0.01));
-      expect(summary.percentageDrop, closeTo(4.55, 0.01));
-      expect(summary.currentIncrementPercent, 10.0);
+      expect(summary.taskCount, n);
+      expect(summary.approvedPoints, closeTo(expectedApproved, 1e-9));
+      expect(summary.possiblePoints, 100.0);
+      final pct = expectedApproved;
+      expect(summary.performancePercent, closeTo(pct, 0.01));
+      expect(summary.percentageDrop, closeTo(100 - pct, 0.01));
+      final inc = DutyRules.incrementPercentForScore(pct);
+      expect(summary.currentIncrementPercent, inc);
       expect(summary.currentSalary, 40000);
-      expect(summary.potentialNextYearSalary, 44000);
+      expect(summary.potentialNextYearSalary, closeTo(40000 * (1 + inc / 100), 0.01));
+      expect(summary.incrementAmount, closeTo(40000 * inc / 100, 0.01));
       expect(summary.missedTasks.first.dutyId, 'driver_safe_driving');
-      expect(summary.nextTier?.requiredPercent, 96.0);
-      expect(summary.nextTier?.incrementPercent, 12.0);
+      expect(summary.missedTasks.first.missedPoints, closeTo(100.0 / n * 0.25, 1e-9));
     });
 
     test('revoking an approved task removes its points and keeps audit log', () {
@@ -226,7 +231,8 @@ void main() {
         actorId: 'hq1',
         actorRole: SupervisorRoles.hqManager,
       );
-      expect(sheet.approvedPoints, 1.0);
+      // Two tasks: one approved = half of the day's 100.
+      expect(sheet.approvedPoints, 50.0);
 
       sheet = DutyRules.reviewTask(
         sheet: sheet,
@@ -335,8 +341,56 @@ void main() {
       );
       final restored = DailyDutySheet.fromMap(sheet.toMap());
       expect(restored.id, sheet.id);
-      expect(restored.approvedPoints, 1.0);
+      expect(restored.approvedPoints, 100.0);
       expect(restored.tasks.first.dutyTitleUr, 'وقت پر حاضری');
+    });
+  });
+
+  group('Equal shares per day (user, 2026-12-08)', () {
+    DailyDutySheet day(String date, int tasks, int approved) => DailyDutySheet(
+          id: 'e_$date',
+          employeeId: 'e',
+          branchId: 'hq',
+          date: date,
+          tasks: [
+            for (var i = 0; i < tasks; i++)
+              DutyTaskClaim(
+                dutyId: 't$i',
+                dutyTitleEn: 'Task $i',
+                dutyTitleUr: 'Task $i',
+                // Typed points no longer matter for the score.
+                maxPoints: i == 0 ? 5.0 : 1.0,
+                claimedDone: i < approved,
+                status: i < approved ? DutyApprovalStatus.approved : DutyApprovalStatus.pending,
+                approvedPoints: i < approved ? (i == 0 ? 5.0 : 1.0) : 0.0,
+              ),
+          ],
+          updatedAt: DateTime(2026, 12, 1),
+        );
+
+    test('few or many tasks: all done = 100 %, the salary decides the rupees', () {
+      final few = DutyRules.evaluateYearPerformance(sheets: [day('2026-12-01', 3, 3)], currentSalary: 20000);
+      final many = DutyRules.evaluateYearPerformance(sheets: [day('2026-12-01', 10, 10)], currentSalary: 70000);
+      expect(few.performancePercent, 100.0);
+      expect(many.performancePercent, 100.0);
+      expect(few.incrementAmount, 4000.0);
+      expect(many.incrementAmount, 14000.0);
+      expect(few.tasksPerDay, 3);
+      expect(many.tasksPerDay, 10);
+    });
+
+    test('every task weighs the same, every day weighs the same; empty days do not count', () {
+      // Day 1: 3 of 4 = 75; day 2: 1 of 2 = 50; day 3: no tasks.
+      final s = DutyRules.evaluateYearPerformance(
+        sheets: [day('2026-12-01', 4, 3), day('2026-12-02', 2, 1), day('2026-12-03', 0, 0)],
+        currentSalary: 30000,
+      );
+      expect(s.workingDaysCount, 2);
+      expect(s.performancePercent, closeTo(62.5, 1e-9));
+      expect(s.currentIncrementPercent, 0.0);
+      expect(s.potentialNextYearSalary, 30000.0, reason: 'no decrease below 90 %');
+      final none = DutyRules.evaluateYearPerformance(sheets: [day('2026-12-03', 0, 0)], currentSalary: 30000);
+      expect(none.hasData, isFalse);
     });
   });
 }

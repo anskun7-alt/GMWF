@@ -4,6 +4,7 @@
 // Includes term subject marks, overall percentage/GPA/rank, and compulsory
 // bimonthly event participation (flagging any absences — report-only).
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart' show rootBundle;
@@ -50,7 +51,7 @@ abstract final class SchoolReportCardPdf {
       try {
         final data = await rootBundle.load('assets/logo/gmwf-1.webp');
         logo = pw.MemoryImage(data.buffer.asUint8List());
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'grade_report_pdf#1'); }
     }
 
     for (final r in reports) {

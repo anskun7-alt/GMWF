@@ -12,6 +12,7 @@
 // Nothing here blocks the UI: the queue is read in slices with pauses in between, and the
 // upload itself is the normal SyncService pass.
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -258,7 +259,7 @@ class HourlyDispensarySync {
         if (id == null || id.isEmpty) continue;
         out[id] = (out[id] ?? 0) + _delta(v);
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'hourly_dispensary_sync#1'); }
     return out;
   }
 }

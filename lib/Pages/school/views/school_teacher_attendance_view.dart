@@ -7,6 +7,8 @@
 // both keep their marks (before, the whole day was overwritten).
 // Holidays, weekly days off and future days cannot be marked.
 
+import 'package:gmwf/widgets/gmwf_dialog.dart';
+import 'package:gmwf/widgets/gmwf_loading.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
@@ -54,16 +56,13 @@ class _SchoolTeacherAttendanceViewState extends State<SchoolTeacherAttendanceVie
 
   Future<bool> _confirmDiscard() async {
     if (_changes.isEmpty) return true;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Unsaved marks'),
-        content: Text('${_changes.length} unsaved ${_changes.length == 1 ? 'mark' : 'marks'}. Discard them?'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep editing')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Discard')),
-        ],
-      ),
+    final ok = await confirmGmwf(
+      context,
+      title: 'Unsaved marks',
+      message: '${_changes.length} unsaved ${_changes.length == 1 ? 'mark' : 'marks'}. Discard them?',
+      confirmLabel: 'Discard',
+      cancelLabel: 'Keep editing',
+      danger: true,
     );
     if (ok == true) setState(_changes.clear);
     return ok == true;
@@ -105,7 +104,7 @@ class _SchoolTeacherAttendanceViewState extends State<SchoolTeacherAttendanceVie
     return FutureBuilder<void>(
       future: _ready,
       builder: (context, snap) {
-        if (snap.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
+        if (snap.connectionState != ConnectionState.done) return const GmwfLoading(message: 'Loading staff attendance…');
         final boxes = [SchoolCollection.teacherAttendance.box, SchoolCollection.teachers.box]
             .toSet()
             .where(Hive.isBoxOpen)

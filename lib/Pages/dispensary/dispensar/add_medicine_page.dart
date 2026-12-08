@@ -13,6 +13,7 @@
 //   and Log/History tabs behave identically to before.
 
 import 'package:gmwf/services/branch_lock.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
 import 'package:gmwf/widgets/gmwf_select.dart';
 import 'dart:async';
 
@@ -146,6 +147,10 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
   // Catalogue items that already have a batch in this pool (even an empty one). Stock for
   // any other item opens a NEW batch, which needs an expiry month (user, 2026-12-07).
   final Set<String> _hasBatchKeys = {};
+  // Batches of each medicine in this pool, and how many of them have no expiry yet:
+  // an "expiry only" save must know which batch it changes.
+  final Map<String, int> _batchCount = {};
+  final Map<String, int> _undatedBatchCount = {};
   List<String> _availableTypes = const [
     'All',
     'Tablet',
@@ -513,6 +518,8 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
 
     final nextStockMap = <String, int>{};
     final nextHasBatch = <String>{};
+    final nextBatchCount = <String, int>{};
+    final nextUndatedCount = <String, int>{};
     final presentTypes = <String>{};
 
     for (final item in list) {
@@ -547,6 +554,10 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
 
         if (isMatch) {
           nextHasBatch.add(code);
+          nextBatchCount[code] = (nextBatchCount[code] ?? 0) + 1;
+          if (InventoryEntryChecks.hasNoExpiry(stockItem['expiryDate'])) {
+            nextUndatedCount[code] = (nextUndatedCount[code] ?? 0) + 1;
+          }
           final q = (stockItem['quantity'] as num?)?.toInt() ?? 0;
           if (q > 0) inStockQty += q;
         }
@@ -585,6 +596,12 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
       _hasBatchKeys
         ..clear()
         ..addAll(nextHasBatch);
+      _batchCount
+        ..clear()
+        ..addAll(nextBatchCount);
+      _undatedBatchCount
+        ..clear()
+        ..addAll(nextUndatedCount);
       _availableTypes = orderedTypes;
       if (!_availableTypes.contains(_selectedTypeFilter)) {
         _selectedTypeFilter = 'All';
@@ -622,8 +639,18 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
   /// The note to show when [qty] of [item] would open a NEW batch without an expiry month,
   /// or null when the add may go ahead (an expiry is chosen, or the stock tops up a batch
   /// that is already here).
+  ///
+  /// Also blocks an "expiry only" save (expiry, no quantity) when the app cannot tell which
+  /// batch it would change (several dated batches) or there is no batch at all.
   String? _newBatchExpiryNote(Map<String, dynamic> item, int qty, DateTime? expiry) {
-    if (qty <= 0) return null;
+    if (qty <= 0) {
+      if (expiry == null) return null;
+      final k = _itemKey(item);
+      return InventoryEntryChecks.expiryOnlyError(
+        batchCount: _batchCount[k] ?? 0,
+        undatedCount: _undatedBatchCount[k] ?? 0,
+      );
+    }
     return InventoryEntryChecks.newBatchExpiryError(
       expiry,
       opensNewBatch: !_hasBatchKeys.contains(_itemKey(item)),
@@ -1136,6 +1163,8 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
     // Quantity given without an expiry for a medicine that has no batch here: a new batch
     // is never opened without an expiry month.
     final skippedNoExpiry = <String>[];
+    // Expiry only, for a medicine with several dated batches: the app cannot tell which one.
+    final skippedUnclear = <String>[];
 
     try {
       final String activeBranch = _resolvedBranch();
@@ -1229,6 +1258,8 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
         // A batch of the same medicine that has no expiry yet: used only when no batch of
         // the same expiry month exists (the same-month batch always wins).
         Map<String, dynamic>? noExpiryMatch;
+        final expiryOnly = qty <= 0 && exp.isNotEmpty;
+        final expiryOnlyMatches = <Map<String, dynamic>>[];
         for (final val in poolBatches) {
           final map = Map<String, dynamic>.from(val);
           final itemN = MasterProformaService.cleanBrandToFormula(
@@ -1255,6 +1286,12 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
             isMatch = true;
           }
 
+          if (isMatch && expiryOnly) {
+            // Expiry only: collect every batch of this medicine; which one changes is decided
+            // below (it used to be whichever batch came first).
+            expiryOnlyMatches.add(val);
+            continue;
+          }
           if (isMatch && expiryFits(map)) {
             if (qty > 0 && newExpMonth != null && parseExpiryMonth((map['expiryDate'] ?? '').toString()) == null) {
               noExpiryMatch ??= val;
@@ -1265,6 +1302,14 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
           }
         }
         existingStockData ??= noExpiryMatch;
+        if (expiryOnly) {
+          existingStockData = InventoryEntryChecks.expiryOnlyTarget(expiryOnlyMatches);
+          if (existingStockData == null) {
+            // Several dated batches (or none): never guess which expiry to overwrite.
+            (expiryOnlyMatches.isEmpty ? skippedEmpty : skippedUnclear).add(name);
+            continue;
+          }
+        }
 
         if (existingStockData != null) {
           final oldQty = (existingStockData['quantity'] as num?)?.toInt() ?? 0;
@@ -1489,6 +1534,21 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
             ),
             backgroundColor: context.comfort.warning,
             duration: const Duration(seconds: 6),
+          ),
+        );
+        if (committed.isEmpty) return null;
+      }
+      if (skippedUnclear.isNotEmpty) {
+        AppToast.showSnackBar(
+          context,
+          SnackBar(
+            content: Text(
+              'Expiry not changed: ${skippedUnclear.join(', ')}. '
+              '${skippedUnclear.length == 1 ? 'It has' : 'They have'} several batches, so the app cannot tell which one. '
+              'Correct the expiry in Med Inventory.',
+            ),
+            backgroundColor: context.comfort.warning,
+            duration: const Duration(seconds: 7),
           ),
         );
         if (committed.isEmpty) return null;
@@ -2449,6 +2509,8 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
       primaryLabel = 'Choose the expiry month first';
     } else if (qty > 0 && exp == null) {
       primaryLabel = 'Add $qty to the batch already here';
+    } else if (qty == 0 && exp != null && expiryNote != null) {
+      primaryLabel = 'Enter a quantity';
     } else if (qty == 0 && exp != null) {
       primaryLabel = 'Save Expiry Date';
     } else {
@@ -2717,7 +2779,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
                 ],
               ),
             )
-          else if (exp == null)
+          else if (exp == null || expiryNote != null)
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
@@ -3229,24 +3291,23 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
     _expressBulkQtyCtrl.text = _expressBulkQty?.toString() ?? '';
     return showDialog<int>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Same quantity for every item', style: GText.body1Bold(c.textPrimary)),
-        content: SizedBox(
-          width: 280,
-          child: TextField(
-            controller: _expressBulkQtyCtrl,
-            autofocus: true,
-            keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            decoration: const InputDecoration(labelText: 'Quantity', hintText: 'e.g. 150'),
-            onSubmitted: (v) => Navigator.pop(ctx, int.tryParse(v.trim())),
-          ),
+      builder: (ctx) => GmwfDialog(
+        icon: GIcons.edit,
+        title: 'Same quantity for every item',
+        maxWidth: 360,
+        body: TextField(
+          controller: _expressBulkQtyCtrl,
+          autofocus: true,
+          keyboardType: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          decoration: const InputDecoration(labelText: 'Quantity', hintText: 'e.g. 150'),
+          onSubmitted: (v) => Navigator.pop(ctx, int.tryParse(v.trim())),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          FilledButton(
+          GmwfPrimaryButton(
+            label: 'Apply to all',
             onPressed: () => Navigator.pop(ctx, int.tryParse(_expressBulkQtyCtrl.text.trim())),
-            child: const Text('Apply to all'),
           ),
         ],
       ),
@@ -3537,7 +3598,10 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
                 : isMissingBoth
                     ? statusLine(GIcons.warning, 'Enter a quantity or pick an expiry date.', c.warning)
                     : _newBatchExpiryNote(item, qty, exp) != null
-                        ? statusLine(GIcons.warning, 'Choose the expiry month first (new batch).', c.danger)
+                        ? statusLine(
+                            GIcons.warning,
+                            qty > 0 ? 'Choose the expiry month first (new batch).' : _newBatchExpiryNote(item, qty, exp)!,
+                            c.danger)
                         : (qty > 0 && exp == null)
                         ? statusLine(
                             GIcons.warning,
@@ -3930,7 +3994,9 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
       const barW = 80.0;
       final stockW = compact ? 50.0 : 64.0;
       final actW = showAdminActions ? 76.0 : 0.0;
-      final addW = narrowAdd ? 36.0 : 84.0;
+      // Wide enough for "✓ Added" at a larger text size; the label never wraps (it broke
+      // into "Adde / d" at 84 px).
+      final addW = narrowAdd ? 44.0 : 104.0;
       const gap = Gsp.sp2;
 
       Widget head(String t, {TextAlign align = TextAlign.start}) => Text(
@@ -4028,9 +4094,9 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
                     borderRadius: OfficeErp.radius,
                     border: Border.all(color: c.brand),
                   ),
-                  child: Text(
-                    added ? 'Added' : 'Add',
-                    style: GText.caption(added ? c.onBrand : c.brandStrong).copyWith(fontWeight: FontWeight.w700),
+                  child: Tooltip(
+                    message: added ? 'Added — tap to remove' : 'Add',
+                    child: Icon(added ? GIcons.check : GIcons.add, size: 17, color: added ? c.onBrand : c.brandStrong),
                   ),
                 ),
               )
@@ -4047,7 +4113,10 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
                         ),
                         onPressed: () => _toggleExpressItem(item),
                         icon: const Icon(GIcons.check, size: 15),
-                        label: const Text('Added', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                        label: const FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text('Added', maxLines: 1, softWrap: false, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                        ),
                       )
                     : OutlinedButton.icon(
                         style: OutlinedButton.styleFrom(
@@ -4060,7 +4129,10 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
                         ),
                         onPressed: () => _toggleExpressItem(item),
                         icon: const Icon(GIcons.add, size: 15),
-                        label: const Text('Add', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                        label: const FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text('Add', maxLines: 1, softWrap: false, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                        ),
                       ),
               );
 
@@ -4586,82 +4658,16 @@ class _AddMedDialogShell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.comfort;
-    final t = tone ?? c.brand;
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      clipBehavior: Clip.antiAlias,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: maxWidth),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 12, 14),
-              decoration: BoxDecoration(
-                border: Border(bottom: BorderSide(color: c.border)),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    width: 32,
-                    height: 32,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: t.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Icon(icon, color: t, size: 18),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          title,
-                          style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary),
-                        ),
-                        if (subtitle != null) ...[
-                          const SizedBox(height: 2),
-                          Text(subtitle!, style: TextStyle(fontSize: 12, color: c.textSecondary)),
-                        ],
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: () => Navigator.pop(context),
-                    icon: Icon(GIcons.close, color: c.textSecondary),
-                  ),
-                ],
-              ),
-            ),
-            Flexible(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(20),
-                child: DefaultTextStyle.merge(
-                  style: TextStyle(color: c.textPrimary),
-                  child: body,
-                ),
-              ),
-            ),
-            if (actions.isNotEmpty)
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                decoration: BoxDecoration(
-                  border: Border(top: BorderSide(color: c.border)),
-                ),
-                child: Wrap(
-                  alignment: WrapAlignment.end,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 12,
-                  runSpacing: 8,
-                  children: actions,
-                ),
-              ),
-          ],
-        ),
+    return GmwfDialog(
+      icon: icon,
+      tone: tone,
+      title: title,
+      subtitle: subtitle,
+      maxWidth: maxWidth,
+      actions: actions,
+      body: DefaultTextStyle.merge(
+        style: TextStyle(color: c.textPrimary),
+        child: body,
       ),
     );
   }

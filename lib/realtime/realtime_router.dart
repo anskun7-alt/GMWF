@@ -848,7 +848,7 @@ Serial: ${data['serial'] ?? 'N/A'}
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'realtime_router#1'); }
 
   }
 
@@ -1113,7 +1113,7 @@ Serial: ${data['serial'] ?? 'N/A'}
     // Keep LocalStorageService canonical entriesBox updated & deduplicated
     try {
       await LocalStorageService.updateDispenseStatus(normBranch, normSerialUpper, 'dispensed', receivedViaLan: true);
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'realtime_router#2'); }
 
     // Also update dispensaryBox so all records screens reflect 'dispensed' instantly
     try {
@@ -1134,7 +1134,7 @@ Serial: ${data['serial'] ?? 'N/A'}
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'realtime_router#3'); }
 
     // Stock: the dispensing PC sends the exact movements it made (each with its own id), so
     // applying them here — even twice, or after a catch-up — takes the stock exactly once.
@@ -1233,7 +1233,7 @@ Serial: ${data['serial'] ?? 'N/A'}
         }).toList();
         if (old.isNotEmpty) await box.deleteAll(old);
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'realtime_router#4'); }
   }
 
   static Future<void> _handleSaveStockItem(

@@ -10,6 +10,7 @@ import 'package:intl/intl.dart';
 import 'package:gmwf/design/design_system.dart';
 import 'package:gmwf/services/local_storage_service.dart';
 import 'package:gmwf/services/stock/inventory_entry_checks.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' show GIcons;
 
 /// One addition about to be written.
@@ -58,17 +59,12 @@ class RepeatAddConfirm {
       barrierDismissible: false,
       builder: (ctx) {
         final c = ctx.comfort;
-        return AlertDialog(
-          backgroundColor: c.surface,
-          icon: Icon(GIcons.warning, color: c.warning, size: 28),
-          title: Text(
-            hits.length == 1 ? 'This was already added' : '${hits.length} of these were already added',
-            style: TextStyle(color: c.textPrimary, fontWeight: FontWeight.w700, fontSize: 17),
-          ),
-          content: SizedBox(
-            width: 440,
-            child: SingleChildScrollView(
-              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        return GmwfDialog(
+          icon: GIcons.warning,
+          tone: c.warning,
+          title: hits.length == 1 ? 'This was already added' : '${hits.length} of these were already added',
+          maxWidth: 480,
+          body: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(
                   'The same medicine, quantity and expiry month is already in the stock book. '
                   'Adding it again doubles the stock.',
@@ -98,11 +94,9 @@ class RepeatAddConfirm {
                     ]),
                   ),
               ]),
-            ),
-          ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Add again')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Do not add')),
+            GmwfPrimaryButton(label: 'Do not add', onPressed: () => Navigator.pop(ctx, false)),
           ],
         );
       },

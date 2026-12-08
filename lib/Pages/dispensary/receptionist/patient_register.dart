@@ -1,5 +1,6 @@
 // lib/pages/dispensary/receptionist/patient_register.dart
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf/widgets/gmwf_dialog.dart' show GmwfIconTile;
@@ -206,17 +207,31 @@ class PatientRegisterPageState extends State<PatientRegisterPage> {
         // which the family rule skips: (1) the CNIC's adult has this name, (2) this exact
         // record (adult or `<cnic>_child_<name>`) is already stored.
         clash ??= _sameRecordClash(cnic, name);
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'patient_register#1'); }
     }
     // Stale answer (the fields changed meanwhile): the newer check decides.
     if (!mounted || cnic != _cnicController.text.trim() || name != _nameController.text.trim()) return;
-    if (clash?.patientId != _nameClash?.patientId) setState(() => _nameClash = clash);
+    // Also when only the name changed (the card kept the first letter typed, "I is …").
+    if (clash?.patientId != _nameClash?.patientId || clash?.name != _nameClash?.name) {
+      setState(() => _nameClash = clash);
+    }
+  }
+
+  /// A stored record with no real name: empty, or a placeholder such as "Unknown Patient"
+  /// / "Unknown" / "Adult" / "N/A". It is not a person and never blocks registering.
+  static bool _isNamelessStub(Map<String, dynamic> p) {
+    final n = LocalStorageService.resolveCanonicalPatientName(p).trim().toLowerCase();
+    final raw = (p['name'] ?? p['patientName'] ?? '').toString().trim().toLowerCase();
+    bool placeholder(String s) =>
+        s.isEmpty || RegExp(r'^(unknown( patient)?|adult|patient|n/?a|-+|—)$').hasMatch(s);
+    return placeholder(n) && placeholder(raw);
   }
 
   FamilyNameClash? _sameRecordClash(String cnic, String name) {
     final want = FamilyNameRules.nameKey(name);
     if (want.isEmpty) return null;
-    final adult = _findLocalAdult(cnic);
+    var adult = _findLocalAdult(cnic);
+    if (adult != null && _isNamelessStub(adult)) adult = null;
     if (adult != null && !LocalStorageService.isChildPatientRecord(adult)) {
       if (FamilyNameRules.nameKey(LocalStorageService.resolveCanonicalPatientName(adult)) == want) {
         return FamilyNameClash.of({...adult, 'patientId': LocalStorageService.getPatientKey(adult)}, fallbackName: name);
@@ -234,8 +249,12 @@ class PatientRegisterPageState extends State<PatientRegisterPage> {
     });
     final existing = box.get(key);
     if (existing is Map) {
-      final exName = FamilyNameRules.nameOf(Map<String, dynamic>.from(existing.map((k, v) => MapEntry(k.toString(), v))));
-      if (exName.isEmpty || FamilyNameRules.nameKey(exName) == want) {
+      final exMap = Map<String, dynamic>.from(existing.map((k, v) => MapEntry(k.toString(), v)));
+      // A nameless placeholder is not "already registered": Register fills it in. (It
+      // showed "I is already registered" with the first typed letter, 2026-12-08.)
+      if (_isNamelessStub(exMap)) return null;
+      final exName = FamilyNameRules.nameOf(exMap);
+      if (FamilyNameRules.nameKey(exName) == want) {
         return FamilyNameClash.of({...existing, 'patientId': key}, fallbackName: name);
       }
     }
@@ -416,9 +435,9 @@ class PatientRegisterPageState extends State<PatientRegisterPage> {
             await LocalStorageService.saveLocalPatient(data, isFromSync: true);
             return data;
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'patient_register#2'); }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'patient_register#3'); }
     return null;
   }
 
@@ -463,6 +482,11 @@ class PatientRegisterPageState extends State<PatientRegisterPage> {
       if (localAdult == null && rawClean.length == 13) {
         localAdult = await _fetchRemoteAdultIfMissing(rawClean);
       }
+
+      // A record with no real name ("Unknown Patient" placeholder left by a token whose
+      // adult was deleted) is not a person: registering fills it in (2026-12-08). Before,
+      // it blocked Register for good, or filed the new person as its "child".
+      if (localAdult != null && _isNamelessStub(localAdult)) localAdult = null;
 
       bool isRegisteringAsChildOfAdult = false;
       String? adultGuardianName;
@@ -565,7 +589,9 @@ class PatientRegisterPageState extends State<PatientRegisterPage> {
       patientMap['patientId'] = patientId;
 
       final pBox = await LocalStorageService.ensureBoxOpen(LocalStorageService.patientsBox);
-      if (pBox.containsKey(patientId)) {
+      final existingAtKey = pBox.get(patientId);
+      final existingIsStub = existingAtKey is Map && _isNamelessStub(Map<String, dynamic>.from(existingAtKey));
+      if (pBox.containsKey(patientId) && !existingIsStub) {
         final existingRaw = pBox.get(patientId);
         final existingName = (existingRaw is Map ? (existingRaw['name'] ?? existingRaw['patientName']) : '')?.toString().trim() ?? '';
         final normExisting = existingName.toLowerCase().replaceAll(LocalStorageService.nonNameChars, '');
@@ -587,7 +613,7 @@ class PatientRegisterPageState extends State<PatientRegisterPage> {
               patientId: childKey,
               patientData: childMap,
             );
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'patient_register#4'); }
           SyncService().triggerUpload();
 
           if (mounted) {
@@ -706,7 +732,7 @@ class PatientRegisterPageState extends State<PatientRegisterPage> {
     Map<String, dynamic>? adultRecord;
     try {
       adultRecord = _findLocalAdult(formatted) ?? _findLocalAdult(clean);
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'patient_register#5'); }
 
     if (adultRecord != null && !LocalStorageService.isChildPatientRecord(adultRecord)) {
       final gName = LocalStorageService.resolveCanonicalPatientName(adultRecord);

@@ -4,6 +4,7 @@
 // the Biometric devices tab): one tab per department, a slim stat strip, a staff
 // table and a right-hand panel with the person's recent saved actions.
 
+import 'package:gmwf/widgets/gmwf_loading.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf/utils/debounced_box_listenable.dart';
@@ -150,7 +151,7 @@ class _DepartmentActivityWidgetState extends State<DepartmentActivityWidget> {
 
   @override
   Widget build(BuildContext context) {
-    if (!Hive.isBoxOpen(LocalStorageService.entriesBox)) return const Center(child: CircularProgressIndicator());
+    if (!Hive.isBoxOpen(LocalStorageService.entriesBox)) return const GmwfLoading(message: 'Loading activity…');
     return ValueListenableBuilder(
       valueListenable: DebouncedBoxListenable.shared(Hive.box(LocalStorageService.entriesBox)),
       builder: (context, _, _) => FutureBuilder<List<Map<String, dynamic>>>(

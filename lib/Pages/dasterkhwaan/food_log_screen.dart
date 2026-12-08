@@ -6,8 +6,11 @@
 // record panel on the right (bottom sheet on narrow screens).
 // Data, saving and sync are unchanged. Colours come from context.comfort only.
 
+import 'package:gmwf/widgets/gmwf_loading.dart';
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:gmwf/design/components/app_toast.dart';
@@ -154,7 +157,7 @@ class _DasterkhwaanFoodLogScreenState extends State<DasterkhwaanFoodLogScreen> {
 
     final Widget body;
     if (rows == null) {
-      body = Center(child: CircularProgressIndicator(color: c.brand));
+      body = GmwfLoading(message: 'Loading the food log…');
     } else {
       body = OfficeErpMasterDetail(
         master: OfficeErpCard(
@@ -495,7 +498,7 @@ class _AddFoodLogSheetState extends State<_AddFoodLogSheet> {
           logData['synced'] = true;
           logData['syncStatus'] = 'synced';
           await box.put(logId, logData);
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'food_log_screen#1'); }
       }
 
       // Trigger delta sync / server broadcast
@@ -601,13 +604,21 @@ class _AddFoodLogSheetState extends State<_AddFoodLogSheet> {
                     const SizedBox(height: 16),
 
                     // Meal Type Dropdown
-                    DropdownButtonFormField<String>(
-                      initialValue: _mealType,
-                      decoration: _inputDeco('Meal Type', Icons.access_time_rounded),
-                      items: ['Lunch', 'Dinner', 'Iftar', 'Sehri', 'Special Meal']
-                          .map((t) => DropdownMenuItem(value: t, child: Text(t)))
-                          .toList(),
-                      onChanged: (v) => setState(() => _mealType = v ?? 'Lunch'),
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: GmwfSelect<String>(
+                        label: 'Meal Type',
+                        icon: Icons.access_time_rounded,
+                        value: _mealType,
+                        items: const [
+                          GmwfSelectItem('Lunch', 'Lunch'),
+                          GmwfSelectItem('Dinner', 'Dinner'),
+                          GmwfSelectItem('Iftar', 'Iftar'),
+                          GmwfSelectItem('Sehri', 'Sehri'),
+                          GmwfSelectItem('Special Meal', 'Special Meal'),
+                        ],
+                        onChanged: (v) => setState(() => _mealType = v),
+                      ),
                     ),
                     const SizedBox(height: 12),
 

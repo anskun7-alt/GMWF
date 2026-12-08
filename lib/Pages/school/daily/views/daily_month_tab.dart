@@ -6,6 +6,7 @@
 // come with the fee engine in Phase 4.
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 
 import '../../constants/school_constants.dart';
@@ -60,28 +61,21 @@ class _DailyMonthTabState extends State<DailyMonthTab> {
         onPrev: () => widget.onMonthChanged(DateTime(m.year, m.month - 1)),
         onNext: DateTime(m.year, m.month + 1).isAfter(now) ? null : () => widget.onMonthChanged(DateTime(m.year, m.month + 1)),
       ),
-      SizedBox(
-        width: 140,
-        child: DropdownButtonFormField<String>(
-          initialValue: _grade,
-          isExpanded: true,
-          decoration: const InputDecoration(isDense: true, labelText: 'Class'),
-          items: [for (final g in ctx.gradeOptions) DropdownMenuItem(value: g, child: Text(g))],
-          onChanged: (v) => setState(() => _grade = v ?? _grade),
-        ),
+      GmwfSelect<String>(
+        label: 'Class',
+        value: _grade,
+        searchAfter: 14,
+        items: [for (final g in ctx.gradeOptions) GmwfSelectItem(g, g)],
+        onChanged: (v) => setState(() => _grade = v),
       ),
-      SizedBox(
-        width: 120,
-        child: DropdownButtonFormField<String>(
-          initialValue: _section,
-          isExpanded: true,
-          decoration: const InputDecoration(isDense: true, labelText: 'Section'),
-          items: [
-            const DropdownMenuItem(value: 'All', child: Text('All')),
-            for (final s in SchoolConstants.sections) DropdownMenuItem(value: s, child: Text(s)),
-          ],
-          onChanged: (v) => setState(() => _section = v ?? 'All'),
-        ),
+      GmwfSelect<String>(
+        label: 'Section',
+        value: _section,
+        items: [
+          const GmwfSelectItem('All', 'All'),
+          for (final s in SchoolConstants.sections) GmwfSelectItem(s, s),
+        ],
+        onChanged: (v) => setState(() => _section = v),
       ),
     ]);
 

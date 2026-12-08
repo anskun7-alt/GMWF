@@ -18,6 +18,7 @@
 // Messages from older app versions (save_stock_item with _quantityDelta, dispense_completed
 // with deductedBatches) are still understood and turned into movements with stable ids.
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -245,7 +246,7 @@ class StockSync {
         if (at == null || at.isBefore(cutoff)) old.add(k);
       }
       if (old.isNotEmpty) await flags.deleteAll(old);
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'stock_sync#1'); }
   }
 
   // ── Incoming LAN messages (desks AND server) ─────────────────────────────────
@@ -298,7 +299,7 @@ class StockSync {
           try {
             SyncLog.write('stock moves from an older wipe NOT applied (pools: ${stalePools.join(', ')}, '
                 'pre-wipe moves: $droppedPreWipe, from ${senderClientId.isEmpty ? 'server' : senderClientId})');
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'stock_sync#2'); }
           if (isServer && socketId.isNotEmpty) {
             final b = (message['branchId'] ?? moves.first.branch).toString();
             if (b.isNotEmpty) {
@@ -335,7 +336,7 @@ class StockSync {
           try {
             SyncLog.write('stock details from an older wipe NOT applied pool=$pool id=$id '
                 'wipeId=$incomingWipe local=$myWipe from ${senderClientId.isEmpty ? 'server' : senderClientId}');
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'stock_sync#3'); }
           if (isServer && socketId.isNotEmpty) {
             final b = (message['branchId'] ?? pool.split('/').first).toString();
             if (b.isNotEmpty) {
@@ -499,7 +500,7 @@ class StockSync {
           'wipeId': StockLedger.poolWipeId(pool.key) ?? '',
         },
       });
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'stock_sync#4'); }
     if (uploadsToCloud) unawaited(StockCloud.saveDetails(pool, medicineId, clean));
   }
 
@@ -516,7 +517,7 @@ class StockSync {
           'wipeId': StockLedger.poolWipeId(pool.key) ?? '',
         },
       });
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'stock_sync#5'); }
     if (uploadsToCloud) unawaited(StockCloud.markDeleted(pool, medicineId));
   }
 
@@ -807,7 +808,7 @@ class StockSync {
           'device': RealtimeManager().username ?? '',
         },
       });
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'stock_sync#6'); }
   }
 
   static Future<void> _answerChecksum(Map<String, dynamic> message, Map<String, dynamic> data) async {
@@ -837,7 +838,7 @@ class StockSync {
         try {
           SyncLog.write('stock wipe NOT sent to desk (server wipe not newer) pool=${e.key} '
               'server=$serverWipe desk=${deskWipe.isEmpty ? '-' : deskWipe}');
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'stock_sync#7'); }
         differing.add(e.key);
       } else if (serverItemsEmpty && deskFigs.isNotEmpty) {
         differing.add(e.key);
@@ -944,7 +945,7 @@ class StockSync {
       try {
         final flags = await LocalStorageService.ensureBoxOpen('app_flags');
         await flags.put(_weeklyFlag, DateTime.now().toIso8601String());
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'stock_sync#8'); }
       return;
     }
     await weeklyCheckIfDue(force: true);
@@ -1069,7 +1070,7 @@ class StockDriftLog {
     try {
       final box = await _box();
       await box.put(key, Map<String, dynamic>.from(entry));
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'stock_sync#9'); }
   }
 
   static Future<void> _add(Map<String, dynamic> entry) async {

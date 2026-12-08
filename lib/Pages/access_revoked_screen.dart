@@ -1,4 +1,5 @@
 // lib/pages/access_revoked_screen.dart
+import 'package:gmwf/widgets/gmwf_logout.dart';
 import 'package:gmwf/services/cloud/cloud_db.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf/design/components/app_toast.dart';
@@ -892,7 +893,7 @@ class _AccessRevokedScreenState extends State<AccessRevokedScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text('Gulzar Madina Welfare', style: GText.body1Bold(c.textPrimary), overflow: TextOverflow.ellipsis),
+              Text('Gulzar Madina Welfare Foundation', style: GText.body1Bold(c.textPrimary), overflow: TextOverflow.ellipsis),
               Text('Account access', style: GText.caption(c.textSecondary)),
             ],
           ),
@@ -1164,15 +1165,12 @@ class _AccessRevokedScreenState extends State<AccessRevokedScreen> {
       }
       out.add(const SizedBox(height: Gsp.sp2));
     }
-    out.add(OutlinedButton.icon(
-      onPressed: () => _handleLogout(context),
-      icon: const Icon(GIcons.logout, size: 18),
-      label: const Text('Sign out'),
-      style: OutlinedButton.styleFrom(
-        minimumSize: tall,
-        foregroundColor: c.danger,
-        side: BorderSide(color: c.danger.withValues(alpha: 0.6)),
-      ),
+    out.add(GmwfLogoutButton(
+      expand: true,
+      onPressed: () async {
+        if (!await confirmLogout(context)) return;
+        if (context.mounted) await _handleLogout(context);
+      },
     ));
     return out;
   }

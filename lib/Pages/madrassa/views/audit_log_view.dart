@@ -3,6 +3,7 @@
 // Madrassa audit log: a dense list of every recorded change (table rows on
 // desktop, compact two-line rows on phones), loaded 20 at a time from Firestore.
 
+import 'package:gmwf/widgets/gmwf_loading.dart';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:intl/intl.dart';
@@ -142,7 +143,7 @@ class _AuditLogViewState extends State<AuditLogView> {
 
     Widget body;
     if (_logs.isEmpty && _isLoading) {
-      body = Center(child: CircularProgressIndicator(color: c.brand));
+      body = GmwfLoading(message: context.isUrdu ? 'ریکارڈ لوڈ ہو رہا ہے…' : 'Loading the audit log…');
     } else if (_logs.isEmpty) {
       body = Center(
         child: Column(mainAxisSize: MainAxisSize.min, children: [

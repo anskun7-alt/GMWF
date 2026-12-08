@@ -15,6 +15,7 @@
 //    (old id kept in `patientIdBeforeMerge`) and marked for upload, so the visit history
 //    follows the person. Tokens held only on other PCs keep the old id.
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:hive/hive.dart';
 
 import 'family_name_rules.dart';
@@ -122,7 +123,7 @@ class PatientManage {
         performedBy: who,
         reason: 'Merged $otherId into $keptKey ($rule): $reason; $moved visits moved on this PC',
       );
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'patient_manage#1'); }
     return moved;
   }
 
@@ -280,7 +281,7 @@ class PatientManage {
         performedBy: who,
         reason: 'Was saved as a child ($oldKey); now the adult of $dashed: $reason; $moved visits moved on this PC',
       );
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'patient_manage#2'); }
     return newKey;
   }
 

@@ -13,6 +13,7 @@
 // Exchange folder: %APPDATA%\GMWF\biometric  (devices.json, status.json, read_marks.json,
 // outbox\punches_*.jsonl, outbox\done\…). Files in done\ are kept 60 days.
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -265,7 +266,7 @@ class BiometricEngine extends ChangeNotifier {
     try {
       await Directory(exchangeDir).create(recursive: true);
       await File(p.join(exchangeDir, 'read_now.flag')).writeAsString('1');
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'biometric_engine#1'); }
     if (!running) await ensureState();
   }
 
@@ -343,7 +344,7 @@ class BiometricEngine extends ChangeNotifier {
       await for (final e in Directory(doneDir).list()) {
         if (e is File && (await e.lastModified()).isBefore(cutoff)) await e.delete();
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'biometric_engine#2'); }
   }
 
   /// Files still waiting to be recorded (shown on the Sync tab).
@@ -472,7 +473,7 @@ class BiometricEngine extends ChangeNotifier {
           prefixes.add(ip.substring(0, ip.lastIndexOf('.')));
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'biometric_engine#3'); }
     final targets = [for (final pre in prefixes) for (var i = 1; i < 255; i++) '$pre.$i'];
     final found = <String>[];
     var done = 0;
@@ -483,7 +484,7 @@ class BiometricEngine extends ChangeNotifier {
           final s = await Socket.connect(ip, port, timeout: const Duration(milliseconds: 400));
           s.destroy();
           found.add(ip);
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'biometric_engine#4'); }
       }));
       done += batch;
       onProgress?.call((done / targets.length).clamp(0, 1).toDouble());

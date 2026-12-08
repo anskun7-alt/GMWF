@@ -10,6 +10,7 @@
 // Adjust (closed months), Concession.
 // Replaces the old screen that kept one editable record per month.
 
+import 'package:gmwf/widgets/gmwf_loading.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -84,7 +85,7 @@ class _SchoolFeeManagementViewState extends State<SchoolFeeManagementView> {
     return FutureBuilder<void>(
       future: _ready,
       builder: (context, snap) {
-        if (snap.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
+        if (snap.connectionState != ConnectionState.done) return const GmwfLoading(message: 'Loading fees…');
         final boxes = {...SchoolFeeService.watchedBoxes, LocalStorageService.schoolLogsBox}
             .where(Hive.isBoxOpen)
             .map((b) => DebouncedBoxListenable.shared(Hive.box(b)))

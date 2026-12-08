@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf/design/design_system.dart';
 import 'package:intl/intl.dart';
@@ -383,14 +384,14 @@ class _OffboardDialogState extends State<OffboardDialog> {
           const SizedBox(height: 10),
 
           // Reason Category Dropdown
-          DropdownButtonFormField<String>(
+          GmwfSelect<String>(
+            label: 'Primary reason',
             value: _selectedReason,
-            isExpanded: true,
-            decoration: const InputDecoration(labelText: 'Primary Reason Category *'),
-            items: _reasonOptions.map((r) => DropdownMenuItem(value: r, child: Text(r))).toList(),
-            onChanged: (val) {
-              if (val != null) setState(() => _selectedReason = val);
-            },
+            expand: true,
+            height: 44,
+            menuWidth: 340,
+            items: [for (final r in _reasonOptions) GmwfSelectItem(r, r)],
+            onChanged: (val) => setState(() => _selectedReason = val),
           ),
           const SizedBox(height: 12),
 

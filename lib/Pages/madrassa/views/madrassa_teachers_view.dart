@@ -11,8 +11,11 @@
 // dense table on desktop and compact rows on phones; attendance uses the same
 // P · L · A toggles as the Daily Log. Colours come only from the theme.
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' show GIcons;
 import 'package:hive_flutter/hive_flutter.dart';
@@ -186,7 +189,7 @@ class _MadrassaTeachersViewState extends State<MadrassaTeachersView> {
         final bn = box.get('branch_name_${widget.branchId.toLowerCase()}');
         if (bn is String && bn.isNotEmpty) branchDisplayName = bn;
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'madrassa_teachers_view#1'); }
     return branchDisplayName;
   }
 
@@ -210,11 +213,12 @@ class _MadrassaTeachersViewState extends State<MadrassaTeachersView> {
       context: context,
       builder: (ctx) {
         final c = ctx.comfort;
-        return _urduSafe(AlertDialog(
-          backgroundColor: c.surface,
-          shape: _dialogShape,
-          title: Text(ctx.isUrdu ? 'محفوظ نہ کی گئی تبدیلیاں' : 'Unsaved changes', style: GText.h3(c.textPrimary)),
-          content: Text(
+        return _urduSafe(GmwfDialog(
+          icon: GIcons.warning,
+          tone: c.danger,
+          title: ctx.isUrdu ? 'محفوظ نہ کی گئی تبدیلیاں' : 'Unsaved changes',
+          onClose: () => Navigator.pop(ctx, false),
+          body: Text(
             ctx.isUrdu
                 ? '$n اساتذہ کی حاضری محفوظ نہیں ہوئی۔ چھوڑ دیں؟'
                 : 'Attendance for $n teacher(s) is not saved. Discard it?',
@@ -222,10 +226,10 @@ class _MadrassaTeachersViewState extends State<MadrassaTeachersView> {
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(ctx.isUrdu ? 'واپس' : 'Keep editing')),
-            FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: c.danger, foregroundColor: c.onBrand),
+            GmwfPrimaryButton(
+              label: ctx.isUrdu ? 'چھوڑ دیں' : 'Discard',
+              danger: true,
               onPressed: () => Navigator.pop(ctx, true),
-              child: Text(ctx.isUrdu ? 'چھوڑ دیں' : 'Discard'),
             ),
           ],
         ));
@@ -306,29 +310,6 @@ class _MadrassaTeachersViewState extends State<MadrassaTeachersView> {
     }
   }
 
-  // ── Dialog frame helpers ───────────────────────────────────────────────────
-  static const ShapeBorder _dialogShape = RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(14)));
-
-  Widget _dialogTitle(BuildContext context, IconData icon, Color tone, String title, String? subtitle) {
-    final c = context.comfort;
-    return Row(children: [
-      Container(
-        width: 34,
-        height: 34,
-        decoration: BoxDecoration(color: tone.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
-        child: Icon(icon, color: tone, size: 18),
-      ),
-      const SizedBox(width: Gsp.sp3),
-      Expanded(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-          Text(title, style: GText.body1Bold(c.textPrimary)),
-          if (subtitle != null)
-            Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.caption(c.textMuted)),
-        ]),
-      ),
-    ]);
-  }
-
   // ── Mandatory Leave Reason Prompt ──────────────────────────────────────────
   Future<String?> _promptLeaveReason({
     required String teacherName,
@@ -355,22 +336,15 @@ class _MadrassaTeachersViewState extends State<MadrassaTeachersView> {
             final urdu = context.isUrdu;
             final isSaveDisabled = textCtrl.text.trim().isEmpty;
 
-            return AlertDialog(
-              backgroundColor: c.surface,
-              shape: _dialogShape,
-              titlePadding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
-              actionsPadding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
-              title: _dialogTitle(
-                context,
-                GIcons.event,
-                c.info,
-                urdu ? 'رخصت کی وجہ' : 'Leave reason required',
-                '$teacherName • ${DateFormat('dd-MM-yyyy').format(_selectedDate)}',
-              ),
-              content: SizedBox(
-                width: 420,
-                child: SingleChildScrollView(
+            return GmwfDialog(
+              icon: GIcons.event,
+              tone: c.info,
+              title: urdu ? 'رخصت کی وجہ' : 'Leave reason required',
+              subtitle: '$teacherName • ${DateFormat('dd-MM-yyyy').format(_selectedDate)}',
+              maxWidth: 460,
+              onClose: () => Navigator.pop(ctx, null),
+              body: SizedBox(
+                child: SizedBox(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -447,10 +421,10 @@ class _MadrassaTeachersViewState extends State<MadrassaTeachersView> {
                   onPressed: () => Navigator.pop(ctx, null),
                   child: Text(urdu ? 'منسوخ' : 'Cancel'),
                 ),
-                FilledButton.icon(
+                GmwfPrimaryButton(
+                  label: urdu ? 'رخصت منظور کریں' : 'Confirm leave',
+                  icon: GIcons.check,
                   onPressed: isSaveDisabled ? null : () => Navigator.pop(ctx, textCtrl.text.trim()),
-                  icon: const Icon(GIcons.check, size: 16),
-                  label: Text(urdu ? 'رخصت منظور کریں' : 'Confirm leave'),
                 ),
               ],
             );
@@ -556,21 +530,13 @@ class _MadrassaTeachersViewState extends State<MadrassaTeachersView> {
             final ids = teachers.map(_teacherId).toSet();
             if (selectedTeacherId != 'ALL' && !ids.contains(selectedTeacherId)) selectedTeacherId = 'ALL';
 
-            return AlertDialog(
-              backgroundColor: c.surface,
-              shape: _dialogShape,
-              titlePadding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
-              actionsPadding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
-              title: _dialogTitle(
-                dialogCtx,
-                GIcons.download,
-                c.brand,
-                urdu ? 'ماہانہ حاضری رپورٹ' : 'Monthly presence download',
-                urdu ? 'حاضری اور رخصت کی تفصیلی رپورٹ' : 'Presence records with mandatory leave reasons',
-              ),
-              content: SizedBox(
-                width: 440,
+            return GmwfDialog(
+              icon: GIcons.download,
+              title: urdu ? 'ماہانہ حاضری رپورٹ' : 'Monthly presence download',
+              subtitle: urdu ? 'حاضری اور رخصت کی تفصیلی رپورٹ' : 'Presence records with mandatory leave reasons',
+              maxWidth: 480,
+              onClose: () => Navigator.pop(ctx),
+              body: SizedBox(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -624,50 +590,25 @@ class _MadrassaTeachersViewState extends State<MadrassaTeachersView> {
                     // Teacher selection
                     Text(urdu ? 'استاد' : 'Teacher', style: GText.label(c.textSecondary)),
                     const SizedBox(height: 6),
-                    InputDecorator(
-                      decoration: const InputDecoration(
-                        isDense: true,
-                        contentPadding: EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: 2),
-                      ),
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<String>(
-                          value: selectedTeacherId,
-                          isExpanded: true,
-                          isDense: false,
-                          dropdownColor: c.surfaceRaised,
-                          style: GText.body2(c.textPrimary),
-                          items: [
-                            DropdownMenuItem(
-                              value: 'ALL',
-                              child: Row(
-                                children: [
-                                  Icon(GIcons.users, size: 16, color: c.brand),
-                                  const SizedBox(width: Gsp.sp2),
-                                  Flexible(
-                                    child: Text(
-                                      urdu ? 'تمام اساتذہ (پورے برانچ کا خلاصہ)' : 'All teachers (whole branch)',
-                                      overflow: TextOverflow.ellipsis,
-                                      style: GText.body2Bold(c.textPrimary),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            ...teachers.map((t) {
-                              final id = (t['id'] ?? t['uid'] ?? t['username']).toString();
-                              final name = _extractUsername(t);
-                              final spec = _extractSpecialization(t).toUpperCase();
-                              return DropdownMenuItem(
-                                value: id,
-                                child: Text('$name ($spec)', overflow: TextOverflow.ellipsis),
-                              );
-                            }),
-                          ],
-                          onChanged: (val) {
-                            if (val != null) setDialogState(() => selectedTeacherId = val);
-                          },
+                    GmwfSelect<String>(
+                      label: urdu ? 'استاد' : 'Teacher',
+                      showLabel: false,
+                      value: selectedTeacherId,
+                      menuWidth: 320,
+                      items: [
+                        GmwfSelectItem<String>(
+                          'ALL',
+                          urdu ? 'تمام اساتذہ (پورے برانچ کا خلاصہ)' : 'All teachers (whole branch)',
+                          icon: GIcons.users,
                         ),
-                      ),
+                        ...teachers.map((t) {
+                          final id = (t['id'] ?? t['uid'] ?? t['username']).toString();
+                          final name = _extractUsername(t);
+                          final spec = _extractSpecialization(t).toUpperCase();
+                          return GmwfSelectItem<String>(id, '$name ($spec)');
+                        }),
+                      ],
+                      onChanged: (val) => setDialogState(() => selectedTeacherId = val),
                     ),
                     const SizedBox(height: Gsp.sp4),
 
@@ -741,29 +682,20 @@ class _MadrassaTeachersViewState extends State<MadrassaTeachersView> {
               context: context,
               builder: (ctx) {
                 final c = ctx.comfort;
-                return _urduSafe(AlertDialog(
-                  backgroundColor: c.surface,
-                  shape: _dialogShape,
-                  title: Row(
-                    children: [
-                      Icon(GIcons.warning, color: c.warning, size: 22),
-                      const SizedBox(width: Gsp.sp2),
-                      Expanded(
-                        child: Text(ctx.isUrdu ? 'رخصت کی وجہ لازمی ہے' : 'Leave reason required',
-                            style: GText.body1Bold(c.textPrimary)),
-                      ),
-                    ],
-                  ),
-                  content: Text(
+                return _urduSafe(GmwfDialog(
+                  icon: GIcons.warning,
+                  tone: c.warning,
+                  title: ctx.isUrdu ? 'رخصت کی وجہ لازمی ہے' : 'Leave reason required',
+                  body: Text(
                     ctx.isUrdu
                         ? 'استاد "$teacherName" کو بغیر وجہ رخصت پر نشان زد نہیں کیا جا سکتا۔ براہ کرم رخصت کی وجہ درج کریں۔'
                         : 'Teacher "$teacherName" is marked on leave without a documented reason. Leave cannot be included without a valid reason.',
                     style: GText.body2(c.textSecondary),
                   ),
                   actions: [
-                    FilledButton(
+                    GmwfPrimaryButton(
+                      label: 'OK',
                       onPressed: () => Navigator.pop(ctx),
-                      child: const Text('OK'),
                     ),
                   ],
                 ));

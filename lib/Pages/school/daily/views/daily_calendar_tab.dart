@@ -6,7 +6,9 @@
 // leave on/off). Teachers can view; Principal / School Admin can change.
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 import 'package:intl/intl.dart' show DateFormat;
 
@@ -201,11 +203,11 @@ class _HolidaysCard extends StatelessWidget {
     await showDialog<void>(
       context: context,
       builder: (dctx) => StatefulBuilder(builder: (dctx, setS) {
-        return AlertDialog(
-          title: const Text('Add holiday'),
-          content: SizedBox(
-            width: 380,
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        return GmwfDialog(
+          icon: GIcons.event,
+          title: 'Add holiday',
+          maxWidth: 420,
+          body: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               if (error != null) ...[Text(error!, style: GText.body2(dctx.comfort.danger)), const SizedBox(height: Gsp.sp2)],
               InkWell(
                 onTap: () async {
@@ -225,10 +227,10 @@ class _HolidaysCard extends StatelessWidget {
               const SizedBox(height: Gsp.sp3),
               TextField(controller: name, autofocus: true, decoration: const InputDecoration(labelText: 'Name', hintText: 'e.g. Quaid Day, Eid ul Fitr')),
             ]),
-          ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(dctx), child: const Text('Cancel')),
-            FilledButton(
+            GmwfPrimaryButton(
+              label: 'Add',
               onPressed: () async {
                 try {
                   await SchoolDailyService.addHoliday(branchId: ctx.branchId, date: date, name: name.text, editorName: ctx.editorName);
@@ -237,7 +239,6 @@ class _HolidaysCard extends StatelessWidget {
                   setS(() => error = e is SchoolDailyException ? e.message : '$e');
                 }
               },
-              child: const Text('Add'),
             ),
           ],
         );
@@ -320,12 +321,14 @@ class _PtmCard extends StatelessWidget {
     final reason = TextEditingController();
     final ok = await showDialog<bool>(
       context: context,
-      builder: (dctx) => AlertDialog(
-        title: Text('Move PTM to ${dailyDayLabel(picked)}?'),
-        content: TextField(controller: reason, decoration: const InputDecoration(labelText: 'Reason (optional)')),
+      builder: (dctx) => GmwfDialog(
+        icon: GIcons.calendar,
+        title: 'Move PTM to ${dailyDayLabel(picked)}?',
+        maxWidth: 420,
+        body: TextField(controller: reason, decoration: const InputDecoration(labelText: 'Reason (optional)')),
         actions: [
           TextButton(onPressed: () => Navigator.pop(dctx, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(dctx, true), child: const Text('Move')),
+          GmwfPrimaryButton(label: 'Move', onPressed: () => Navigator.pop(dctx, true)),
         ],
       ),
     );
@@ -350,23 +353,28 @@ class _PtmCard extends StatelessWidget {
       builder: (dctx) => StatefulBuilder(builder: (dctx, setS) {
         final c = dctx.comfort;
         final visible = filter == 'All' ? students : students.where((s) => s.grade == filter).toList();
-        return AlertDialog(
-          title: Text('Who came to the PTM · ${dailyShortDate(ptm.date)}'),
-          content: SizedBox(
-            width: 520,
+        return GmwfDialog(
+          icon: GIcons.checklist,
+          title: 'Who came to the PTM',
+          subtitle: dailyShortDate(ptm.date),
+          maxWidth: 560,
+          scrollBody: false,
+          body: SizedBox(
             height: 480,
             child: Column(children: [
               Row(children: [
                 Expanded(
-                  child: DropdownButtonFormField<String>(
-                    initialValue: filter,
-                    isExpanded: true,
-                    decoration: const InputDecoration(isDense: true, labelText: 'Class'),
-                    items: [
-                      const DropdownMenuItem(value: 'All', child: Text('All classes')),
-                      for (final g in SchoolConstants.grades) DropdownMenuItem(value: g, child: Text(g)),
-                    ],
-                    onChanged: (v) => setS(() => filter = v ?? 'All'),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: GmwfSelect<String>(
+                      label: 'Class',
+                      value: filter,
+                      items: [
+                        const GmwfSelectItem('All', 'All classes'),
+                        for (final g in SchoolConstants.grades) GmwfSelectItem(g, g),
+                      ],
+                      onChanged: (v) => setS(() => filter = v),
+                    ),
                   ),
                 ),
                 const SizedBox(width: Gsp.sp2),
@@ -398,7 +406,7 @@ class _PtmCard extends StatelessWidget {
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(dctx, false), child: const Text('Cancel')),
-            FilledButton(onPressed: () => Navigator.pop(dctx, true), child: const Text('Save')),
+            GmwfPrimaryButton(label: 'Save', onPressed: () => Navigator.pop(dctx, true)),
           ],
         );
       }),
@@ -545,25 +553,41 @@ class _SettingsCardState extends State<_SettingsCard> {
           ),
           const SizedBox(width: Gsp.sp2),
           Expanded(
-            child: DropdownButtonFormField<int>(
-              initialValue: _s.graceMinutes,
-              isExpanded: true,
-              decoration: const InputDecoration(labelText: 'Late after'),
-              items: [for (final m in {0, 5, 10, 15, 20, 30, _s.graceMinutes}) DropdownMenuItem(value: m, child: Text('$m min'))],
-              onChanged: can ? (v) => setState(() => _s = _s.copyWith(graceMinutes: v)) : null,
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: AlignmentDirectional.centerStart,
+                child: GmwfSelect<int>(
+                  label: 'Late after',
+                  value: _s.graceMinutes,
+                  height: 44,
+                  enabled: can,
+                  items: [for (final m in {0, 5, 10, 15, 20, 30, _s.graceMinutes}) GmwfSelectItem(m, '$m min')],
+                  onChanged: (v) => setState(() => _s = _s.copyWith(graceMinutes: v)),
+                ),
+              ),
             ),
           ),
         ]),
         const SizedBox(height: Gsp.sp3),
-        DropdownButtonFormField<int>(
-          initialValue: _s.teacherEditDays,
-          isExpanded: true,
-          decoration: const InputDecoration(labelText: 'Teachers can edit'),
-          items: [
-            for (final d in {0, 1, 2, 3, 5, 7, _s.teacherEditDays})
-              DropdownMenuItem(value: d, child: Text(d == 0 ? 'Today only' : 'Today and the past $d ${d == 1 ? 'day' : 'days'}')),
-          ],
-          onChanged: can ? (v) => setState(() => _s = _s.copyWith(teacherEditDays: v)) : null,
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerStart,
+            child: GmwfSelect<int>(
+              label: 'Teachers can edit',
+              value: _s.teacherEditDays,
+              height: 44,
+              enabled: can,
+              items: [
+                for (final d in {0, 1, 2, 3, 5, 7, _s.teacherEditDays})
+                  GmwfSelectItem(d, d == 0 ? 'Today only' : 'Today and the past $d ${d == 1 ? 'day' : 'days'}'),
+              ],
+              onChanged: (v) => setState(() => _s = _s.copyWith(teacherEditDays: v)),
+            ),
+          ),
         ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,

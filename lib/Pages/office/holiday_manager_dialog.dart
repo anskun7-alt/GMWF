@@ -1,8 +1,10 @@
 // lib/pages/office/holiday_manager_dialog.dart
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/branch_lock.dart';
 import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:intl/intl.dart';
 import '../../theme/role_theme_provider.dart';
@@ -150,7 +152,7 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
           return status == 'active';
         }).toList();
       });
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'holiday_manager_dialog#1'); }
   }
 
   @override
@@ -1673,49 +1675,28 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
               child: Row(
                 children: [
                   Expanded(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      decoration: BoxDecoration(color: _c.surface, borderRadius: BorderRadius.circular(6), border: Border.all(color: _c.border)),
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<String>(
-                          value: currentBranch,
-                          dropdownColor: _c.surface,
-                          style: TextStyle(color: _c.textPrimary, fontSize: 11),
-                          isExpanded: true,
-                          items: branchOptions.map((opt) {
-                            return DropdownMenuItem<String>(
-                              value: opt,
-                              child: Text(opt == 'all' ? 'All Branches' : _getBranchName(opt)),
-                            );
-                          }).toList(),
-                          onChanged: !_isExecutive
-                              ? null
-                              : (val) {
-                                  if (val != null) setState(() => _exceptions[idx]['branchId'] = val);
-                                },
-                        ),
-                      ),
+                    child: GmwfSelect<String>(
+                      label: 'Branch',
+                      showLabel: false,
+                      value: currentBranch,
+                      expand: true,
+                      enabled: _isExecutive,
+                      items: [
+                        for (final opt in branchOptions)
+                          GmwfSelectItem(opt, opt == 'all' ? 'All Branches' : _getBranchName(opt)),
+                      ],
+                      onChanged: (val) => setState(() => _exceptions[idx]['branchId'] = val),
                     ),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      decoration: BoxDecoration(color: _c.surface, borderRadius: BorderRadius.circular(6), border: Border.all(color: _c.border)),
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<String>(
-                          value: _departmentsList.contains(currentDept) ? currentDept : (_departmentsList.isNotEmpty ? _departmentsList.first : 'Office'),
-                          dropdownColor: _c.surface,
-                          style: TextStyle(color: _c.textPrimary, fontSize: 11),
-                          isExpanded: true,
-                          items: _departmentsList.map((opt) {
-                            return DropdownMenuItem<String>(value: opt, child: Text(opt));
-                          }).toList(),
-                          onChanged: (val) {
-                            if (val != null) setState(() => _exceptions[idx]['department'] = val);
-                          },
-                        ),
-                      ),
+                    child: GmwfSelect<String>(
+                      label: 'Department',
+                      showLabel: false,
+                      value: _departmentsList.contains(currentDept) ? currentDept : (_departmentsList.isNotEmpty ? _departmentsList.first : 'Office'),
+                      expand: true,
+                      items: [for (final opt in _departmentsList) GmwfSelectItem(opt, opt)],
+                      onChanged: (val) => setState(() => _exceptions[idx]['department'] = val),
                     ),
                   ),
                   IconButton(

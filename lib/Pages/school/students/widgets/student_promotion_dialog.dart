@@ -6,6 +6,7 @@
 // Skip), adjusts target section/stream if needed, and applies in one batch.
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 import 'package:intl/intl.dart' show DateFormat;
@@ -367,39 +368,35 @@ class _StudentPromotionDialogState extends State<_StudentPromotionDialog> {
                                     ),
                                     SizedBox(
                                       width: 155,
-                                      child: DropdownButtonHideUnderline(
-                                        child: DropdownButton<PromotionAction>(
-                                          value: actions.contains(row.action) ? row.action : actions.first,
-                                          isDense: true,
-                                          isExpanded: true,
-                                          style: GText.body2(c.textPrimary),
-                                          items: [
-                                            for (final a in actions)
-                                              DropdownMenuItem(
-                                                value: a,
-                                                child: Text(a == PromotionAction.promote ? 'Promote → $nextGrade' : a.label),
-                                              ),
-                                          ],
-                                          onChanged: (v) {
-                                            if (v != null) setState(() => _decisions[s.id] = dec.copyWith(action: v));
-                                          },
-                                        ),
+                                      child: GmwfSelect<PromotionAction>(
+                                        label: 'Action',
+                                        showLabel: false,
+                                        value: actions.contains(row.action) ? row.action : actions.first,
+                                        expand: true,
+                                        height: 30,
+                                        menuWidth: 220,
+                                        items: [
+                                          for (final a in actions)
+                                            GmwfSelectItem(a, a == PromotionAction.promote ? 'Promote → $nextGrade' : a.label),
+                                        ],
+                                        onChanged: (v) => setState(() => _decisions[s.id] = dec.copyWith(action: v)),
                                       ),
                                     ),
                                     SizedBox(
                                       width: 96,
                                       child: canChangeSection
-                                          ? DropdownButtonHideUnderline(
-                                              child: DropdownButton<String>(
+                                          ? Align(
+                                              alignment: AlignmentDirectional.centerStart,
+                                              child: GmwfSelect<String>(
+                                                label: 'Section',
+                                                showLabel: false,
                                                 value: row.targetSection,
-                                                isDense: true,
-                                                style: GText.body2(c.textPrimary),
+                                                height: 30,
+                                                menuWidth: 160,
                                                 items: [
-                                                  for (final sec in SchoolConstants.sections) DropdownMenuItem(value: sec, child: Text('Sec $sec')),
+                                                  for (final sec in SchoolConstants.sections) GmwfSelectItem(sec, 'Sec $sec'),
                                                 ],
-                                                onChanged: (v) {
-                                                  if (v != null) setState(() => _decisions[s.id] = dec.copyWith(targetSection: v));
-                                                },
+                                                onChanged: (v) => setState(() => _decisions[s.id] = dec.copyWith(targetSection: v)),
                                               ),
                                             )
                                           : Text('—', style: GText.caption(c.textMuted)),
@@ -408,20 +405,14 @@ class _StudentPromotionDialogState extends State<_StudentPromotionDialog> {
                                       Expanded(
                                         flex: 3,
                                         child: canChangeSection && SchoolConstants.isHighSchool(row.targetGrade)
-                                            ? DropdownButtonHideUnderline(
-                                                child: DropdownButton<String>(
-                                                  value: groups.contains(row.targetGroup) ? row.targetGroup : groups.first,
-                                                  isDense: true,
-                                                  isExpanded: true,
-                                                  style: GText.caption(c.textPrimary),
-                                                  items: [
-                                                    for (final g in groups)
-                                                      DropdownMenuItem(value: g, child: Text(g, overflow: TextOverflow.ellipsis)),
-                                                  ],
-                                                  onChanged: (v) {
-                                                    if (v != null) setState(() => _decisions[s.id] = dec.copyWith(targetGroup: v));
-                                                  },
-                                                ),
+                                            ? GmwfSelect<String>(
+                                                label: 'Group',
+                                                showLabel: false,
+                                                value: groups.contains(row.targetGroup) ? row.targetGroup : groups.first,
+                                                expand: true,
+                                                height: 30,
+                                                items: [for (final g in groups) GmwfSelectItem(g, g)],
+                                                onChanged: (v) => setState(() => _decisions[s.id] = dec.copyWith(targetGroup: v)),
                                               )
                                             : Text('—', style: GText.caption(c.textMuted)),
                                       ),

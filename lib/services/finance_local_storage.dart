@@ -1,5 +1,6 @@
 // lib/services/finance_local_storage.dart
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/branch_scope.dart';
 import 'dart:async';
 import 'dart:io' show Platform;
@@ -96,7 +97,7 @@ class FinanceLocalStorage {
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'finance_local_storage#1'); }
   }
 
   // ── Deleted Employee Tombstone Helpers ─────────────────────────────────────
@@ -155,7 +156,7 @@ class FinanceLocalStorage {
       if (!Hive.isBoxOpen(LocalStorageService.financeSettingsBox)) return;
       final box = Hive.box(LocalStorageService.financeSettingsBox);
       await box.put('__sync_ts_$key', DateTime.now().toUtc().toIso8601String());
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'finance_local_storage#2'); }
   }
 
   // Force the next call to re-download regardless of TTL.
@@ -163,7 +164,7 @@ class FinanceLocalStorage {
     try {
       final box = Hive.box(LocalStorageService.financeSettingsBox);
       await box.delete('__sync_ts_$key');
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'finance_local_storage#3'); }
   }
 
   // ── Helper: Recalculate Advance Balance (Atomic Local Rule) ───────────────
@@ -406,7 +407,7 @@ class FinanceLocalStorage {
         branchId: branchId,
         data: sanitized,
       ));
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'finance_local_storage#4'); }
 
     // Trigger cloud upload in background
     SyncService().triggerUpload();
@@ -461,7 +462,7 @@ class FinanceLocalStorage {
                   if (department != null) 'linkedDepartment': department,
                   if (department != null) 'department': department,
                 }, SetOptions(merge: true));
-              } catch (_) {}
+              } catch (e, st) { logQuiet(e, st, 'finance_local_storage#5'); }
               break;
             }
           }
@@ -1187,7 +1188,7 @@ class FinanceLocalStorage {
         record['id'] = keyStr;
         try {
           employeesBox.put(key, record);
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'finance_local_storage#6'); }
       } else {
         record['localId'] ??= record['id'] ?? keyStr;
         record['id'] ??= record['localId'] ?? keyStr;
@@ -1486,7 +1487,7 @@ class FinanceLocalStorage {
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'finance_local_storage#7'); }
 
     // Last User / System Activity Lookup
     String lastActivity = 'No app logins recorded';
@@ -1522,7 +1523,7 @@ class FinanceLocalStorage {
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'finance_local_storage#8'); }
 
     return {
       'employeeId': empId,
@@ -1617,7 +1618,7 @@ class FinanceLocalStorage {
           branchId: emp['branchId']?.toString() ?? 'karachi',
           data: emp,
         ));
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'finance_local_storage#9'); }
 
       SyncService().triggerUpload();
 
@@ -1739,7 +1740,7 @@ class FinanceLocalStorage {
         branchId: branchId,
         data: {'localId': employeeId, 'permanent': true},
       ));
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'finance_local_storage#10'); }
 
     SyncService().triggerUpload();
 
@@ -1823,7 +1824,7 @@ class FinanceLocalStorage {
         branchId: branchId,
         data: emp,
       ));
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'finance_local_storage#11'); }
 
     SyncService().triggerUpload();
 
@@ -1854,7 +1855,7 @@ class FinanceLocalStorage {
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'finance_local_storage#12'); }
     final defaults = [
       {'id': 'karachi', 'name': 'Karachi'},
       {'id': 'gujrat', 'name': 'Gujrat'},
@@ -2928,7 +2929,7 @@ class FinanceLocalStorage {
           roles.add(r);
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'finance_local_storage#13'); }
     final list = roles.toList();
     list.sort();
     return list;
@@ -2946,7 +2947,7 @@ class FinanceLocalStorage {
           depts.add(d);
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'finance_local_storage#14'); }
     final list = depts.toList();
     list.sort();
     return list;
@@ -4198,7 +4199,7 @@ class FinanceLocalStorage {
         branchId: toBranchId,
         data: _sanitize(emp),
       ));
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'finance_local_storage#15'); }
 
     // 6. Trigger cloud sync
     SyncService().triggerUpload();
@@ -4403,7 +4404,7 @@ class FinanceLocalStorage {
       if (val is List) {
         return List<Map<String, dynamic>>.from(val.map((e) => Map<String, dynamic>.from(e as Map)));
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'finance_local_storage#16'); }
     return [];
   }
 
@@ -4491,7 +4492,7 @@ class FinanceLocalStorage {
               .collection('employees')
               .get();
           docs.addAll(snap.docs);
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'finance_local_storage#17'); }
       }));
 
       final box = employeesBox;
@@ -4642,7 +4643,7 @@ class FinanceLocalStorage {
               .collection('salary_history')
               .get();
           docs.addAll(snap.docs);
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'finance_local_storage#18'); }
         // Uploads write branches/<b>/employees/<id>/salary_history (sync_service
         // save_salary_history). Reading only the flat collection above meant no
         // other PC ever got a salary change (one PC showed 26k, another 22k).
@@ -4652,7 +4653,7 @@ class FinanceLocalStorage {
             final id = (e['id'] ?? e['employeeId'] ?? '').toString();
             if (id.isNotEmpty) empIds.add(id);
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'finance_local_storage#19'); }
         for (final empId in empIds) {
           try {
             final snap = await FirebaseFirestore.instance
@@ -4662,7 +4663,7 @@ class FinanceLocalStorage {
                 .get()
                 .timeout(const Duration(seconds: 10));
             docs.addAll(snap.docs);
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'finance_local_storage#20'); }
         }
       }
       final box = salaryHistoryBox;
@@ -4815,7 +4816,7 @@ class FinanceLocalStorage {
                 for (final doc in recSnap.docs) {
                   processDoc(doc, dStr);
                 }
-              } catch (_) {}
+              } catch (e, st) { logQuiet(e, st, 'finance_local_storage#21'); }
             }));
           } else {
             final fetchLimit = force ? 31 : 14;
@@ -4835,7 +4836,7 @@ class FinanceLocalStorage {
                 for (final doc in recSnap.docs) {
                   processDoc(doc, dStr);
                 }
-              } catch (_) {}
+              } catch (e, st) { logQuiet(e, st, 'finance_local_storage#22'); }
             }));
           }
         } catch (be) {
@@ -4874,7 +4875,7 @@ class FinanceLocalStorage {
               .collection('employee_salaries')
               .get();
           docs.addAll(snap.docs);
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'finance_local_storage#23'); }
       }
 
       final remote = <Map<String, dynamic>>[];
@@ -5154,7 +5155,7 @@ class FinanceLocalStorage {
             record['syncStatus'] = 'synced';
             updates[bId] = _sanitize(record);
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'finance_local_storage#24'); }
       }
       if (updates.isNotEmpty) {
         await box.putAll(updates);
@@ -5185,7 +5186,7 @@ class FinanceLocalStorage {
               .collection('branch_transfers')
               .get();
           docs.addAll(snap.docs);
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'finance_local_storage#25'); }
       }
       final box = transfersBox;
       final Map<String, dynamic> updates = {};
@@ -5251,7 +5252,7 @@ class FinanceLocalStorage {
           if (lastSyncTs != null) q = q.where('timestamp', isGreaterThan: lastSyncTs);
           final snap = await q.get();
           docs.addAll(snap.docs);
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'finance_local_storage#26'); }
       }
 
       final box = auditLogsBox;
@@ -5340,7 +5341,7 @@ class FinanceLocalStorage {
               .collection('finance_loans')
               .get();
           docs.addAll(snap.docs);
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'finance_local_storage#27'); }
       }
 
       final box = Hive.box(LocalStorageService.financeLoansBox);

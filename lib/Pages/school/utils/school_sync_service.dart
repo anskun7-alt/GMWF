@@ -1,5 +1,6 @@
 // lib/pages/school/utils/school_sync_service.dart
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/branch_records.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -182,7 +183,7 @@ class SchoolSyncService {
               targetBranch = assigned;
             }
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'school_sync_service#1'); }
       }
 
       final branchesToSync = <String>{};

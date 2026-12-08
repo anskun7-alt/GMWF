@@ -1,3 +1,4 @@
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 import 'package:gmwf/utils/ui_stall_monitor.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -99,7 +100,7 @@ class NotificationBellHelper {
               if (_listeningBranchKey == normBranch) _listeningBranchKey = null;
             });
             _firestoreSubs.add(sub);
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'notification_bell_popover#1'); }
         }
       }
     } finally {
@@ -499,7 +500,8 @@ class NotificationBellHelper {
     }
 
     final screenSize = MediaQuery.of(context).size;
-    const double popoverWidth = 410.0;
+    // Never wider than the screen (phones: 410 px ran off the right edge).
+    final double popoverWidth = screenSize.width - 24 < 410.0 ? screenSize.width - 24 : 410.0;
     final double bellCenterX = bellTopLeft.dx + bellSize.width / 2;
 
     // Position the popover horizontally so it stays within screen bounds
@@ -609,7 +611,7 @@ class _BellPopoverDialogState extends State<_BellPopoverDialog> {
       final box = Hive.box(LocalStorageService.notificationsBox);
       final updated = Map<String, dynamic>.from(item)..['seen'] = true;
       await box.put(id, LocalStorageService.sanitize(updated));
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'notification_bell_popover#2'); }
   }
 
   @override

@@ -11,7 +11,9 @@
 // context.comfort only.
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:gmwf/widgets/erp/office_erp.dart';
@@ -38,72 +40,15 @@ Widget _registryDialog(
   required List<Widget> actions,
   double maxWidth = 520,
 }) {
-  final c = ctx.comfort;
-  final t = tone ?? c.brand;
-  return Dialog(
-    insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-    clipBehavior: Clip.antiAlias,
-    child: ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: maxWidth, maxHeight: 760),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 12, 14),
-            decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  width: 32,
-                  height: 32,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(color: t.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
-                  child: Icon(icon, color: t, size: 18),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(title,
-                          style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary)),
-                      if (subtitle != null) ...[
-                        const SizedBox(height: 2),
-                        Text(subtitle, style: GText.caption(c.textSecondary)),
-                      ],
-                    ],
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Close',
-                  onPressed: () => Navigator.pop(ctx),
-                  icon: Icon(GIcons.close, color: c.textSecondary),
-                ),
-              ],
-            ),
-          ),
-          Flexible(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(20),
-              child: body,
-            ),
-          ),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-            decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
-            child: Wrap(
-              alignment: WrapAlignment.end,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 12,
-              runSpacing: 8,
-              children: actions,
-            ),
-          ),
-        ],
-      ),
-    ),
+  return GmwfDialog(
+    icon: icon,
+    tone: tone,
+    title: title,
+    subtitle: subtitle,
+    maxWidth: maxWidth,
+    maxHeight: 760,
+    body: body,
+    actions: actions,
   );
 }
 
@@ -123,63 +68,18 @@ class DonorRegistryDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.comfort;
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      clipBehavior: Clip.antiAlias,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          // Wide enough for the table plus the record panel on desktop.
-          maxWidth: 1180,
-          maxHeight: MediaQuery.of(context).size.height * 0.85,
-        ),
-        child: Column(
-          children: [
-            // ── Header ──────────────────────────────────────────────────────
-            Container(
-              padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 12, 14),
-              decoration: BoxDecoration(
-                border: Border(bottom: BorderSide(color: c.border)),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 32,
-                    height: 32,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: c.brand.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Icon(Icons.group_rounded, color: c.brand, size: 18),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Donor Registry',
-                            style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary)),
-                        Text('All registered donors & their contribution history', style: GText.caption(c.textSecondary)),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: () => Navigator.pop(context),
-                    tooltip: 'Close',
-                    icon: Icon(GIcons.close, color: c.textSecondary),
-                  ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: ColoredBox(
-                color: c.background,
-                child: DonorRegistryWidget(branchId: branchId, branchName: branchName),
-              ),
-            ),
-          ],
-        ),
-      ),
+    return GmwfDialog(
+      icon: Icons.group_rounded,
+      title: 'Donor Registry',
+      subtitle: 'All registered donors & their contribution history',
+      // Wide enough for the table plus the record panel on desktop.
+      maxWidth: 1180,
+      maxHeight: MediaQuery.of(context).size.height * 0.85,
+      fillHeight: true,
+      scrollBody: false,
+      bodyPadding: EdgeInsets.zero,
+      bodyColor: c.background,
+      body: DonorRegistryWidget(branchId: branchId, branchName: branchName),
     );
   }
 }
@@ -937,17 +837,15 @@ class _HouseholdPanelState extends ConsumerState<_HouseholdPanel> {
                 if (unlinked.isEmpty)
                   Text('No unlinked donors available in this branch.', style: GText.body2(ctx.comfort.textSecondary))
                 else
-                  DropdownButtonFormField<DonorRecord>(
-                    initialValue: selectedExisting,
-                    isExpanded: true,
-                    decoration: const InputDecoration(labelText: 'Select donor to link'),
-                    items: unlinked
-                        .map((d) => DropdownMenuItem(
-                              value: d,
-                              child: Text('${d.name}  ${d.phone.isNotEmpty ? "(${d.phone})" : ""}',
-                                  style: GText.body2(ctx.comfort.textPrimary)),
-                            ))
-                        .toList(),
+                  GmwfSelectField<DonorRecord>(
+                    label: 'Donor',
+                    hint: 'Select donor to link',
+                    value: selectedExisting,
+                    menuWidth: 340,
+                    items: [
+                      for (final d in unlinked)
+                        GmwfSelectItem(d, d.name, subtitle: d.phone.isNotEmpty ? d.phone : null),
+                    ],
                     onChanged: (v) => setLocal(() => selectedExisting = v),
                   ),
               ],

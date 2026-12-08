@@ -1,3 +1,4 @@
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -66,7 +67,7 @@ class CampSessionService {
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'camp_session_service#1'); }
 
     return id.split('_').map((word) => word.isEmpty ? '' : '${word[0].toUpperCase()}${word.substring(1)}').join(' ');
   }
@@ -122,7 +123,7 @@ class CampSessionService {
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'camp_session_service#2'); }
 
     // Fallback: Default branch facilities
     if (b == 'karachi') {
@@ -231,7 +232,7 @@ class CampSessionService {
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'camp_session_service#3'); }
 
     return false;
   }
@@ -258,7 +259,7 @@ class CampSessionService {
         }
       } on StateError {
         rethrow;
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'camp_session_service#4'); }
     }
 
     try {
@@ -389,7 +390,7 @@ class CampSessionService {
           return DateTime.now().add(Duration(milliseconds: offset));
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'camp_session_service#5'); }
     return DateTime.now();
   }
 
@@ -466,7 +467,7 @@ class CampSessionService {
           resolvedTime = parsed.toLocal();
           break;
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'camp_session_service#6'); }
     }
 
     // Source 2: TimeAPI fallback
@@ -481,7 +482,7 @@ class CampSessionService {
             resolvedTime = DateTime.tryParse(data['dateTime'].toString());
           }
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'camp_session_service#7'); }
     }
 
     if (resolvedTime != null) {
@@ -564,7 +565,7 @@ class CampSessionService {
                 branchId: branchId,
                 data: entry,
               ));
-            } catch (_) {}
+            } catch (e, st) { logQuiet(e, st, 'camp_session_service#8'); }
 
             final serial = (entry['serial'] ?? entry['id'])?.toString();
             if (serial != null && serial.isNotEmpty) {
@@ -659,7 +660,7 @@ class CampSessionService {
               branchId: branchId,
               data: entry,
             ));
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'camp_session_service#9'); }
 
           // Update Firestore: Delete from today's dateKey collection if moved, and restore under original dateKey
           if (serial.isNotEmpty) {
@@ -749,7 +750,7 @@ class CampSessionService {
             branchId: branchId,
             data: updatedEntry,
           ));
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'camp_session_service#10'); }
 
         // 2. Persist to Firestore serials doc
         try {
@@ -763,7 +764,7 @@ class CampSessionService {
             serial: serial,
           );
           LanFirestoreGate.writeDoc('branches/$branchId/serials/$campDocKey/$queueType/$serial', {'session': cleanSession, 'updatedAt': FieldValue.serverTimestamp()});
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'camp_session_service#11'); }
 
         return true;
       }
@@ -780,7 +781,7 @@ class CampSessionService {
         final val = Hive.box('app_settings').get(_boundCampKey)?.toString().trim().toLowerCase();
         if (val != null && val.isNotEmpty && val != 'all') return val;
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'camp_session_service#12'); }
     return null;
   }
 
@@ -880,7 +881,7 @@ class CampSessionService {
             return conf;
           }
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'camp_session_service#13'); }
       return getDefaultSessionConfig(b, dep);
     }
     return getDefaultSessionConfig('default', dep);
@@ -1033,7 +1034,7 @@ class CampSessionService {
     // session maps change; the dasterkhwaan rules next to them (food details policy) stay.
     try {
       await BranchDeskSettings.setSessionTimings(b, {'dasterkhwaan': dasterkhwaanConfig});
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'camp_session_service#14'); }
   }
 
   /// Returns the configured sessions for Madrassa in a branch (e.g. ['morning', 'evening'] or ['morning', 'evening', 'night']).
@@ -1060,7 +1061,7 @@ class CampSessionService {
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'camp_session_service#15'); }
     return false;
   }
 
@@ -1116,7 +1117,7 @@ class CampSessionService {
               }
             }
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'camp_session_service#16'); }
       }
     }
 
@@ -1977,7 +1978,7 @@ class CampSessionService {
             effBranch = box.get('current_branch_id')?.toString();
           }
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'camp_session_service#17'); }
     }
 
     final branchCamps = (effBranch != null && effBranch.isNotEmpty)
@@ -2006,7 +2007,7 @@ class CampSessionService {
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'camp_session_service#18'); }
 
     if (isHigherLevel || assigned.length > 1 || assigned.isEmpty) {
       return campList;
@@ -2031,7 +2032,7 @@ class CampSessionService {
           final cb = box.get('current_branch_id')?.toString();
           if (cb != null && cb.isNotEmpty) return cb;
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'camp_session_service#19'); }
       return null;
     })();
 
@@ -2069,7 +2070,7 @@ class CampSessionService {
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'camp_session_service#20'); }
 
     final assigned = getAssignedCampsFromHive();
     if (assigned.length <= 1) {
@@ -2232,7 +2233,7 @@ class CampSessionService {
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'camp_session_service#21'); }
 
     // 8. Check nested updates map if present (e.g. from Firestore sync)
     if (userData['updates'] is Map) {
@@ -2480,7 +2481,7 @@ class CampSessionService {
 
         return h * 60 + m;
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'camp_session_service#22'); }
     return null;
   }
 }

@@ -5,7 +5,10 @@
 // theme tokens only (gmwf_ui), so they follow GMWF / Nexus / Twilight, light
 // or dark. Public names and constructors are unchanged.
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/branch_lock.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 import 'package:intl/intl.dart';
@@ -142,16 +145,16 @@ class GlobalFilterBar extends StatelessWidget {
     final canPickAll = BranchLock.canPickOtherBranches();
     final allowedBranches = BranchLock.filterBranches<Map<String, dynamic>>(
         uniqueBranches.values, (b) => b['id']?.toString() ?? '');
-    final branchItems = [
-      if (canPickAll) const DropdownMenuItem(value: 'all', child: Text('All Branches')),
-      ...allowedBranches.map((b) => DropdownMenuItem(
-            value: b['id']?.toString() ?? '',
-            child: Text(b['name']?.toString() ?? b['id']?.toString() ?? '', overflow: TextOverflow.ellipsis),
+    final branchItems = <GmwfSelectItem<String>>[
+      if (canPickAll) const GmwfSelectItem('all', 'All Branches'),
+      ...allowedBranches.map((b) => GmwfSelectItem(
+            b['id']?.toString() ?? '',
+            b['name']?.toString() ?? b['id']?.toString() ?? '',
           )),
     ];
     final safeBranchValue = branchItems.any((it) => it.value == selectedBranchId)
         ? selectedBranchId
-        : (branchItems.isNotEmpty ? branchItems.first.value! : 'all');
+        : (branchItems.isNotEmpty ? branchItems.first.value : 'all');
 
     final uniqueDepts = <String, Map<String, dynamic>>{};
     for (final d in depts) {
@@ -160,11 +163,11 @@ class GlobalFilterBar extends StatelessWidget {
         uniqueDepts[id] = d;
       }
     }
-    final deptItems = [
-      const DropdownMenuItem(value: 'ALL', child: Text('All Departments')),
-      ...uniqueDepts.values.map((d) => DropdownMenuItem(
-            value: d['id']?.toString().toUpperCase() ?? '',
-            child: Text(d['name']?.toString() ?? '', overflow: TextOverflow.ellipsis),
+    final deptItems = <GmwfSelectItem<String>>[
+      const GmwfSelectItem('ALL', 'All Departments'),
+      ...uniqueDepts.values.map((d) => GmwfSelectItem(
+            d['id']?.toString().toUpperCase() ?? '',
+            d['name']?.toString() ?? '',
           )),
     ];
     final safeDeptValue = deptItems.any((it) => it.value == selectedDeptId.toUpperCase()) ? selectedDeptId.toUpperCase() : 'ALL';
@@ -224,44 +227,24 @@ class GlobalFilterBar extends StatelessWidget {
     required BuildContext context,
     required String label,
     required T value,
-    required List<DropdownMenuItem<T>> items,
+    required List<GmwfSelectItem<T>> items,
     required ValueChanged<T?> onChanged,
   }) {
-    final c = context.comfort;
-    final uniqueItems = <T, DropdownMenuItem<T>>{};
+    final uniqueItems = <T, GmwfSelectItem<T>>{};
     for (final it in items) {
       if (it.value != null && !uniqueItems.containsKey(it.value)) {
-        uniqueItems[it.value as T] = it;
+        uniqueItems[it.value] = it;
       }
     }
     final dedupedItems = uniqueItems.values.toList();
-    final safeValue = dedupedItems.any((it) => it.value == value) ? value : (dedupedItems.isNotEmpty ? dedupedItems.first.value : null);
+    final safeValue = dedupedItems.any((it) => it.value == value) ? value : (dedupedItems.isNotEmpty ? dedupedItems.first.value : value);
 
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(label, style: GText.caption(c.textMuted)),
-        const SizedBox(width: Gsp.sp1 + 2),
-        Container(
-          height: 32,
-          padding: const EdgeInsets.symmetric(horizontal: Gsp.sp2 + 2),
-          decoration: BoxDecoration(
-            color: c.surfaceSunken,
-            borderRadius: BorderRadius.circular(Gr.r2),
-            border: Border.all(color: c.border),
-          ),
-          child: DropdownButtonHideUnderline(
-            child: DropdownButton<T>(
-              value: safeValue,
-              dropdownColor: c.surfaceRaised,
-              icon: Icon(GIcons.chevronDown, size: 16, color: c.textSecondary),
-              style: GText.label(c.textPrimary),
-              items: dedupedItems,
-              onChanged: onChanged,
-            ),
-          ),
-        ),
-      ],
+    return GmwfSelect<T>(
+      label: label,
+      value: safeValue,
+      height: 32,
+      items: dedupedItems,
+      onChanged: onChanged,
     );
   }
 }
@@ -304,24 +287,12 @@ class _VoidableRecordDialogState extends State<VoidableRecordDialog> {
   @override
   Widget build(BuildContext context) {
     final c = context.comfort;
-    return AlertDialog(
-      title: Row(
-        children: [
-          Container(
-            width: 32,
-            height: 32,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: c.danger.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(Gr.r3),
-            ),
-            child: Icon(GIcons.warning, color: c.danger, size: 18),
-          ),
-          const SizedBox(width: Gsp.sp3),
-          Expanded(child: Text(widget.title)),
-        ],
-      ),
-      content: ConstrainedBox(
+    return GmwfDialog(
+      icon: GIcons.warning,
+      tone: c.danger,
+      title: widget.title,
+      scrollBody: false,
+      body: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 420),
         child: SingleChildScrollView(
           child: Form(
@@ -352,8 +323,9 @@ class _VoidableRecordDialogState extends State<VoidableRecordDialog> {
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-        FilledButton(
-          style: FilledButton.styleFrom(backgroundColor: c.danger, foregroundColor: c.onBrand),
+        GmwfPrimaryButton(
+          label: 'Confirm Void',
+          danger: true,
           onPressed: () {
             if (_formKey.currentState!.validate()) {
               Navigator.pop(context, {
@@ -362,7 +334,6 @@ class _VoidableRecordDialogState extends State<VoidableRecordDialog> {
               });
             }
           },
-          child: const Text('Confirm Void'),
         ),
       ],
     );
@@ -429,7 +400,7 @@ class BranchChip extends StatelessWidget {
     try {
       final n = FinanceLocalStorage.getBranchName(branchId);
       if (n.trim().isNotEmpty) name = n;
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'shared_finance_components#1'); }
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: Gsp.sp2, vertical: 2),
       decoration: BoxDecoration(color: c.surfaceSunken, borderRadius: Gr.chip, border: Border.all(color: c.border)),

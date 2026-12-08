@@ -11,6 +11,7 @@
 
 import 'package:flutter/material.dart';
 import '../tokens/comfort_colors.dart';
+import '../../widgets/gmwf_logout.dart';
 
 /// Shows a standardized confirmation dialog across the application.
 Future<bool> showAppConfirmDialog({
@@ -117,14 +118,6 @@ Future<bool> showLogoutDialog(
   String? subtitle,
   String? warningNotice,
 }) {
-  return showAppConfirmDialog(
-    context: context,
-    title: 'Log Out',
-    message: subtitle ?? 'Are you sure you want to log out of GMWF?',
-    confirmLabel: 'Log Out',
-    cancelLabel: 'Cancel',
-    icon: Icons.logout_rounded,
-    isDanger: true,
-    warningNotice: warningNotice,
-  );
+  // One log-out question for the whole app: lib/widgets/gmwf_logout.dart.
+  return confirmLogout(context, message: subtitle, warning: warningNotice);
 }

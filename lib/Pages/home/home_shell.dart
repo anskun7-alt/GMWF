@@ -11,6 +11,7 @@
 // workspace items. The top bar carries search, sync, theme, notifications and
 // the profile menu. Modules still open as their own pages, exactly as before.
 
+import 'package:gmwf/widgets/gmwf_logout.dart';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -423,7 +424,7 @@ class _HomeShellState extends State<HomeShell> {
               items: _buildNavWithBadge(badgeCount),
               selectedId: _selected == HomeDest.search ? null : _selected,
               expandedWidth: 268,
-              header: AppSidebarHeader(brand: GBrand.gmwf, title: 'GMWF', subtitle: 'Gulzar Madina Welfare', version: 'v${AutoUpdateService.currentVersion}'),
+              header: AppSidebarHeader(brand: GBrand.gmwf, title: 'GMWF', subtitle: 'Gulzar Madina Welfare Foundation', version: 'v${AutoUpdateService.currentVersion}'),
               footer: _SidebarUserCard(
                 name: widget.userName,
                 role: widget.role,
@@ -433,14 +434,16 @@ class _HomeShellState extends State<HomeShell> {
                 collapsed: inDrawer ? false : collapsed,
                 onToggleCollapse: inDrawer ? null : () => setState(() => _collapsedOverride = !collapsed),
                 onOpen: () {
-                  if (inDrawer) Navigator.of(context).maybePop();
+                  // Close the drawer itself: a "pop" here was taken by the open module as "close me".
+                if (inDrawer) _scaffoldKey.currentState?.closeDrawer();
                   _select(HomeDest.settings);
                 },
               ),
               collapsed: inDrawer ? false : collapsed,
               // Collapse lives in the top bar (leading button), not the sidebar foot.
               onSelect: (id) {
-                if (inDrawer) Navigator.of(context).maybePop();
+                // Close the drawer itself: a "pop" here was taken by the open module as "close me".
+                if (inDrawer) _scaffoldKey.currentState?.closeDrawer();
                 _select(id);
               },
             );
@@ -458,7 +461,10 @@ class _HomeShellState extends State<HomeShell> {
         searchCtrl: _searchCtrl,
         onSearch: _onSearch,
         compactSearch: w < 900,
-        actions: _actions(context),
+        // Phones: the branch picker sits beside the search box, so the top row never
+        // overflows (menu · title · sync · dark · bell · photo).
+        actions: _actions(context, withBranch: w >= 600),
+        belowActions: w < 600 ? _branchPill() : null,
       ),
       Expanded(
         child: HomePageSwitcher(
@@ -490,18 +496,27 @@ class _HomeShellState extends State<HomeShell> {
     );
   }
 
-  List<Widget> _actions(BuildContext context) {
+  // Branch scope (user, 2026-12-04): only HQ Manager / Chairman / CEO may switch branch.
+  Widget? _branchPill() {
+    if (!BranchScope.canAccessOtherBranches() ||
+        widget.availableBranches == null ||
+        widget.availableBranches!.isEmpty) {
+      return null;
+    }
+    return _BranchSelectorPill(
+      selectedBranchId: widget.selectedBranchId ?? 'all',
+      availableBranches: widget.availableBranches!,
+      onChanged: widget.onBranchChanged,
+    );
+  }
+
+  List<Widget> _actions(BuildContext context, {bool withBranch = true}) {
     final c = context.comfort;
     final dark = UserThemeService.isDarkMode();
+    final pill = withBranch ? _branchPill() : null;
     return [
-      // Branch scope (user, 2026-12-04): only HQ Manager / Chairman / CEO may switch branch.
-      if (BranchScope.canAccessOtherBranches() &&
-          widget.availableBranches != null && widget.availableBranches!.isNotEmpty) ...[
-        _BranchSelectorPill(
-          selectedBranchId: widget.selectedBranchId ?? 'all',
-          availableBranches: widget.availableBranches!,
-          onChanged: widget.onBranchChanged,
-        ),
+      if (pill != null) ...[
+        pill,
         const SizedBox(width: Gsp.sp2),
       ],
       if (widget.onForceSync != null)
@@ -598,7 +613,11 @@ class _TopBar extends StatelessWidget {
     required this.onSearch,
     required this.compactSearch,
     required this.actions,
+    this.belowActions,
   });
+
+  /// Phones: shown beside the search box on the second row (the branch picker).
+  final Widget? belowActions;
 
   final String title;
   final String subtitle;
@@ -676,13 +695,21 @@ class _TopBar extends StatelessWidget {
     ]);
 
     return Container(
-      padding: const EdgeInsets.fromLTRB(Gsp.sp4, Gsp.sp3, Gsp.sp4, Gsp.sp3),
+      padding: compactSearch
+          ? const EdgeInsets.fromLTRB(Gsp.sp3, Gsp.sp2, Gsp.sp3, Gsp.sp2)
+          : const EdgeInsets.fromLTRB(Gsp.sp4, Gsp.sp3, Gsp.sp4, Gsp.sp3),
       decoration: BoxDecoration(color: c.surface, border: Border(bottom: BorderSide(color: c.border))),
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         head,
         if (compactSearch) ...[
-          const SizedBox(height: Gsp.sp3),
-          search,
+          const SizedBox(height: Gsp.sp2),
+          belowActions == null
+              ? search
+              : Row(children: [
+                  Expanded(child: search),
+                  const SizedBox(width: Gsp.sp2),
+                  Flexible(child: belowActions!),
+                ]),
         ],
       ]),
     );
@@ -982,7 +1009,7 @@ class _ProfileMenu extends StatelessWidget {
         if (onDataIntegrity != null) item(c, _ProfileAction.integrity, GIcons.shield, 'Data integrity'),
         item(c, _ProfileAction.support, GIcons.info, 'Support'),
         const PopupMenuDivider(),
-        item(c, _ProfileAction.logout, GIcons.logout, 'Sign out', danger: true),
+        const PopupMenuItem(value: _ProfileAction.logout, child: GmwfLogoutMenuRow()),
       ];
       },
       child: Padding(

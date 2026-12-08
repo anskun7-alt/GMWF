@@ -1,3 +1,4 @@
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/branch_records.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' as gui show GPalette;
@@ -327,7 +328,7 @@ List<String> branchPhonesFor(String branchId) {
         }
       }
     }
-  } catch (_) {}
+  } catch (e, st) { logQuiet(e, st, 'donations_shared#1'); }
 
   // Built-in defaults per branch
   if (id.contains('sialkot'))    return [...hq, '0310-7222821', '0316-7916223'];
@@ -937,7 +938,7 @@ class DonorStats {
       try {
         final dt = DateTime.parse(date);
         if (!dt.isBefore(weekStart)) thisWeek += amt;
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'donations_shared#2'); }
 
       if (date.compareTo(lastDate) > 0) lastDate = date;
     }
@@ -2253,7 +2254,7 @@ String _savedReceiptPrinter() {
     if (Hive.isBoxOpen('app_settings')) {
       return Hive.box('app_settings').get(kReceiptPrinterKey, defaultValue: 'normal')?.toString() ?? 'normal';
     }
-  } catch (_) {}
+  } catch (e, st) { logQuiet(e, st, 'donations_shared#3'); }
   return 'normal';
 }
 
@@ -2295,33 +2296,27 @@ Future<void> printDonationReceipt(BuildContext context, Map<String, dynamic> don
         );
       }
 
-      return Dialog(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text('Print receipt on', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: c.textPrimary)),
-              const SizedBox(height: 4),
-              Text('This PC remembers your choice.', style: TextStyle(fontSize: 12, color: c.textMuted)),
-              const SizedBox(height: 14),
-              opt('normal', Icons.print_rounded, 'Normal printer', 'Colour receipt, 4 × 5.7 inch page'),
-              opt('roll80', Icons.receipt_long_rounded, 'Receipt printer — 80 mm', 'Black and white roll (shop / restaurant printer)'),
-              opt('roll58', Icons.receipt_rounded, 'Receipt printer — 58 mm', 'Small black and white roll'),
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-              ),
-            ]),
-          ),
-        ),
+      return GmwfDialog(
+        icon: Icons.print_rounded,
+        title: 'Print receipt on',
+        subtitle: 'This PC remembers your choice.',
+        maxWidth: 420,
+        bodyPadding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+        body: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          opt('normal', Icons.print_rounded, 'Normal printer', 'Colour receipt, 4 × 5.7 inch page'),
+          opt('roll80', Icons.receipt_long_rounded, 'Receipt printer — 80 mm', 'Black and white roll (shop / restaurant printer)'),
+          opt('roll58', Icons.receipt_rounded, 'Receipt printer — 58 mm', 'Small black and white roll'),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+        ],
       );
     },
   );
   if (choice == null || !context.mounted) return;
   try {
     if (Hive.isBoxOpen('app_settings')) Hive.box('app_settings').put(kReceiptPrinterKey, choice);
-  } catch (_) {}
+  } catch (e, st) { logQuiet(e, st, 'donations_shared#4'); }
 
   final enriched = await injectPdfAssets(donationData);
   final roll = choice != 'normal';
@@ -2410,17 +2405,17 @@ Future<Uint8List> buildBankSlipPdf({
   try {
     final b = await rootBundle.load('assets/logo/gmwf-1.webp');
     logoBytes = b.buffer.asUint8List();
-  } catch (_) {}
+  } catch (e, st) { logQuiet(e, st, 'donations_shared#5'); }
   // Anjuman QR → gulzarmadina.com
   try {
     final b = await rootBundle.load('assets/qr/anjuman.webp');
     qrAnjumanBytes = b.buffer.asUint8List();
-  } catch (_) {}
+  } catch (e, st) { logQuiet(e, st, 'donations_shared#6'); }
   // GMWF QR → gmwf.pk
   try {
     final b = await rootBundle.load('assets/qr/gm.webp');
     qrGmBytes = b.buffer.asUint8List();
-  } catch (_) {}
+  } catch (e, st) { logQuiet(e, st, 'donations_shared#7'); }
 
   return compute(_buildBankSlipIsolate, _BankSlipPdfParamsRaw(
     slipMap:        slip.toMap(),

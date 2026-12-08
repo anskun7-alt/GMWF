@@ -9,6 +9,7 @@
 // saving, lan_ack_rules.dart). A record whose state changes (new signature) is sent again.
 // Kept in app_settings (local only, never sent anywhere).
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
@@ -34,7 +35,7 @@ class LanDeliveredSigs {
       if (raw is Map) {
         raw.forEach((k, v) => _sigs[k.toString()] = v.toString());
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'lan_delivered_sigs#1'); }
   }
 
   bool isDelivered(String recordKey, String sig) {
@@ -67,7 +68,7 @@ class LanDeliveredSigs {
     try {
       if (!Hive.isBoxOpen('app_settings')) return;
       await Hive.box('app_settings').put(settingsKey, Map<String, String>.from(_sigs));
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'lan_delivered_sigs#2'); }
   }
 
   @visibleForTesting

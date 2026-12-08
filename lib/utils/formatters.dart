@@ -1,3 +1,4 @@
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:flutter/services.dart';
 
 String normalizeDobInput(String input) {
@@ -27,7 +28,7 @@ DateTime? parseDobDateTime(String? value) {
     if (day != null && month != null && year != null) {
       try {
         return DateTime(year, month, day);
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'formatters#1'); }
     }
   }
 
@@ -40,7 +41,7 @@ DateTime? parseDobDateTime(String? value) {
       if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
         return DateTime(y, m, d);
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'formatters#2'); }
   }
 
   final yyyyMatch = RegExp(r'^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$').firstMatch(text);
@@ -52,7 +53,7 @@ DateTime? parseDobDateTime(String? value) {
       if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
         return DateTime(y, m, d);
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'formatters#3'); }
   }
 
   return null;

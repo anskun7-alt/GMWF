@@ -11,6 +11,7 @@
 // Data, filtering rules, export / import and sync are unchanged.
 // Colours come from context.comfort only.
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf/widgets/gmwf_loading.dart';
@@ -40,6 +41,42 @@ import 'widgets/dashboard_premium_overview.dart';
 import 'widgets/dashboard_analytics_panel.dart';
 import 'widgets/dashboard_empty_state.dart';
 import 'donation_pagination_provider.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
+
+/// A filter dropdown that keeps showing the picked value by itself (the filter
+/// dialog's category comes from the parent widget, which may rebuild later).
+class _HeldFilterSelect extends StatefulWidget {
+  const _HeldFilterSelect({super.key, required this.initialValue, required this.items, required this.onChanged});
+
+  final String initialValue;
+  final List<GmwfSelectItem<String>> items;
+  final void Function(String?) onChanged;
+
+  @override
+  State<_HeldFilterSelect> createState() => _HeldFilterSelectState();
+}
+
+class _HeldFilterSelectState extends State<_HeldFilterSelect> {
+  late String _value = widget.initialValue;
+
+  @override
+  Widget build(BuildContext context) {
+    return GmwfSelect<String>(
+      label: 'Filter',
+      showLabel: false,
+      value: _value,
+      expand: true,
+      height: 40,
+      menuWidth: 300,
+      items: widget.items,
+      onChanged: (v) {
+        setState(() => _value = v);
+        widget.onChanged(v);
+      },
+    );
+  }
+}
 
 class DashboardTab extends ConsumerStatefulWidget {
   final String branchId;
@@ -713,17 +750,13 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
   void _showExportDialog(BuildContext context, String type) {
     showDialog(
       context: context,
-      builder: (ctx) => Dialog(
-        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-        clipBehavior: Clip.antiAlias,
-        child: _ExportDialog(
-          initialType: type,
-          onExport: (selectedType, donations) {
-            Navigator.pop(ctx);
-            _runExport(selectedType, donations);
-          },
-          currentDonations: _currentDonations,
-        ),
+      builder: (ctx) => _ExportDialog(
+        initialType: type,
+        onExport: (selectedType, donations) {
+          Navigator.pop(ctx);
+          _runExport(selectedType, donations);
+        },
+        currentDonations: _currentDonations,
       ),
     );
   }
@@ -1328,27 +1361,21 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
     if (!mounted) return;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => Dialog(
-        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-        clipBehavior: Clip.antiAlias,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 460),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            _dialogHeader(ctx, Icons.file_upload_rounded, 'Import donations?', 'Excel / JSON import'),
-            Padding(
-              padding: const EdgeInsets.all(20),
-              child: Text(
-                '$total records will be imported into $targetBranchName. '
-                'Rows from earlier imports for this branch are replaced; donations entered by hand are kept.',
-                style: GText.body2(ctx.comfort.textPrimary),
-              ),
-            ),
-            _dialogFooter(ctx, [
-              TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
-              FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Import')),
-            ]),
-          ]),
+      builder: (ctx) => GmwfDialog(
+        icon: Icons.file_upload_rounded,
+        title: 'Import donations?',
+        subtitle: 'Excel / JSON import',
+        maxWidth: 460,
+        onClose: () => Navigator.of(ctx).pop(false),
+        body: Text(
+          '$total records will be imported into $targetBranchName. '
+          'Rows from earlier imports for this branch are replaced; donations entered by hand are kept.',
+          style: GText.body2(ctx.comfort.textPrimary),
         ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+          GmwfPrimaryButton(label: 'Import', onPressed: () => Navigator.of(ctx).pop(true)),
+        ],
       ),
     );
     if (confirmed != true || !mounted) return;
@@ -1369,16 +1396,13 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
             final c = context.comfort;
             return PopScope(
               canPop: false,
-              child: Dialog(
-                insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-                clipBehavior: Clip.antiAlias,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 440),
-                  child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    _dialogHeader(context, Icons.file_upload_rounded, 'Importing $targetBranchName Donations', '$percent% done', closable: false),
-                    Padding(
-                      padding: const EdgeInsets.all(20),
-                      child: Column(
+              child: GmwfDialog(
+                icon: Icons.file_upload_rounded,
+                title: 'Importing $targetBranchName Donations',
+                subtitle: '$percent% done',
+                maxWidth: 440,
+                showClose: false,
+                body: Column(
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
@@ -1393,8 +1417,7 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
                           Text(statusMessage, style: GText.caption(c.textSecondary)),
                         ],
                       ),
-                    ),
-                    _dialogFooter(context, [
+                actions: [
                       TextButton(
                         onPressed: () {
                           importCancelled = true;
@@ -1403,9 +1426,7 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
                         },
                         child: const Text('Cancel Import'),
                       ),
-                    ]),
-                  ]),
-                ),
+                ],
               ),
             );
           },
@@ -1759,19 +1780,14 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
                 padding: const EdgeInsets.only(top: Gsp.sp4, bottom: Gsp.sp2),
                 child: Text(t, style: GText.label(c.textSecondary)),
               );
-          return Dialog(
-            insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-            clipBehavior: Clip.antiAlias,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 460, maxHeight: 720),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _dialogHeader(ctx, Icons.tune_rounded, 'Filter Records', 'Narrow the ledger by date, category, status, method and amount.'),
-                  Flexible(
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
-                      child: Column(
+          return GmwfDialog(
+            icon: Icons.tune_rounded,
+            title: 'Filter Records',
+            subtitle: 'Narrow the ledger by date, category, status, method and amount.',
+            maxWidth: 460,
+            maxHeight: 720,
+            bodyPadding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+            body: Column(
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
@@ -1863,9 +1879,7 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
                           ),
                         ],
                       ),
-                    ),
-                  ),
-                  _dialogFooter(ctx, [
+            actions: [
                     TextButton(
                       onPressed: () {
                         setState(() {
@@ -1883,17 +1897,14 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
                       style: TextButton.styleFrom(foregroundColor: c.danger),
                       child: const Text('Reset'),
                     ),
-                    FilledButton(
+                    GmwfPrimaryButton(
+                      label: 'Apply',
                       onPressed: () {
                         setState(() {});
                         Navigator.pop(ctx);
                       },
-                      child: const Text('Apply'),
                     ),
-                  ]),
-                ],
-              ),
-            ),
+            ],
           );
         },
       ),
@@ -1901,60 +1912,6 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
       minCtrl.dispose();
       maxCtrl.dispose();
     });
-  }
-
-  /// Dialog header of the offboard_dialog.dart shell.
-  Widget _dialogHeader(BuildContext ctx, IconData icon, String title, String subtitle, {bool closable = true}) {
-    final c = ctx.comfort;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
-      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 32,
-            height: 32,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(color: c.brandSoft, borderRadius: BorderRadius.circular(8)),
-            child: Icon(icon, color: c.brand, size: 18),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: GText.h3(c.textPrimary)),
-                const SizedBox(height: 2),
-                Text(subtitle, style: GText.caption(c.textSecondary)),
-              ],
-            ),
-          ),
-          if (closable)
-            IconButton(
-              tooltip: 'Close',
-              onPressed: () => Navigator.pop(ctx),
-              icon: Icon(Icons.close_rounded, color: c.textSecondary),
-            ),
-        ],
-      ),
-    );
-  }
-
-  /// Dialog footer of the offboard_dialog.dart shell.
-  Widget _dialogFooter(BuildContext ctx, List<Widget> buttons) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-      decoration: BoxDecoration(border: Border(top: BorderSide(color: ctx.comfort.border))),
-      child: Wrap(
-        alignment: WrapAlignment.end,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 12,
-        runSpacing: 8,
-        children: buttons,
-      ),
-    );
   }
 
   /// Ensures [value] is one of [validItems]; falls back to [fallback].
@@ -2019,21 +1976,13 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
   }) {
     // Guard: if value not in items, fall back to first item
     final safeValue = items.contains(value) ? value : items.first;
-    final c = context.comfort;
-    return DropdownButtonFormField<String>(
+    return _HeldFilterSelect(
       key: ValueKey('${items.join('|')}-$safeValue'),
       initialValue: safeValue,
-      isExpanded: true,
-      isDense: true,
-      style: GText.body2(c.textPrimary),
-      decoration: const InputDecoration(isDense: true),
       onChanged: onChanged,
       items: List.generate(
           items.length,
-          (i) => DropdownMenuItem(
-                value: items[i],
-                child: Text(labels != null ? labels[i] : items[i]),
-              )),
+          (i) => GmwfSelectItem(items[i], labels != null ? labels[i] : items[i])),
     );
   }
 
@@ -2207,66 +2156,14 @@ class _ExportDialogState extends State<_ExportDialog> {
     final pdfColor = c.danger;
     final tone = _selectedType == 'EXCEL' ? excelColor : pdfColor;
 
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 480),
-      child: SingleChildScrollView(
-       child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // ── Header ──────────────────────────────────────────────────────────
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 20, 12, 12),
-            child: Row(
-              children: [
-                Container(
-                  width: 32,
-                  height: 32,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: tone.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Icon(
-                    _selectedType == 'EXCEL'
-                        ? Icons.table_view_rounded
-                        : Icons.picture_as_pdf_rounded,
-                    color: tone,
-                    size: 18,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Export Report',
-                          style: TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w700,
-                              color: c.textPrimary)),
-                      const SizedBox(height: 2),
-                      Text(
-                        _selectedType == 'EXCEL'
-                            ? 'Exports as .xlsx spreadsheet'
-                            : 'Exports as printable PDF',
-                        style: TextStyle(fontSize: 12, color: c.textSecondary),
-                      ),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  onPressed: () => Navigator.pop(context),
-                  icon: Icon(Icons.close_rounded, color: c.textMuted, size: 20),
-                  tooltip: 'Close',
-                ),
-              ],
-            ),
-          ),
-
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
-            child: Column(
+    return GmwfDialog(
+      icon: _selectedType == 'EXCEL' ? Icons.table_view_rounded : Icons.picture_as_pdf_rounded,
+      tone: tone,
+      title: 'Export Report',
+      subtitle: _selectedType == 'EXCEL' ? 'Exports as .xlsx spreadsheet' : 'Exports as printable PDF',
+      maxWidth: 480,
+      body: Column(
+              mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 // ── Format toggle ──────────────────────────────────────────
@@ -2328,10 +2225,6 @@ class _ExportDialogState extends State<_ExportDialog> {
                 ),
               ],
             ),
-          ),
-        ],
-       ),
-      ),
     );
   }
 
@@ -2514,7 +2407,7 @@ String _parseDateVal(dynamic val, String currentDate, String sheetName) {
             final dStr = day.toString().padLeft(2, '0');
             return '$year-$mStr-$dStr';
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'donations_dashboard#1'); }
       }
     }
   }

@@ -1,5 +1,6 @@
 // lib/services/finance_expenses_storage.dart
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/branch_scope.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
@@ -60,7 +61,7 @@ class FinanceExpensesStorage {
     try {
       final key = 'expenses_$branchId';
       await settingsBox.put('__sync_ts_$key', DateTime.now().toUtc().toIso8601String());
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'finance_expenses_storage#1'); }
   }
 
   // ── CRUD Operations ────────────────────────────────────────────────────────

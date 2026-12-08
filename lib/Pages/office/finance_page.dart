@@ -1,5 +1,6 @@
 // lib/pages/office/finance_page.dart
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/branch_lock.dart';
 import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'package:flutter/material.dart';
@@ -31,6 +32,8 @@ import 'report_builder_page.dart';
 import 'bank_accounts_sheet.dart';
 import 'package:gmwf/widgets/erp/office_erp.dart';
 import 'package:gmwf/widgets/gmwf_menu_button.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' show Gsp, GText, GIcons, Gr;
 
 // Colours come only from the user's app theme (`context.comfort`); the page is
@@ -129,7 +132,7 @@ class _FinancePageState extends State<FinancePage> {
     try {
       _syncListenable?.removeListener(_updateSyncCount);
       _syncListenable = null;
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'finance_page#1'); }
     super.dispose();
   }
 
@@ -538,28 +541,12 @@ class _FinancePageState extends State<FinancePage> {
       builder: (ctx) {
         final c = ctx.comfort;
         final tone = isSyncing ? c.warning : (isOnline ? c.success : c.info);
-        return AlertDialog(
-        title: Row(
-          children: [
-            Container(
-              width: 32,
-              height: 32,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: tone.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Icon(
-                isSyncing ? Icons.sync_rounded : (isOnline ? Icons.cloud_done_rounded : Icons.cloud_off_rounded),
-                color: tone,
-                size: 18,
-              ),
-            ),
-            const SizedBox(width: 12),
-            const Expanded(child: Text('Sync & Cloud Status')),
-          ],
-        ),
-        content: ConstrainedBox(
+        return GmwfDialog(
+        icon: isSyncing ? Icons.sync_rounded : (isOnline ? Icons.cloud_done_rounded : Icons.cloud_off_rounded),
+        tone: tone,
+        title: 'Sync & Cloud Status',
+        scrollBody: false,
+        body: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 440),
           child: SingleChildScrollView(
             child: Column(
@@ -647,26 +634,13 @@ class _FinancePageState extends State<FinancePage> {
             TextButton(
               style: TextButton.styleFrom(foregroundColor: c.danger),
               onPressed: () async {
-                final confirm = await showDialog<bool>(
-                  context: context,
-                  builder: (dc) => AlertDialog(
-                    title: const Text('Clear Stuck Queue?'),
-                    content: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 420),
-                      child: Text(
-                        'This will dismiss pending local outbox actions that may have failed repeated retries. Live employee records in Hive will remain intact.',
-                        style: TextStyle(fontSize: 13.5, height: 1.5, color: dc.comfort.textSecondary),
-                      ),
-                    ),
-                    actions: [
-                      TextButton(onPressed: () => Navigator.pop(dc, false), child: const Text('Cancel')),
-                      FilledButton(
-                        onPressed: () => Navigator.pop(dc, true),
-                        style: FilledButton.styleFrom(backgroundColor: dc.comfort.danger, foregroundColor: dc.comfort.onBrand),
-                        child: const Text('Clear Queue'),
-                      ),
-                    ],
-                  ),
+                final confirm = await confirmGmwf(
+                  context,
+                  title: 'Clear Stuck Queue?',
+                  message:
+                      'This will dismiss pending local outbox actions that may have failed repeated retries. Live employee records in Hive will remain intact.',
+                  confirmLabel: 'Clear Queue',
+                  danger: true,
                 );
                 if (confirm == true) {
                   await _syncBox.clear();
@@ -676,9 +650,9 @@ class _FinancePageState extends State<FinancePage> {
               },
               child: const Text('Clear Stuck Queue'),
             ),
-          FilledButton.icon(
-            icon: const Icon(Icons.sync_rounded, size: 16),
-            label: const Text('Sync Now'),
+          GmwfPrimaryButton(
+            icon: Icons.sync_rounded,
+            label: 'Sync Now',
             onPressed: () {
               Navigator.pop(ctx);
               _triggerDownloadForActiveBranch(force: true);
@@ -809,22 +783,12 @@ class _FinancePageState extends State<FinancePage> {
   void _openExportDialog(BuildContext ctx) {
     showDialog(
       context: ctx,
-      builder: (dCtx) => AlertDialog(
-        title: Row(children: [
-          Container(
-            width: 32,
-            height: 32,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: dCtx.comfort.brand.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(Icons.download_outlined, color: dCtx.comfort.brand, size: 18),
-          ),
-          const SizedBox(width: 12),
-          const Expanded(child: Text('Export Reports')),
-        ]),
-        content: ConstrainedBox(
+      builder: (dCtx) => GmwfDialog(
+        icon: Icons.download_outlined,
+        title: 'Export Reports',
+        maxWidth: 540,
+        scrollBody: false,
+        body: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 500),
           child: _exportView(dCtx),
         ),
@@ -883,58 +847,54 @@ class _FinancePageState extends State<FinancePage> {
           const SizedBox(height: 8),
           Text('Report Type:', style: TextStyle(color: context.comfort.textSecondary, fontSize: 12, fontWeight: FontWeight.bold)),
           const SizedBox(height: 6),
-          DropdownButtonFormField<String>(
-            isExpanded: true, value: selType,
-            style: TextStyle(color: context.comfort.textPrimary, fontSize: 13),
-            decoration: const InputDecoration(isDense: true, contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
+          GmwfSelect<String>(
+            label: 'Report type',
+            showLabel: false,
+            menuWidth: 300,
+            value: selType,
             items: [
-              const DropdownMenuItem(value: 'branch_pdf', child: Text('Bank Transfer Slip (PDF)')),
-              const DropdownMenuItem(value: 'branch', child: Text('Salary Sheet (Excel)')),
+              const GmwfSelectItem('branch_pdf', 'Bank Transfer Slip (PDF)'),
+              const GmwfSelectItem('branch', 'Salary Sheet (Excel)'),
               if (BranchLock.canPickOtherBranches())
-                const DropdownMenuItem(value: 'consolidated', child: Text('All Branches Consolidated Excel')),
-              const
-              DropdownMenuItem(value: 'expenses_excel', child: Text('Daily Expenses Log Excel')),
+                const GmwfSelectItem('consolidated', 'All Branches Consolidated Excel'),
+              const GmwfSelectItem('expenses_excel', 'Daily Expenses Log Excel'),
             ],
-            onChanged: (v) { if (v != null) setS(() => selType = v); },
+            onChanged: (v) => setS(() => selType = v),
           ),
           if (isPayroll) ...[
             const SizedBox(height: 12),
             Text('Department:', style: TextStyle(color: context.comfort.textSecondary, fontSize: 12, fontWeight: FontWeight.bold)),
             const SizedBox(height: 6),
-            DropdownButtonFormField<String>(
-              isExpanded: true, value: selDept,
-              decoration: const InputDecoration(isDense: true, contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
-              style: TextStyle(color: context.comfort.textPrimary, fontSize: 13),
-              items: depts.map((d) => DropdownMenuItem(value: d, child: Text(d))).toList(),
+            GmwfSelect<String>(
+              label: 'Department',
+              showLabel: false,
+              value: selDept,
+              items: [for (final d in depts) GmwfSelectItem(d, d)],
               onChanged: (v) {
-                if (v != null) {
-                  setS(() {
-                    selDept = v;
-                    selectedEmpIds.clear();
-                  });
-                }
+                setS(() {
+                  selDept = v;
+                  selectedEmpIds.clear();
+                });
               },
             ),
             if (isKarachi) ...[
               const SizedBox(height: 12),
               Text('Camp / Location:', style: TextStyle(color: context.comfort.textSecondary, fontSize: 12, fontWeight: FontWeight.bold)),
               const SizedBox(height: 6),
-              DropdownButtonFormField<String>(
-                isExpanded: true, value: selCamp,
-                decoration: const InputDecoration(isDense: true, contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
-                style: TextStyle(color: context.comfort.textPrimary, fontSize: 13),
+              GmwfSelect<String>(
+                label: 'Camp',
+                showLabel: false,
+                value: selCamp,
                 items: const [
-                  DropdownMenuItem(value: 'All Camps', child: Text('All Camps / Main Branch')),
-                  DropdownMenuItem(value: 'Haji Camp', child: Text('Haji Camp Dispensary')),
-                  DropdownMenuItem(value: 'Saddar Camp', child: Text('Saddar Camp Dispensary')),
+                  GmwfSelectItem('All Camps', 'All Camps / Main Branch'),
+                  GmwfSelectItem('Haji Camp', 'Haji Camp Dispensary'),
+                  GmwfSelectItem('Saddar Camp', 'Saddar Camp Dispensary'),
                 ],
                 onChanged: (v) {
-                  if (v != null) {
-                    setS(() {
-                      selCamp = v;
-                      selectedEmpIds.clear();
-                    });
-                  }
+                  setS(() {
+                    selCamp = v;
+                    selectedEmpIds.clear();
+                  });
                 },
               ),
             ],

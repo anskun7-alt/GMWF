@@ -126,6 +126,16 @@ install(CODE "
 install(DIRECTORY "${PROJECT_BUILD_DIR}/${FLUTTER_ASSET_DIR_NAME}"
   DESTINATION "${INSTALL_BUNDLE_DATA_DIR}" COMPONENT Runtime)
 
+# Tesseract text reader for card photos (English + Urdu), shipped with every
+# build as <app>\tesseract (user, 2026-12-08: "build inside the app
+# permanently"). Read by lib/services/card_photo_reader.dart (TesseractReader).
+set(GMWF_TESSERACT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/tesseract")
+if(EXISTS "${GMWF_TESSERACT_DIR}/tesseract.exe")
+  install(DIRECTORY "${GMWF_TESSERACT_DIR}/"
+    DESTINATION "${CMAKE_INSTALL_PREFIX}/tesseract"
+    COMPONENT Runtime)
+endif()
+
 # Install the AOT library on non-Debug builds only.
 install(FILES "${AOT_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
   CONFIGURATIONS Profile;Release

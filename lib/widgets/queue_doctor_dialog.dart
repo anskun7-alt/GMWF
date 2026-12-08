@@ -4,6 +4,7 @@ import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:hive_flutter/hive_flutter.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
 import '../services/local_storage_service.dart';
 import '../services/queue_self_healing_service.dart';
 import '../services/sync_service.dart';
@@ -153,22 +154,13 @@ class _QueueDoctorDialogState extends State<QueueDoctorDialog> {
     }
     if (keysToDelete.isEmpty) return;
 
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Purge ${type.replaceAll('_', ' ')}?'),
-        content: Text(
+    final confirm = await confirmGmwf(
+      context,
+      title: 'Purge ${type.replaceAll('_', ' ')}?',
+      message:
           'Are you sure you want to remove all ${keysToDelete.length} queued ${type.replaceAll('_', ' ')} records from this station? This cannot be undone.',
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: ctx.comfort.danger, foregroundColor: ctx.comfort.onBrand),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Purge'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Purge',
+      danger: true,
     );
 
     if (confirm != true) return;

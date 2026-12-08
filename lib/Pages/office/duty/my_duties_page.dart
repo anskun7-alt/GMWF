@@ -4,6 +4,7 @@
 // executive shell), slim stat strip, dense checklist table. Colours from the
 // theme only (context.comfort). Behaviour unchanged.
 
+import 'package:gmwf/widgets/gmwf_loading.dart';
 import 'package:gmwf/design/components/app_toast.dart' as toast; // the app's notifications
 import 'package:flutter/material.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
@@ -16,6 +17,7 @@ import 'duty_models.dart';
 import 'duty_rules.dart';
 import 'duty_storage_service.dart';
 import 'employee_duty_tab.dart' show DutyMiniTable;
+import 'my_tasks_panel.dart' show MyTasksPanel;
 
 /// Employee-facing "My Duties" screen where every logged-in user can:
 /// - See the salary-deduction warning for unmarked tasks
@@ -27,7 +29,12 @@ import 'employee_duty_tab.dart' show DutyMiniTable;
 class MyDutiesPage extends StatefulWidget {
   final Map<String, dynamic> userData;
 
-  const MyDutiesPage({super.key, required this.userData});
+  /// Inside the Tasks screen (user, 2026-12-08: My Duties and Duties &
+  /// Increments are one screen): no page header of its own; the content as
+  /// separate cards, with today's tasks in the shared My tasks panel.
+  final bool embedded;
+
+  const MyDutiesPage({super.key, required this.userData, this.embedded = false});
 
   @override
   State<MyDutiesPage> createState() => _MyDutiesPageState();
@@ -130,9 +137,14 @@ class _MyDutiesPageState extends State<MyDutiesPage> {
     });
   }
 
+  /// Only today can be ticked by the person; a missed past day is added by a
+  /// supervisor / management (user, 2026-12-08).
+  bool get _isToday =>
+      _selectedDate == DateFormat('yyyy-MM-dd').format(DateTime.now());
+
   Future<void> _submitSheet() async {
     final sheet = _sheet;
-    if (sheet == null || _saving) return;
+    if (sheet == null || _saving || !_isToday) return;
     setState(() => _saving = true);
 
     final actorId =
@@ -193,6 +205,8 @@ class _MyDutiesPageState extends State<MyDutiesPage> {
     final jobTitle =
         (_employee?['role'] ?? widget.userData['role'] ?? 'Staff').toString();
 
+    if (widget.embedded) return _buildEmbedded(c, empName, jobTitle);
+
     return Scaffold(
       backgroundColor: c.background,
       body: OfficeErpPage(
@@ -210,7 +224,7 @@ class _MyDutiesPageState extends State<MyDutiesPage> {
         banner: _buildWarningBanner(),
         stats: (_loading || _summary == null) ? null : _buildStats(_summary!),
         child: _loading
-            ? const Center(child: CircularProgressIndicator())
+            ? const GmwfLoading(message: 'Loading your duties…')
             : RefreshIndicator(
                 onRefresh: _loadData,
                 child: ListView(
@@ -231,6 +245,51 @@ class _MyDutiesPageState extends State<MyDutiesPage> {
                   ],
                 ),
               ),
+      ),
+    );
+  }
+
+  /// The Tasks screen's "My tasks" tab: reminder, year figures, today's tasks
+  /// (tick to save, calendar, attendance) and the most missed tasks, each in
+  /// its own card.
+  Widget _buildEmbedded(GComfortColors c, String empName, String jobTitle) {
+    final cards = <Widget>[
+          _buildWarningBanner(),
+          const SizedBox(height: Gsp.sp3),
+          if (_loading)
+            const SizedBox(height: 80, child: GmwfLoading(message: 'Loading your year…'))
+          else if (_summary != null) ...[
+            _buildStats(_summary!),
+            if (_summary!.nextTier != null)
+              Padding(
+                padding: const EdgeInsets.only(top: Gsp.sp2),
+                child: Text(
+                  'Next step: reach ${_summary!.nextTier!.requiredPercent.toStringAsFixed(0)}% for a '
+                  '+${_summary!.nextTier!.incrementPercent.toStringAsFixed(0)}% increment'
+                  '${_summary!.nextTier!.additionalPointsNeeded != null ? ' (${_summary!.nextTier!.additionalPointsNeeded!.toStringAsFixed(1)} more points)' : ''}.',
+                  style: GText.caption(c.textSecondary),
+                ),
+              ),
+          ],
+          const SizedBox(height: Gsp.sp3),
+          OfficeErpCard(
+            title: 'My tasks today',
+            subtitle: '$empName · $jobTitle',
+            expand: false,
+            child: MyTasksPanel(userData: widget.userData),
+          ),
+          if (!_loading && _summary != null && _summary!.missedTasks.isNotEmpty) ...[
+            const SizedBox(height: Gsp.sp3),
+            _buildMissedTasksCard(_summary!),
+          ],
+          const SizedBox(height: Gsp.sp4),
+    ];
+    return RefreshIndicator(
+      onRefresh: _loadData,
+      child: ListView.builder(
+        physics: const AlwaysScrollableScrollPhysics(),
+        itemCount: cards.length,
+        itemBuilder: (_, i) => cards[i],
       ),
     );
   }
@@ -309,7 +368,15 @@ class _MyDutiesPageState extends State<MyDutiesPage> {
           style: GText.caption(c.textSecondary),
         ),
       ],
-      footer: sheet.isWorkingDay
+      footer: !_isToday
+          ? Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),
+              child: Text(
+                'Only today can be ticked. If a task of a past day was really done, ask your supervisor or management to add it.',
+                style: GText.caption(c.textSecondary),
+              ),
+            )
+          : sheet.isWorkingDay
           ? Padding(
               padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),
               child: Align(
@@ -346,7 +413,7 @@ class _MyDutiesPageState extends State<MyDutiesPage> {
                         dense: true,
                         visualDensity: VisualDensity.compact,
                         value: checked,
-                        onChanged: isAutoArrival
+                        onChanged: (isAutoArrival || !_isToday)
                             ? null
                             : (val) {
                                 setState(() {
@@ -359,8 +426,8 @@ class _MyDutiesPageState extends State<MyDutiesPage> {
                           style: GText.body2Bold(c.textPrimary),
                         ),
                         subtitle: Text(
-                          'Points: ${task.maxPoints} • Status: ${task.status.name.toUpperCase()}'
-                          '${task.status == DutyApprovalStatus.partial ? ' (${task.approvedPoints}/${task.maxPoints})' : ''}'
+                          'Points: ${sheet.taskShare.toStringAsFixed(sheet.taskShare == sheet.taskShare.roundToDouble() ? 0 : 1)} • Status: ${task.status.name.toUpperCase()}'
+                          '${task.status == DutyApprovalStatus.partial ? ' (${(task.approvedFraction * 100).toStringAsFixed(0)}% approved)' : ''}'
                           '${isAutoArrival ? ' • Auto from biometric punch' : ''}',
                           style: GText.caption(c.textSecondary),
                         ),

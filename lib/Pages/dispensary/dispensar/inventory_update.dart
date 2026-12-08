@@ -1,7 +1,11 @@
 // lib/pages/dispensary/dispensar/inventory_update.dart
 
+import 'package:gmwf/widgets/gmwf_loading.dart';
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/branch_lock.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:gmwf/pages/dispensary/widgets/expiry_month_picker.dart';
 import 'package:gmwf/pages/dispensary/widgets/batch_tools_dialogs.dart';
 import 'dart:async';
@@ -128,7 +132,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
         final uData = Hive.box('app_settings').get('user_data') ?? Hive.box('app_settings').get('currentUser');
         if (uData is Map) return Map<String, dynamic>.from(uData);
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'inventory_update#1'); }
     return {};
   }
 
@@ -291,7 +295,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
               role == 'manager';
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'inventory_update#2'); }
     return false;
   }
 
@@ -1643,33 +1647,19 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
           ? null
           : _currentBranchId.toUpperCase(),
       valueWidget: (_isMultiBranchUser && _availableBranches.length > 1)
-          ? DropdownButtonHideUnderline(
-              child: DropdownButton<String>(
-                value: activeBranchValue,
-                isDense: true,
-                dropdownColor: c.surface,
-                icon: Icon(Icons.keyboard_arrow_down_rounded, size: 18, color: c.success),
-                style: TextStyle(
-                  color: c.textPrimary,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
+          ? Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: AlignmentDirectional.centerStart,
+                child: GmwfSelect<String>(
+                  label: 'Branch',
+                  showLabel: false,
+                  height: 32,
+                  value: activeBranchValue,
+                  items: [for (final b in _availableBranches) GmwfSelectItem(b, b.toUpperCase())],
+                  onChanged: _onBranchChanged,
                 ),
-                items: _availableBranches
-                    .map((b) => DropdownMenuItem<String>(
-                          value: b,
-                          child: Text(
-                            b.toUpperCase(),
-                            style: TextStyle(
-                              color: c.textPrimary,
-                              fontSize: 14,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ))
-                    .toList(),
-                onChanged: (newBranch) {
-                  if (newBranch != null) _onBranchChanged(newBranch);
-                },
               ),
             )
           : null,
@@ -2160,7 +2150,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
         // ── Persistent medicine list ───────────────────────────────────────
         Expanded(
           child: _isSearching && !_hasSearched
-              ? Center(child: CircularProgressIndicator(color: c.brand))
+              ? GmwfLoading(message: 'Loading medicines…')
               : _searchResults.isEmpty && _hasSearched
                   ? Center(
                       child: Column(
@@ -3030,70 +3020,15 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
               ? _safeInt(selectedExistingBatch!['quantity'])
               : (isNewBatchMode ? 0 : curQty);
 
-          return Dialog(
-            insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-            clipBehavior: Clip.antiAlias,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxWidth: 520,
-                maxHeight: MediaQuery.of(ctx).size.height * 0.92,
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // Header
-                  Container(
-                    padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 12, 14),
-                    decoration: BoxDecoration(
-                      border: Border(bottom: BorderSide(color: c.border)),
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          width: 32,
-                          height: 32,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: c.brand.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Icon(Icons.add_box_rounded, color: c.brand, size: 18),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Add Stock to Inventory',
-                                style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
-                                      fontWeight: FontWeight.w700,
-                                      color: c.textPrimary,
-                                    ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                'Select an existing expiry date or create a new batch',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: c.textSecondary,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        IconButton(
-                          icon: Icon(Icons.close_rounded, color: c.textSecondary),
-                          onPressed: () => Navigator.of(dialogCtx).pop(),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Flexible(
-                    child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
+          return GmwfDialog(
+            icon: Icons.add_box_rounded,
+            tone: c.brand,
+            title: 'Add Stock to Inventory',
+            subtitle: 'Select an existing expiry date or create a new batch',
+            maxWidth: 520,
+            maxHeight: MediaQuery.of(ctx).size.height * 0.92,
+            onClose: () => Navigator.of(dialogCtx).pop(),
+            body: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -3784,30 +3719,16 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
                       }),
                     ],
                   ),
-                    ),
-                  ),
 
                   // Submit & Cancel Buttons
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                    decoration: BoxDecoration(
-                      border: Border(top: BorderSide(color: c.border)),
-                    ),
-                    child: Wrap(
-                        alignment: WrapAlignment.end,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: 12,
-                        runSpacing: 8,
-                        children: [
+                        actions: [
                           TextButton(
                               onPressed: isSubmitting ? null : () => Navigator.of(dialogCtx).pop(),
                               child: const Text('Cancel'),
                           ),
-                          FilledButton.icon(
-                              onPressed: isSubmitting
-                                  ? null
-                                  : () async {
+                          GmwfPrimaryButton(
+                              busy: isSubmitting,
+                              onPressed: () async {
                                       final qty = int.tryParse(qtyCtrl.text.trim()) ?? 0;
                                       if (qty < 1) {
                                         _snack('Enter a valid quantity (min 1)', err: true);
@@ -3832,25 +3753,12 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
                                         selectedExistingBatch: selectedExistingBatch,
                                       );
                                     },
-                              icon: isSubmitting
-                                  ? SizedBox(
-                                      width: 16,
-                                      height: 16,
-                                      child: CircularProgressIndicator(strokeWidth: 2, color: c.onBrand),
-                                    )
-                                  : const Icon(Icons.add_task_rounded, size: 18),
-                              label: Text(
-                                _hasMultiCamps && campLabel.isNotEmpty && campLabel != 'Inventory'
-                                    ? 'Add Stock to $campLabel'
-                                    : 'Add Stock to Inventory',
-                              ),
+                              icon: Icons.add_task_rounded,
+                              label: _hasMultiCamps && campLabel.isNotEmpty && campLabel != 'Inventory'
+                                  ? 'Add Stock to $campLabel'
+                                  : 'Add Stock to Inventory',
                           ),
                         ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
           );
         },
       ),
@@ -3873,40 +3781,24 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
       return DateFormat('MMMM yyyy').format(DateTime(int.parse(p[0]), int.parse(p[1])));
     }
 
-    return Row(
-      children: [
-        Text('Stock month:',
-            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c.textSecondary)),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Container(
-            height: 38,
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            decoration: BoxDecoration(
-              color: c.surfaceSunken,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: _bookMonth == null ? c.border : c.brand),
-            ),
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<String?>(
-                value: _bookMonth,
-                isExpanded: true,
-                isDense: true,
-                dropdownColor: c.surface,
-                icon: Icon(GIcons.calendar, size: 16, color: c.brand),
-                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: c.textPrimary),
-                items: [
-                  for (final m in options) DropdownMenuItem<String?>(value: m, child: Text(label(m))),
-                ],
-                onChanged: (v) {
-                  _bookMonth = v;
-                  refresh();
-                },
-              ),
-            ),
-          ),
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: AlignmentDirectional.centerStart,
+        child: GmwfSelect<String?>(
+          label: 'Stock month',
+          icon: GIcons.calendar,
+          height: 38,
+          searchAfter: 12,
+          value: _bookMonth,
+          items: [for (final m in options) GmwfSelectItem<String?>(m, label(m))],
+          onChanged: (v) {
+            _bookMonth = v;
+            refresh();
+          },
         ),
-      ],
+      ),
     );
   }
 
@@ -4787,9 +4679,13 @@ class _EditRequestSheetState extends State<_EditRequestSheet> {
       context: context,
       builder: (ctx) {
         final c = ctx.comfort;
-        return AlertDialog(
-          title: Text(ask ? 'Ask to delete this batch?' : 'Delete this batch?'),
-          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        return GmwfDialog(
+          icon: GIcons.delete,
+          tone: c.danger,
+          title: ask ? 'Ask to delete this batch?' : 'Delete this batch?',
+          maxWidth: 440,
+          onClose: () => Navigator.pop(ctx, false),
+          body: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(what, style: GText.body2Bold(c.textPrimary)),
             const SizedBox(height: 4),
             Text('Expiry ${b['expiryDate'] ?? '—'} · ${b['quantity'] ?? 0} in stock',
@@ -4806,10 +4702,10 @@ class _EditRequestSheetState extends State<_EditRequestSheet> {
           ]),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-            FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: c.danger),
+            GmwfPrimaryButton(
+              label: ask ? 'Send request' : 'Delete',
+              danger: true,
               onPressed: () => Navigator.pop(ctx, true),
-              child: Text(ask ? 'Send request' : 'Delete'),
             ),
           ],
         );
@@ -5360,79 +5256,16 @@ class _UpdDialogShell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.comfort;
-    final t = tone ?? c.brand;
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      clipBehavior: Clip.antiAlias,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: maxWidth),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 12, 14),
-              decoration: BoxDecoration(
-                border: Border(bottom: BorderSide(color: c.border)),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    width: 32,
-                    height: 32,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: t.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Icon(icon, color: t, size: 18),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          title,
-                          style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (showClose)
-                    IconButton(
-                      onPressed: () => Navigator.pop(context),
-                      icon: Icon(GIcons.close, color: c.textSecondary),
-                    ),
-                ],
-              ),
-            ),
-            Flexible(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(20),
-                child: DefaultTextStyle.merge(
-                  style: TextStyle(color: c.textPrimary),
-                  child: body,
-                ),
-              ),
-            ),
-            if (actions.isNotEmpty)
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                decoration: BoxDecoration(
-                  border: Border(top: BorderSide(color: c.border)),
-                ),
-                child: Wrap(
-                  alignment: WrapAlignment.end,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 12,
-                  runSpacing: 8,
-                  children: actions,
-                ),
-              ),
-          ],
-        ),
+    return GmwfDialog(
+      icon: icon,
+      tone: tone,
+      title: title,
+      maxWidth: maxWidth,
+      showClose: showClose,
+      actions: actions,
+      body: DefaultTextStyle.merge(
+        style: TextStyle(color: c.textPrimary),
+        child: body,
       ),
     );
   }

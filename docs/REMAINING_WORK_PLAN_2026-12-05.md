@@ -194,6 +194,8 @@ Each one gets a test written first that shows the bug.
 - Medicine icons and the Settings › Appearance page; Add Medicine "Stock month" in proforma.
 - **Rule:** look only. Any logic change in a screen goes to Phase 4 or 5 instead.
 
+- **See also** `UX_LOADING_MESSAGES_PLAN_2026-12-07.md` for loaders, messages, dialogs, dropdowns and long lists across the app.
+
 ## Phase 7: clean-up and tests
 - Fix or update the old failing tests so the baseline is zero: stock_ledger, proforma_medicines,
   prescription_integrity, doctor_panel_update_survival, stock_sync_and_report (hang),
@@ -201,7 +203,19 @@ Each one gets a test written first that shows the bug.
 - Remove the unused old Dart biometric reader code.
 
 ## Phase 8: new features (each after a user go-ahead)
-- Staff duty points (`STAFF_DUTY_POINTS_PLAN_2026-11-30.md`).
+- **Task marking system and yearly increment (user, 2026-12-08: put it in the plan; no longer on hold).**
+  Full rules and build steps: `STAFF_DUTY_POINTS_PLAN_2026-11-30.md`. In short:
+  - Tasks are **assigned** to each user (by their upper management; the Chairman assigns the HQ Manager's).
+  - The user **marks** each task done.
+  - Upper management **verifies** every marked task: approved = counted as done; not approved
+    (rejected, or never checked) = not counted. Nothing is approved automatically.
+  - Users are **told plainly** in the app that these tasks decide their yearly increment (performance).
+  - **Increment told to users:** 10% at 95% of tasks done, rising over the last 5% to 20% at 100%
+    (96% = 12, 97% = 14, 98% = 16, 99% = 18, 100% = 20), as decided on 2026-11-30.
+  - **To confirm with the user before building:** the 2026-11-30 decision also gives 10% from 90%
+    to 95% and 0% below 90%. The 2026-12-08 wording says "10 percent on 95". Is 90–94% still 10%,
+    or 0%?
+  - Order: after Phases 0–7, or earlier if the user says so. Build steps 1–6 of the duty plan, one per commit.
 - Tesseract with Urdu for CNIC names.
 - WhatsApp Business Cloud API (server side only, after Phase 3).
 
@@ -343,3 +357,6 @@ Each one gets a test written first that shows the bug.
     changed today (baseline).
   - Data merges: dry-run numbers in `docs/DATA_MERGE_PLAN_2026-12-05.md`; real runs still wait for
     the user's go-ahead.
+- 2026-12-08 Phase 6 re-checked against the code (see CLAUDE.md §4zz-i): already done = weekly stock report + quarantine list (dispensary Report screen), Add Medicine "Stock month", office boy + kitchen on the ERP kit, desk screens on theme colours; no label printing exists for `TAB-001`. Done today = madrassa daily log on theme tokens, photo viewer on register / user detail / employee detail / employee form, the three plain Office dialogs on `GmwfDialog`, cannula size picker (`sandbox/cannula_size_test.dart`, 6). Still open (files held by another session): madrassa dashboard / guardian / report card colours, medicine icons in Settings › Appearance, tags on the inventory phone cards. Not seen in the running app; not committed.
+
+- **2026-12-08 (later):** Phase A5 (ratchet test with real limits), I (892 silent catches -> logQuiet), B-D (43 screen loaders name what loads), empty states, E (84 dialogs, 45 dropdowns to the shared ones), F (two long lists lazy), G (SyncStateChip built, placed on expenses only) done; Log out button red; guardian calendar shows what is missing per day; Appearance overflow fixed. Open: H (ask the user), J (guides), dropdowns that need a hint / validator in GmwfSelect, upload tag on the other screens, small inline spinners. Details: workspace CLAUDE.md section 4zz-j. Not committed; not seen in the running app.

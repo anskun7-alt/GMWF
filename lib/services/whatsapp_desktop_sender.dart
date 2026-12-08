@@ -12,6 +12,7 @@
 // the record has no number (reports only), the branch's "WhatsApp number for reports"
 // is used (Branches management › Helpline).
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -151,7 +152,7 @@ class WhatsAppDesktopSender {
         }
         try {
           await Process.run('explorer.exe', ['/select,', file.path.replaceAll('/', r'\')]);
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'whatsapp_desktop_sender#1'); }
         AppToast.show(
           message: 'WhatsApp app not found — WhatsApp Web opened. The PDF is copied: press Ctrl+V in the chat (or drag the file in), then Send.',
           kind: GToastKind.warning,

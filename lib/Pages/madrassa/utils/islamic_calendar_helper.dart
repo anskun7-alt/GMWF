@@ -1,3 +1,4 @@
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hijri/hijri_calendar.dart';
 
@@ -105,7 +106,7 @@ class IslamicCalendarHelper {
             if (parsed != null) offset = parsed;
           }
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'islamic_calendar_helper#1'); }
     }
     final adjustedDate = date.add(Duration(days: offset));
     final h = HijriCalendar.fromDate(adjustedDate);

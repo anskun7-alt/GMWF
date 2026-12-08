@@ -1,8 +1,10 @@
 // lib/pages/dispensary/dispensar/patient_list.dart
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:flutter/services.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -50,7 +52,7 @@ class _PatientListState extends State<PatientList> {
         final dark = Hive.box('app_settings').get('is_dark_mode');
         if (dark != null) return dark == true;
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'patient_list#1'); }
     return Theme.of(context).brightness == Brightness.dark;
   }
 
@@ -227,7 +229,7 @@ class _PatientListState extends State<PatientList> {
                   await eBox.put(k, updated);
                 }
               }
-            } catch (_) {}
+            } catch (e, st) { logQuiet(e, st, 'patient_list#2'); }
           }
         }
         _debouncedRebuild();
@@ -345,7 +347,7 @@ class _PatientListState extends State<PatientList> {
     debugPrint('[PatientList] 🔄 LAN reconnected — requesting catch-up from server');
     try {
       RealtimeManager().requestCatchUp(branchId: widget.branchId);
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'patient_list#3'); }
     _debouncedRebuild();
   }
 
@@ -443,7 +445,7 @@ class _PatientListState extends State<PatientList> {
           return Map<String, dynamic>.from(data);
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'patient_list#4'); }
     return {};
   }
 
@@ -536,6 +538,15 @@ class _PatientListState extends State<PatientList> {
     }
   }
 
+  // The box open in progress. Only reached while the box is NOT open, so a
+  // rebuild shares the running open instead of starting another; once it has
+  // ended (opened or failed) the next rebuild that still finds the box closed
+  // tries again, as before.
+  Future<Box>? _entriesBoxOpen;
+  Future<Box> get _entriesBoxOpening =>
+      _entriesBoxOpen ??= LocalStorageService.ensureBoxOpen(LocalStorageService.entriesBox)
+          .whenComplete(() => _entriesBoxOpen = null);
+
   @override
   Widget build(BuildContext context) {
     if (Hive.isBoxOpen(LocalStorageService.entriesBox)) {
@@ -545,7 +556,7 @@ class _PatientListState extends State<PatientList> {
       return _buildListContent(context);
     }
     return FutureBuilder<Box>(
-      future: LocalStorageService.ensureBoxOpen(LocalStorageService.entriesBox),
+      future: _entriesBoxOpening,
       builder: (context, snapshot) {
         if (snapshot.hasData && snapshot.data != null && snapshot.data!.isOpen) {
           if (!_isQueueInitialized) {
@@ -1280,44 +1291,13 @@ class _PatientListState extends State<PatientList> {
     required ValueChanged<String?> onChanged,
     required bool isDark,
   }) {
-    return Container(
+    return GmwfSelect<String?>(
+      label: 'Filter',
+      showLabel: false,
       height: 30,
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      decoration: BoxDecoration(
-        color: context.comfort.surfaceSunken,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: context.comfort.border,
-        ),
-      ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<String>(
-          value: items.any((i) => i['id'] == value) ? value : items.first['id'],
-          isDense: true,
-          icon: Icon(Icons.arrow_drop_down,
-              size: 16, color: _teal),
-          dropdownColor: context.comfort.surfaceRaised,
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w600,
-            color: context.comfort.textPrimary,
-          ),
-          items: items.map((i) {
-            return DropdownMenuItem<String>(
-              value: i['id'],
-              child: Text(
-                i['label']!,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: context.comfort.textPrimary,
-                ),
-              ),
-            );
-          }).toList(),
-          onChanged: onChanged,
-        ),
-      ),
+      value: items.any((i) => i['id'] == value) ? value : items.first['id'],
+      items: [for (final i in items) GmwfSelectItem<String?>(i['id'], i['label']!)],
+      onChanged: onChanged,
     );
   }
 

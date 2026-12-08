@@ -9,6 +9,7 @@
 // unchanged. Colours come from context.comfort only.
 //   • widgets/cook_dialog.dart   — food logging (cook / received / saved)
 
+import 'package:gmwf/widgets/gmwf_logout.dart';
 import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf/design/components/decorative_image.dart' show GDecor;
@@ -1127,6 +1128,7 @@ class _DasterkhwaanKitchenState extends State<DasterkhwaanKitchen>
   }
 
   Future<void> _logout() async {
+    if (!await confirmLogout(context)) return;
     try {
       await AuthService().signOut();
     } catch (e) {
@@ -2601,6 +2603,8 @@ class _HistoryTabState extends State<_HistoryTab> {
     final dateKey     = widget.dateFmt.format(_selectedDate);
     final displayDate = widget.displayFmt.format(_selectedDate);
     final isToday     = dateKey == widget.dateFmt.format(DateTime.now());
+    // Already kept per day: a new load only for another date or after Refresh.
+    final dayFuture   = _dayData(dateKey);
 
     // Date controls: a slim row, the same inside the shell and standalone.
     final dateRow = Row(children: [
@@ -2646,7 +2650,7 @@ class _HistoryTabState extends State<_HistoryTab> {
       Expanded(
         child: FutureBuilder<Map<String, dynamic>>(
           key: ValueKey(dateKey),
-          future: _dayData(dateKey),
+          future: dayFuture,
           builder: (_, snap) {
             if (snap.connectionState == ConnectionState.waiting) {
               return Center(child: CircularProgressIndicator(color: c.brand, strokeWidth: 2));

@@ -6,6 +6,7 @@
 // (CNIC, phone, name). Only when the person picks one are the available details
 // copied into the form, and only then may the form link the two.
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 import 'package:hive/hive.dart';
@@ -68,7 +69,7 @@ class PersonMatchFinder {
           rows.putIfAbsent(id, () => m);
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'person_match_suggest#1'); }
 
     final out = <PersonMatch>[];
     rows.forEach((id, m) {

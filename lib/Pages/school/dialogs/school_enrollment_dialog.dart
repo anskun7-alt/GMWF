@@ -4,7 +4,9 @@
 // Built cleanly on gmwf_ui tokens (context.comfort, GText, GText.urdu, Gsp, Gr, GIcons).
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:flutter/services.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 import 'package:intl/intl.dart' hide TextDirection;
@@ -208,22 +210,17 @@ class _SchoolEnrollmentDialogState extends State<SchoolEnrollmentDialog> {
             return name.contains(q) || guardian.contains(q) || cnic.contains(q) || roll.contains(q) || pin.contains(q);
           }).toList();
 
-          return AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: Gr.modal),
-            title: Row(children: [
-              Icon(GIcons.swapDesk, color: c.brand),
-              const SizedBox(width: Gsp.sp2 + 2),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('Transfer from Madrassa (read-only)', style: GText.h3(c.textPrimary)),
-                  Text('مدرسہ کے طالب علم کی تفصیلات درآمد کریں', style: GText.urdu(c.textMuted, size: 13)),
-                ]),
-              ),
-            ]),
-            content: SizedBox(
-              width: 580,
+          return GmwfDialog(
+            icon: GIcons.swapDesk,
+            title: 'Transfer from Madrassa (read-only)',
+            maxWidth: 620,
+            scrollBody: false,
+            onClose: () => Navigator.pop(ctx),
+            body: SizedBox(
               height: 440,
-              child: Column(children: [
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Text('مدرسہ کے طالب علم کی تفصیلات درآمد کریں', textDirection: TextDirection.rtl, style: GText.urdu(c.textMuted, size: 13)),
+                const SizedBox(height: Gsp.sp2),
                 TextField(
                   decoration: const InputDecoration(
                     hintText: 'Search by student name, father, CNIC or PIN…',
@@ -264,9 +261,9 @@ class _SchoolEnrollmentDialogState extends State<SchoolEnrollmentDialog> {
                                 'Father: ${std['guardianName'] ?? std['fatherName'] ?? '—'} · CNIC: ${std['studentCnic'] ?? std['bFormNo'] ?? '—'}',
                                 style: GText.caption(c.textMuted),
                               ),
-                              trailing: FilledButton(
+                              trailing: GmwfPrimaryButton(
+                                label: 'Import',
                                 onPressed: () => Navigator.pop(ctx, std),
-                                child: const Text('Import'),
                               ),
                             );
                           },
@@ -430,16 +427,11 @@ class _SchoolEnrollmentDialogState extends State<SchoolEnrollmentDialog> {
       context: context,
       builder: (ctx) {
         final c = ctx.comfort;
-        return AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: Gr.modal),
-          title: Row(children: [
-            Icon(GIcons.layers, color: c.brand),
-            const SizedBox(width: Gsp.sp2 + 2),
-            Expanded(child: Text('Add custom document / دیگر دستاویز', style: GText.h3(c.textPrimary))),
-          ]),
-          content: SizedBox(
-            width: 420,
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        return GmwfDialog(
+          icon: GIcons.layers,
+          title: 'Add custom document / دیگر دستاویز',
+          maxWidth: 460,
+          body: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Text('Enter document title (e.g. School Leaving Certificate, Medical Certificate):', style: GText.body2(c.textSecondary)),
               const SizedBox(height: Gsp.sp3),
               TextField(
@@ -452,15 +444,14 @@ class _SchoolEnrollmentDialogState extends State<SchoolEnrollmentDialog> {
                 ),
               ),
             ]),
-          ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-            FilledButton(
+            GmwfPrimaryButton(
+              label: 'Add document',
               onPressed: () {
                 final text = titleCtrl.text.trim();
                 if (text.isNotEmpty) Navigator.pop(ctx, text);
               },
-              child: const Text('Add document'),
             ),
           ],
         );
@@ -479,102 +470,62 @@ class _SchoolEnrollmentDialogState extends State<SchoolEnrollmentDialog> {
     final isEditing = widget.studentToEdit != null;
     final branchName = LocalStorageService.getBranchName(widget.branchId);
 
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: Gr.modal),
-      backgroundColor: c.surface,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: 780,
-          maxHeight: MediaQuery.sizeOf(context).height * 0.94,
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(Gsp.sp5),
-          child: Form(
-            key: _formKey,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // Dialog top bar
-                Row(children: [
-                  const GModuleTile(icon: GIcons.student, size: 36),
-                  const SizedBox(width: Gsp.sp3),
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(isEditing ? 'Edit student admission' : 'New student admission', style: GText.h3(c.textPrimary)),
-                      Text('Taleem o Tarbiyat School System · $branchName · $_academicYear', style: GText.caption(c.textMuted)),
-                    ]),
-                  ),
-                  IconButton(
-                    tooltip: 'Close',
-                    onPressed: _isSaving ? null : () => Navigator.of(context).pop(false),
-                    icon: const Icon(GIcons.close),
-                  ),
-                ]),
-                const SizedBox(height: Gsp.sp3),
-                Divider(height: 1, color: c.border),
+    // Shared app dialog shell. Close does nothing while a save is running
+    // (the old Close button was switched off then).
+    return GmwfDialog(
+      icon: GIcons.student,
+      title: isEditing ? 'Edit student admission' : 'New student admission',
+      subtitle: 'Taleem o Tarbiyat School System · $branchName · $_academicYear',
+      maxWidth: 780,
+      maxHeight: MediaQuery.sizeOf(context).height * 0.94,
+      fillHeight: true,
+      onClose: () {
+        if (!_isSaving) Navigator.of(context).pop(false);
+      },
+      body: Form(
+        key: _formKey,
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (!isEditing) _buildMadrassaTransferBar(c),
+          _buildFormHeader(c, branchName),
+          const SizedBox(height: Gsp.sp4),
+          Divider(height: 1, color: c.border),
+          const SizedBox(height: Gsp.sp4),
 
-                // Scrollable body
-                Expanded(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.symmetric(vertical: Gsp.sp4),
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                      if (!isEditing) _buildMadrassaTransferBar(c),
-                      _buildFormHeader(c, branchName),
-                      const SizedBox(height: Gsp.sp4),
-                      Divider(height: 1, color: c.border),
-                      const SizedBox(height: Gsp.sp4),
+          _buildAdmissionNoAndDateRow(c),
+          const SizedBox(height: Gsp.sp4),
+          _buildFormFieldsSection(c),
 
-                      _buildAdmissionNoAndDateRow(c),
-                      const SizedBox(height: Gsp.sp4),
-                      _buildFormFieldsSection(c),
+          const SizedBox(height: Gsp.sp5),
+          Divider(height: 1, color: c.border),
+          const SizedBox(height: Gsp.sp4),
 
-                      const SizedBox(height: Gsp.sp5),
-                      Divider(height: 1, color: c.border),
-                      const SizedBox(height: Gsp.sp4),
+          _buildDocumentsSection(c),
 
-                      _buildDocumentsSection(c),
+          const SizedBox(height: Gsp.sp5),
+          Divider(height: 1, color: c.border),
+          const SizedBox(height: Gsp.sp3),
 
-                      const SizedBox(height: Gsp.sp5),
-                      Divider(height: 1, color: c.border),
-                      const SizedBox(height: Gsp.sp3),
-
-                      _buildParentSignatureRow(c),
-                    ]),
-                  ),
-                ),
-
-                Divider(height: 1, color: c.border),
-                const SizedBox(height: Gsp.sp3),
-
-                // Footer action buttons
-                Wrap(
-                  alignment: WrapAlignment.end,
-                  spacing: Gsp.sp2,
-                  runSpacing: Gsp.sp2,
-                  children: [
-                    TextButton(
-                      onPressed: _isSaving ? null : () => Navigator.of(context).pop(false),
-                      child: const Text('Cancel / منسوخ'),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: _isSaving ? null : () => _save(print: true),
-                      icon: const Icon(GIcons.print, size: 16),
-                      label: const Text('Save & Print PDF'),
-                    ),
-                    FilledButton.icon(
-                      onPressed: _isSaving ? null : () => _save(),
-                      icon: _isSaving
-                          ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(color: c.onBrand, strokeWidth: 2))
-                          : const Icon(GIcons.checkCircle, size: 16),
-                      label: Text(_isSaving ? 'Saving…' : (isEditing ? 'Save changes' : 'Enroll student')),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
+          _buildParentSignatureRow(c),
+        ]),
       ),
+      actions: [
+        TextButton(
+          onPressed: _isSaving ? null : () => Navigator.of(context).pop(false),
+          child: const Text('Cancel / منسوخ'),
+        ),
+        OutlinedButton.icon(
+          onPressed: _isSaving ? null : () => _save(print: true),
+          icon: const Icon(GIcons.print, size: 16),
+          label: const Text('Save & Print PDF'),
+        ),
+        GmwfPrimaryButton(
+          label: isEditing ? 'Save changes' : 'Enroll student',
+          icon: GIcons.checkCircle,
+          busy: _isSaving,
+          busyLabel: 'Saving…',
+          onPressed: () => _save(),
+        ),
+      ],
     );
   }
 
@@ -732,26 +683,26 @@ class _SchoolEnrollmentDialogState extends State<SchoolEnrollmentDialog> {
   }
 
   Widget _buildGenderAndHealthRow(GComfortColors c) {
-    final gender = DropdownButtonFormField<String>(
-      isExpanded: true,
-      initialValue: _selectedGender,
-      decoration: const InputDecoration(labelText: 'Gender / جنس *', isDense: true),
+    final gender = _fitSelect(GmwfSelect<String>(
+      label: 'Gender',
+      value: _selectedGender,
+      height: 44,
       items: const [
-        DropdownMenuItem(value: 'Male', child: Text('Male / لڑکا')),
-        DropdownMenuItem(value: 'Female', child: Text('Female / لڑکی')),
+        GmwfSelectItem('Male', 'Male / لڑکا'),
+        GmwfSelectItem('Female', 'Female / لڑکی'),
       ],
-      onChanged: (v) => setState(() => _selectedGender = v ?? 'Male'),
-    );
-    final blood = DropdownButtonFormField<String>(
-      isExpanded: true,
-      initialValue: _bloodGroup,
-      decoration: const InputDecoration(labelText: 'Blood group (optional)', isDense: true),
+      onChanged: (v) => setState(() => _selectedGender = v),
+    ));
+    final blood = _fitSelect(GmwfSelect<String>(
+      label: 'Blood group',
+      value: _bloodGroup,
+      height: 44,
       items: [
-        const DropdownMenuItem(value: '', child: Text('Not known')),
-        for (final g in const ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']) DropdownMenuItem(value: g, child: Text(g)),
+        const GmwfSelectItem('', 'Not known'),
+        for (final g in const ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']) GmwfSelectItem(g, g),
       ],
-      onChanged: (v) => setState(() => _bloodGroup = v ?? ''),
-    );
+      onChanged: (v) => setState(() => _bloodGroup = v),
+    ));
     final emergency = TextFormField(
       controller: _emergencyCtrl,
       keyboardType: TextInputType.phone,
@@ -780,6 +731,13 @@ class _SchoolEnrollmentDialogState extends State<SchoolEnrollmentDialog> {
       ]);
     });
   }
+
+  /// A shared select inside a form row: start-aligned, and scaled down instead
+  /// of overflowing when the column is narrower than the button.
+  Widget _fitSelect(Widget select) => Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: select),
+      );
 
   Widget _buildFormFieldsSection(GComfortColors c) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -941,55 +899,50 @@ class _SchoolEnrollmentDialogState extends State<SchoolEnrollmentDialog> {
       Row(children: [
         Expanded(
           flex: 2,
-          child: DropdownButtonFormField<String>(
-            isExpanded: true,
-            initialValue: _selectedGrade,
-            decoration: const InputDecoration(labelText: 'Class / کلاس', isDense: true),
-            items: [for (final g in SchoolConstants.grades) DropdownMenuItem(value: g, child: Text(g))],
+          child: _fitSelect(GmwfSelect<String>(
+            label: 'Class',
+            value: _selectedGrade,
+            height: 44,
+            searchAfter: 20,
+            items: [for (final g in SchoolConstants.grades) GmwfSelectItem(g, g)],
             onChanged: (v) {
-              if (v != null) {
-                setState(() {
-                  _selectedGrade = v;
-                  final avail = SchoolConstants.getAcademicGroupsForGrade(v);
-                  if (!avail.contains(_selectedAcademicGroup)) _selectedAcademicGroup = avail.first;
-                  _suggestRoll();
-                });
-              }
+              setState(() {
+                _selectedGrade = v;
+                final avail = SchoolConstants.getAcademicGroupsForGrade(v);
+                if (!avail.contains(_selectedAcademicGroup)) _selectedAcademicGroup = avail.first;
+                _suggestRoll();
+              });
             },
-          ),
+          )),
         ),
         const SizedBox(width: Gsp.sp2),
         Expanded(
           flex: 1,
-          child: DropdownButtonFormField<String>(
-            isExpanded: true,
-            initialValue: _selectedSection,
-            decoration: const InputDecoration(labelText: 'Section', isDense: true),
-            items: [for (final s in SchoolConstants.sections) DropdownMenuItem(value: s, child: Text('Sec $s'))],
+          child: _fitSelect(GmwfSelect<String>(
+            label: 'Section',
+            value: _selectedSection,
+            height: 44,
+            showLabel: false,
+            items: [for (final s in SchoolConstants.sections) GmwfSelectItem(s, 'Sec $s')],
             onChanged: (v) {
-              if (v != null) {
-                setState(() {
-                  _selectedSection = v;
-                  _suggestRoll();
-                });
-              }
+              setState(() {
+                _selectedSection = v;
+                _suggestRoll();
+              });
             },
-          ),
+          )),
         ),
         const SizedBox(width: Gsp.sp2),
         Expanded(
           flex: 2,
-          child: DropdownButtonFormField<String>(
-            isExpanded: true,
-            initialValue: groupOptions.contains(_selectedAcademicGroup) ? _selectedAcademicGroup : groupOptions.first,
-            decoration: InputDecoration(labelText: isHigh ? 'Stream / گروپ' : 'General', isDense: true),
-            items: [for (final g in groupOptions) DropdownMenuItem(value: g, child: Text(g, overflow: TextOverflow.ellipsis))],
-            onChanged: isHigh
-                ? (v) {
-                    if (v != null) setState(() => _selectedAcademicGroup = v);
-                  }
-                : null,
-          ),
+          child: _fitSelect(GmwfSelect<String>(
+            label: isHigh ? 'Stream' : 'General',
+            value: groupOptions.contains(_selectedAcademicGroup) ? _selectedAcademicGroup : groupOptions.first,
+            height: 44,
+            enabled: isHigh,
+            items: [for (final g in groupOptions) GmwfSelectItem(g, g)],
+            onChanged: (v) => setState(() => _selectedAcademicGroup = v),
+          )),
         ),
       ]),
     ]);

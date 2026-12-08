@@ -53,6 +53,7 @@
 //
 // LAN and cloud: unchanged. Nothing here sends, uploads or downloads anything.
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 import 'dart:collection';
 
@@ -374,7 +375,7 @@ class DispensaryArchive {
       try {
         final d = (v as dynamic).toDate();
         if (d is DateTime) return d;
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'dispensary_archive#1'); }
     }
     var s = v.toString().trim();
     if (s.isEmpty) return null;
@@ -1061,7 +1062,7 @@ class DispensaryArchive {
     if (moved > 0) {
       try {
         await main.compact();
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'dispensary_archive#2'); }
       LocalStorageService.invalidateLocalEntriesCache();
     }
     return moved;

@@ -8,6 +8,7 @@
 // Look (2026-11-27): theme tokens only, radius 14, compact fields,
 // title · content · actions. Urdu text falls back to Noori Nastaliq.
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -18,6 +19,7 @@ import '../../../design/design_system.dart';
 import '../../../services/auth_service.dart';
 import '../../../services/image_upload_service.dart';
 import '../madrassa_strings.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
 
 /// Opens the Register-Teacher dialog and returns `true` if a teacher
 /// was successfully registered, `false`/`null` otherwise.
@@ -136,7 +138,7 @@ class _RegisterTeacherDialogState extends State<RegisterTeacherDialog> {
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'register_teacher_dialog#1'); }
     try {
       final res = await FirebaseFirestore.instance
           .collection('users')
@@ -151,7 +153,7 @@ class _RegisterTeacherDialogState extends State<RegisterTeacherDialog> {
           return true;
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'register_teacher_dialog#2'); }
     return false;
   }
 
@@ -210,7 +212,7 @@ class _RegisterTeacherDialogState extends State<RegisterTeacherDialog> {
             await box.put(username.toLowerCase(), updated);
           }
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'register_teacher_dialog#3'); }
 
       if (!mounted) return;
       final typeLabel = _teachingType == 'hifz' ? 'Hifz' : _teachingType == 'nazra' ? 'Nazra' : 'Hifz & Nazra';
@@ -259,24 +261,30 @@ class _RegisterTeacherDialogState extends State<RegisterTeacherDialog> {
   Widget build(BuildContext context) {
     final c = context.comfort;
 
-    return _urduSafe(Dialog(
-      backgroundColor: c.surface,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(14))),
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      clipBehavior: Clip.antiAlias,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 520, maxHeight: 760),
-        child: Stack(
+    // The shared dialog, with the "Creating account…" note laid over it while saving.
+    return _urduSafe(Stack(
           children: [
-            Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _buildHeader(c),
-                Flexible(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(Gsp.sp5, Gsp.sp4, Gsp.sp5, Gsp.sp4),
-                    child: Form(
+            GmwfDialog(
+              icon: GIcons.memberAdd,
+              title: _t('Register teacher', 'نیا استاد درج کریں'),
+              subtitle: '${_t('Madrassa Teacher', 'مدرسہ استاد')} • ${widget.branchName}',
+              maxWidth: 520,
+              maxHeight: 760,
+              onClose: () {
+                if (!_loading) Navigator.of(context).pop(false);
+              },
+              actions: [
+                TextButton(
+                  onPressed: _loading ? null : () => Navigator.of(context).pop(false),
+                  child: Text(_t('Cancel', 'منسوخ')),
+                ),
+                GmwfPrimaryButton(
+                  label: _t('Register teacher', 'استاد درج کریں'),
+                  icon: GIcons.memberAdd,
+                  onPressed: _loading ? null : _submit,
+                ),
+              ],
+              body: Form(
                       key: _formKey,
                       child: LayoutBuilder(builder: (context, box) {
                         final wide = box.maxWidth >= 420;
@@ -355,10 +363,6 @@ class _RegisterTeacherDialogState extends State<RegisterTeacherDialog> {
                         );
                       }),
                     ),
-                  ),
-                ),
-                _buildActions(c),
-              ],
             ),
             // Loading overlay
             if (_loading)
@@ -388,64 +392,7 @@ class _RegisterTeacherDialogState extends State<RegisterTeacherDialog> {
                 ),
               ),
           ],
-        ),
-      ),
     ));
-  }
-
-  Widget _buildHeader(GComfortColors c) {
-    return Container(
-      padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp5, Gsp.sp3, Gsp.sp2, Gsp.sp3),
-      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
-      child: Row(
-        children: [
-          Container(
-            width: 34,
-            height: 34,
-            decoration: BoxDecoration(color: c.brandSoft, borderRadius: BorderRadius.circular(8)),
-            child: Icon(GIcons.memberAdd, color: c.brand, size: 18),
-          ),
-          const SizedBox(width: Gsp.sp3),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(_t('Register teacher', 'نیا استاد درج کریں'), style: GText.body1Bold(c.textPrimary)),
-                Text('${_t('Madrassa Teacher', 'مدرسہ استاد')} • ${widget.branchName}',
-                    maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.caption(c.textMuted)),
-              ],
-            ),
-          ),
-          IconButton(
-            tooltip: _t('Close', 'بند کریں'),
-            icon: Icon(GIcons.close, size: 20, color: c.textMuted),
-            onPressed: _loading ? null : () => Navigator.of(context).pop(false),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildActions(GComfortColors c) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(Gsp.sp4, Gsp.sp2 + 2, Gsp.sp4, Gsp.sp2 + 2),
-      decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.end,
-        children: [
-          TextButton(
-            onPressed: _loading ? null : () => Navigator.of(context).pop(false),
-            child: Text(_t('Cancel', 'منسوخ')),
-          ),
-          const SizedBox(width: Gsp.sp2),
-          FilledButton.icon(
-            icon: const Icon(GIcons.memberAdd, size: 16),
-            label: Text(_t('Register teacher', 'استاد درج کریں')),
-            onPressed: _loading ? null : _submit,
-          ),
-        ],
-      ),
-    );
   }
 
   Widget _buildPhotoSection(GComfortColors c) {

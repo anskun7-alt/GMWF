@@ -1,6 +1,7 @@
 // lib/pages/office/bulk_individual_attendance_dialog.dart
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:gmwf/design/design_system.dart';
 import 'package:flutter/services.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -319,20 +320,18 @@ class BulkIndividualAttendanceDialog {
                     // Employee Dropdown
                     Text('Select Employee', style: TextStyle(color: textSecondary, fontSize: 11, fontWeight: FontWeight.bold)),
                     const SizedBox(height: 6),
-                    DropdownButtonFormField<String>(
+                    GmwfSelect<String?>(
+                      label: 'Employee',
+                      showLabel: false,
+                      hint: 'Choose…',
                       value: selectedEmployeeId,
-                      isExpanded: true,
-                      style: TextStyle(color: textPrimary, fontSize: 13, fontWeight: FontWeight.w600),
-                      decoration: const InputDecoration(
-                        isDense: true,
-                        contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                      ),
-                      items: employees
-                          .map((emp) => DropdownMenuItem(
-                                value: emp['localId']?.toString(),
-                                child: Text(emp['name']?.toString() ?? '', style: TextStyle(color: textPrimary)),
-                              ))
-                          .toList(),
+                      expand: true,
+                      height: 44,
+                      menuWidth: 340,
+                      items: [
+                        for (final emp in employees)
+                          GmwfSelectItem<String?>(emp['localId']?.toString(), emp['name']?.toString() ?? ''),
+                      ],
                       onChanged: (val) {
                         if (val != null) {
                           setDiagState(() => selectedEmployeeId = val);
@@ -465,21 +464,16 @@ class BulkIndividualAttendanceDialog {
                     // Leave Type Dropdown
                     Text('Leave Type (if leaves > 0)', style: TextStyle(color: textSecondary, fontSize: 11, fontWeight: FontWeight.bold)),
                     const SizedBox(height: 6),
-                    DropdownButtonFormField<String>(
+                    GmwfSelect<String>(
+                      label: 'Leave type',
+                      showLabel: false,
                       value: leaveType,
-                      isExpanded: true,
-                      style: TextStyle(color: textPrimary, fontSize: 12, fontWeight: FontWeight.w600),
-                      decoration: const InputDecoration(
-                        isDense: true,
-                        contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                      ),
-                      items: ['sick', 'casual', 'annual', 'unpaid']
-                          .map((lt) => DropdownMenuItem(
-                                value: lt,
-                                child: Text(lt.toUpperCase(), style: TextStyle(color: textPrimary, fontSize: 11)),
-                              ))
-                          .toList(),
-                      onChanged: (val) => setDiagState(() => leaveType = val ?? 'sick'),
+                      expand: true,
+                      height: 44,
+                      items: [
+                        for (final lt in ['sick', 'casual', 'annual', 'unpaid']) GmwfSelectItem(lt, lt.toUpperCase()),
+                      ],
+                      onChanged: (val) => setDiagState(() => leaveType = val),
                     ),
                     const SizedBox(height: 24),
 

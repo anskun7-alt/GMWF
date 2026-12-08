@@ -120,7 +120,7 @@ class RealtimeManager {
   int get unsentCount {
     try {
       if (Hive.isBoxOpen(_outboxBox)) return Hive.box(_outboxBox).length;
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'realtime_manager#1'); }
     return _pendingMessages.length;
   }
   int _consecutivePingSuccesses = 0;
@@ -298,7 +298,7 @@ class RealtimeManager {
         final v = Hive.box(_outboxMetaBox).get(k);
         if (v is int) return v;
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'realtime_manager#2'); }
     return legacy is int ? legacy : 0;
   }
 
@@ -307,7 +307,7 @@ class RealtimeManager {
     _outboxCountersMem[k] = value;
     try {
       if (Hive.isBoxOpen(_outboxMetaBox)) Hive.box(_outboxMetaBox).put(k, value);
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'realtime_manager#3'); }
   }
 
   void _clearOutboxCounters(dynamic key) {
@@ -318,7 +318,7 @@ class RealtimeManager {
       _outboxCountersMem.remove(k);
       try {
         if (Hive.isBoxOpen(_outboxMetaBox)) Hive.box(_outboxMetaBox).delete(k);
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'realtime_manager#4'); }
     }
   }
 
@@ -502,7 +502,7 @@ class RealtimeManager {
           '_timestamp':      DateTime.now().millisecondsSinceEpoch,
         };
         _channel?.sink.add(jsonEncode(identifyMsg));
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'realtime_manager#5'); }
       return;
     }
 
@@ -521,14 +521,14 @@ class RealtimeManager {
         if (Hive.isBoxOpen('app_settings')) {
           _clientId = Hive.box('app_settings').get('permanent_client_id') as String?;
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'realtime_manager#6'); }
       if (_clientId == null || _clientId!.isEmpty) {
         _clientId = 'client_${const Uuid().v4()}';
         try {
           if (Hive.isBoxOpen('app_settings')) {
             Hive.box('app_settings').put('permanent_client_id', _clientId);
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'realtime_manager#7'); }
       }
     }
 
@@ -565,7 +565,7 @@ class RealtimeManager {
           .close(ws_status.normalClosure)
           .timeout(const Duration(seconds: 1), onTimeout: () {})
           .catchError((Object _) {}));
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'realtime_manager#8'); }
   }
 
   Future<void> _connectClient() async {
@@ -580,7 +580,7 @@ class RealtimeManager {
 
     // Make sure any previous half-open channel/subscription is released
     // without awaiting (closing a SYN_SENT socket can block for ~20s).
-    try { _channelSub?.cancel(); } catch (_) {}
+    try { _channelSub?.cancel(); } catch (e, st) { logQuiet(e, st, 'realtime_manager#9'); }
     _channelSub = null;
     _closeChannelQuietly();
 
@@ -679,7 +679,7 @@ class RealtimeManager {
   void _sendRaw(Map<String, dynamic> m) {
     try {
       _channel?.sink.add(jsonEncode({...m, '_clientId': _clientId}));
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'realtime_manager#10'); }
   }
 
   bool _handleStressMessage(Map<String, dynamic> m) {
@@ -705,7 +705,7 @@ class RealtimeManager {
             data['id'] = serial;
             box.put('$branch-${serial.toLowerCase()}', data);
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'realtime_manager#11'); }
         _sendRaw({'event_type': 'stress_token_ack', 'testId': m['testId'], 'i': m['i']});
         return true;
       case 'stress_request':
@@ -768,7 +768,7 @@ class RealtimeManager {
           '_clientId': _clientId,
           '_timestamp': DateTime.now().millisecondsSinceEpoch,
         }));
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'realtime_manager#12'); }
       return;
     }
 
@@ -787,7 +787,7 @@ class RealtimeManager {
             '_clientId': _clientId,
             '_timestamp': DateTime.now().millisecondsSinceEpoch,
           }));
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'realtime_manager#13'); }
         return;
       }
 
@@ -837,7 +837,7 @@ class RealtimeManager {
                 settingsBox.put('selected_branch', normSrv);
                 settingsBox.put('current_branch', normSrv);
               }
-            } catch (_) {}
+            } catch (e, st) { logQuiet(e, st, 'realtime_manager#14'); }
           }
         }
         if (!_serverIdentified) {
@@ -998,7 +998,7 @@ class RealtimeManager {
     var n = _pendingMessages.length;
     try {
       if (Hive.isBoxOpen(_outboxBox)) n += Hive.box(_outboxBox).length;
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'realtime_manager#15'); }
     return n;
   }
 
@@ -1067,11 +1067,11 @@ class RealtimeManager {
     if (!_serverIdentified) {
       try {
         SyncLog.write('LAN connected to server ${_lastDisconnectReason == null ? '' : '(last drop: $_lastDisconnectReason)'}');
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'realtime_manager#16'); }
     }
     _serverIdentified = true;
     for (final cb in List<VoidCallback>.from(_identifiedListeners)) {
-      try { cb(); } catch (_) {}
+      try { cb(); } catch (e, st) { logQuiet(e, st, 'realtime_manager#17'); }
     }
     // Safety net: remove any stress-test tokens left by a test this device missed. Once per
     // run: both sweeps scan the whole entries box on the UI thread, and on flapping Wi-Fi this
@@ -1202,7 +1202,7 @@ class RealtimeManager {
             _lastRediscoveryNudge = now;
             onNeedRediscovery?.call();
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'realtime_manager#18'); }
         return;
       }
       if (!_serverIdentified) return;
@@ -1214,7 +1214,7 @@ class RealtimeManager {
           }
           _flushOutbox();
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'realtime_manager#19'); }
       // Also retry failed outbox every sweep
       _retryFailedOutbox();
     });
@@ -1256,7 +1256,7 @@ class RealtimeManager {
       _lastDisconnectReason = reason;
       try {
         SyncLog.write('LAN disconnected from server: $reason');
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'realtime_manager#20'); }
     }
     _connectGen++; // invalidate any pending handshake watchdog for the old socket
     _gotFirstFrame = false;
@@ -1434,7 +1434,7 @@ class RealtimeManager {
         final v = Hive.box('app_settings').get('lan_event_log_seq');
         if (v is num) return v.toInt();
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'realtime_manager#21'); }
     return 0;
   }
 
@@ -1443,7 +1443,7 @@ class RealtimeManager {
       if (Hive.isBoxOpen('app_settings')) {
         return Hive.box('app_settings').get('lan_event_log_epoch')?.toString() ?? '';
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'realtime_manager#22'); }
     return '';
   }
 
@@ -1476,7 +1476,7 @@ class RealtimeManager {
         box.put('lan_event_log_seq', _lastLogSeq);
         if (box.get('lan_event_log_epoch') != _lastLogEpoch) box.put('lan_event_log_epoch', _lastLogEpoch);
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'realtime_manager#23'); }
   }
   final Map<String, Completer<Map<String, String>>> _dispenseLockRequests = {};
 
@@ -1526,7 +1526,7 @@ class RealtimeManager {
           !_pendingMessages.any((m) => m['_messageId'] == messageId)) {
         return true;
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'realtime_manager#24'); }
     final c = _ackWaiters.putIfAbsent(messageId, () => Completer<bool>());
     try {
       return await c.future.timeout(timeout);
@@ -1567,7 +1567,7 @@ class RealtimeManager {
     if (!isPing && !isAck && !isHandshake && !isCatchUpRequest) {
       try {
         _messageController.add(normalized);
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'realtime_manager#25'); }
     }
 
     // [FIX-P1] Write to Hive outbox FIRST (skip ping/ack/handshake).
@@ -1588,7 +1588,7 @@ class RealtimeManager {
             if (old != null && old != outboxKey) {
               try {
                 Hive.box(_outboxBox).delete(old);
-              } catch (_) {}
+              } catch (e, st) { logQuiet(e, st, 'realtime_manager#26'); }
             }
             _outboxLogical[logical] = outboxKey;
             _pendingMessages.removeWhere((m) => _logicalKey(m) == logical);
@@ -1664,7 +1664,7 @@ class RealtimeManager {
             if (Hive.isBoxOpen(_outboxBox) && Hive.box(_outboxBox).containsKey(trackedKey)) {
               _flushOutbox();
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'realtime_manager#27'); }
         });
       }
     } catch (e) {
@@ -1893,7 +1893,7 @@ class RealtimeManager {
       }
 
       for (final k in toDelete) {
-        try { box.delete(k); } catch (_) {}
+        try { box.delete(k); } catch (e, st) { logQuiet(e, st, 'realtime_manager#28'); }
         _clearOutboxCounters(k);
       }
       // Hive only appends; after a big clean-up the dead records stay in the file until compacted.
@@ -2055,7 +2055,7 @@ class RealtimeManager {
       LocalStorageService.flattenEmbeddedPrescription(message);
       final data = message['data'];
       if (data is Map) LocalStorageService.flattenEmbeddedPrescription(data);
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'realtime_manager#29'); }
   }
 
   Map<String, dynamic> _normalizeMessage(Map<String, dynamic> original) {
@@ -2100,7 +2100,7 @@ class RealtimeManager {
       try {
         final dt = (value as dynamic).toDate();
         if (dt is DateTime) return dt.toIso8601String();
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'realtime_manager#30'); }
       return DateTime.now().toIso8601String();
     }
     if (typeName.contains('FieldValue')) {
@@ -2214,7 +2214,7 @@ class RealtimeManager {
             };
             _channel?.sink.add(jsonEncode(ackMsg));
             if (kDebugMode) vprint('[RealtimeManager] ⚡ Immediate stock ACK: $medicineId v=$version');
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'realtime_manager#31'); }
         }
       }
     } else if (type != null && _immAckEvents.contains(type)) {
@@ -2282,7 +2282,7 @@ class RealtimeManager {
     try {
       // Never block on closing: a half-open (SYN_SENT) socket can hang ~20s.
       await _channel?.sink.close(ws_status.normalClosure).timeout(const Duration(seconds: 1), onTimeout: () {});
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'realtime_manager#32'); }
 
     _channel          = null;
     _channelSub       = null;

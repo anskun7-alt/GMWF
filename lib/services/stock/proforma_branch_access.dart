@@ -893,12 +893,29 @@ class ProformaBranchAccess {
 
   static Future<void> _audit(String action, Map<String, dynamic> entry, String by) async {
     try {
+      // Hide / show entries carry only the barcode: take the name from the master list.
+      var name = (entry['name'] ?? entry['formula'] ?? '').toString().trim();
+      if (name.isEmpty) {
+        final code = MasterProformaService.normalizeProformaBarcode((entry['barcode'] ?? '').toString());
+        if (code != null) {
+          for (final it in MasterProformaService.getAllProformaItems()) {
+            if (MasterProformaService.normalizeProformaBarcode((it['barcode'] ?? it['rollNo'] ?? '').toString()) ==
+                code) {
+              name = (it['name'] ?? it['formula'] ?? '').toString().trim();
+              if ((entry['type'] ?? '').toString().isEmpty) entry = {...entry, 'type': it['type']};
+              break;
+            }
+          }
+        }
+      }
       await LocalStorageService.saveLocalInventoryLog({
         'action': action,
         'branchId': entry['branch'] ?? 'all',
         'medicineCode': entry['barcode'],
-        'medicineName': entry['name'] ?? entry['formula'],
+        if (name.isNotEmpty) 'medicineName': name,
+        if ((entry['type'] ?? '').toString().isNotEmpty) 'medicineType': entry['type'],
         'performedBy': by,
+        'performedByName': by,
         'details': entry,
         'timestamp': DateTime.now().toIso8601String(),
       });

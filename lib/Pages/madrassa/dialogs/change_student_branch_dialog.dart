@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import '../utils/madrassa_local_storage.dart';
 import '../../../../widgets/app_feedback.dart';
 import '../madrassa_strings.dart';
@@ -40,58 +42,15 @@ void showChangeStudentBranchDialog(
         return Theme(
           // Urdu names and labels fall back to Noori Nastaliq.
           data: theme.copyWith(textTheme: theme.textTheme.apply(fontFamilyFallback: const ['Noori'])),
-          child: AlertDialog(
-          backgroundColor: c.surface,
-          surfaceTintColor: Colors.transparent,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: c.border)),
-          titlePadding: const EdgeInsetsDirectional.fromSTEB(18, 18, 18, 10),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
-          actionsPadding: const EdgeInsetsDirectional.fromSTEB(18, 10, 18, 14),
-          title: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: c.brandSoft,
-                  borderRadius: MadrassaErp.radius,
-                ),
-                child: Icon(
-                  Icons.swap_horiz_rounded,
-                  color: c.brand,
-                  size: 22,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      context.isUrdu ? 'طالب علم کی برانچ تبدیل کریں' : 'Change Student Branch',
-                      style: context.urduStyle(
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                          color: c.textPrimary,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      context.isUrdu ? 'صرف ہیڈ کوارٹر مینیجر (HQ Manager)' : 'HQ Manager Authorization',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: c.brand,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          content: SingleChildScrollView(
-            child: Column(
+          child: GmwfDialog(
+          icon: Icons.swap_horiz_rounded,
+          title: context.isUrdu ? 'طالب علم کی برانچ تبدیل کریں' : 'Change Student Branch',
+          subtitle: context.isUrdu ? 'صرف ہیڈ کوارٹر مینیجر (HQ Manager)' : 'HQ Manager Authorization',
+          maxWidth: 460,
+          // Same as the old Cancel button: no closing while the transfer runs.
+          showClose: !isTransferring,
+          onClose: () => Navigator.pop(ctx),
+          body: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -162,59 +121,26 @@ void showChangeStudentBranchDialog(
                 ),
                 const SizedBox(height: 8),
 
-                Container(
-                  decoration: BoxDecoration(
-                    color: c.surfaceSunken,
-                    borderRadius: MadrassaErp.radius,
-                    border: Border.all(
-                      color: c.border,
-                    ),
-                  ),
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                  child: DropdownButtonHideUnderline(
-                    child: DropdownButton<String>(
-                      value: selectedBranch,
-                      isExpanded: true,
-                      dropdownColor: c.surface,
-                      icon: Icon(Icons.arrow_drop_down_rounded, color: c.brand),
-                      items: availableBranches.map((b) {
-                        final isCurrent = b['id'] == initialBranch;
-                        return DropdownMenuItem<String>(
-                          value: b['id']!,
-                          child: Row(
-                            children: [
-                              Icon(
-                                Icons.apartment_rounded,
-                                size: 16,
-                                color: isCurrent ? c.textMuted : c.brand,
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  b['name']! + (isCurrent ? ' (Current / موجودہ)' : ''),
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: isCurrent ? FontWeight.normal : FontWeight.bold,
-                                    color: isCurrent ? c.textMuted : c.textPrimary,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        );
-                      }).toList(),
-                      onChanged: isTransferring
-                          ? null
-                          : (val) {
-                              if (val != null) {
-                                setDs(() {
-                                  selectedBranch = val;
-                                  errorMessage = null;
-                                });
-                              }
-                            },
-                    ),
-                  ),
+                GmwfSelect<String>(
+                  label: context.isUrdu ? 'برانچ' : 'Branch',
+                  showLabel: false,
+                  icon: Icons.apartment_rounded,
+                  value: selectedBranch,
+                  enabled: !isTransferring,
+                  items: [
+                    for (final b in availableBranches)
+                      GmwfSelectItem<String>(
+                        b['id']!,
+                        b['name']! + (b['id'] == initialBranch ? ' (Current / موجودہ)' : ''),
+                        icon: Icons.apartment_rounded,
+                      ),
+                  ],
+                  onChanged: (val) {
+                    setDs(() {
+                      selectedBranch = val;
+                      errorMessage = null;
+                    });
+                  },
                 ),
 
                 const SizedBox(height: 12),
@@ -255,23 +181,17 @@ void showChangeStudentBranchDialog(
                   ),
                 ],
               ],
-            ),
           ),
           actions: [
-            OutlinedButton(
-              style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact, minimumSize: const Size(0, 36)),
+            TextButton(
               onPressed: isTransferring ? null : () => Navigator.pop(ctx),
               child: Text(context.l.cancel, style: context.urduStyle()),
             ),
-            FilledButton.icon(
-              style: FilledButton.styleFrom(
-                visualDensity: VisualDensity.compact,
-                minimumSize: const Size(0, 36),
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-              ),
-              onPressed: isTransferring
-                  ? null
-                  : () async {
+            GmwfPrimaryButton(
+              label: context.isUrdu ? 'برانچ تبدیل کریں' : 'Transfer Student',
+              icon: Icons.check_circle_outline_rounded,
+              busy: isTransferring,
+              onPressed: () async {
                       if (selectedBranch == initialBranch) {
                         setDs(() => errorMessage = context.isUrdu
                             ? 'براہ کرم کوئی مختلف برانچ منتخب کریں'
@@ -314,19 +234,6 @@ void showChangeStudentBranchDialog(
                         }
                       }
                     },
-              icon: isTransferring
-                  ? SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: c.onBrand),
-                    )
-                  : const Icon(Icons.check_circle_outline_rounded, size: 16),
-              label: Text(
-                context.isUrdu ? 'برانچ تبدیل کریں' : 'Transfer Student',
-                style: context.urduStyle(
-                  style: TextStyle(fontWeight: FontWeight.bold, color: c.onBrand),
-                ),
-              ),
             ),
           ],
           ),

@@ -1,3 +1,4 @@
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:hive/hive.dart';
 
@@ -85,6 +86,39 @@ class PatientRecordRules {
     }
   }
 
+  /// Takes every spelling of [id] off THIS PC's deleted list only (the cloud list was
+  /// already cleared by the PC that restored the patient).
+  static Future<void> undeleteLocally(String id) async {
+    for (final v in idVariants(id)) {
+      await DeletedRecords.remove(DeletedRecords.patient, v, cloud: false);
+    }
+  }
+
+  /// When a deleted patient was brought back (`restoredAt` on the record), or null.
+  static DateTime? restoredAtOf(Map? m) {
+    final v = m?['restoredAt'];
+    if (v is Timestamp) return v.toDate().toUtc();
+    if (v is DateTime) return v.toUtc();
+    if (v is String) return DateTime.tryParse(v)?.toUtc();
+    return null;
+  }
+
+  /// A copy of a patient this PC has on its deleted list, carrying a restore that is NEWER
+  /// than the delete this PC knows of (user, 2026-12-08: "restore these deleted adults"):
+  /// the patient is back, so this PC takes it off its own list. A delete made after the
+  /// restore (or a copy with no restore) keeps the patient deleted.
+  static bool restoredSinceDelete(String? id, Map? copy) {
+    final restored = restoredAtOf(copy);
+    if (restored == null || copy?['isDeleted'] == true) return false;
+    if ((copy?['status'] ?? '').toString().toLowerCase().trim() == 'deleted') return false;
+    DateTime? deleted;
+    for (final v in idVariants(id)) {
+      final t = DeletedRecords.deletedAt(DeletedRecords.patient, v);
+      if (t != null && (deleted == null || t.isAfter(deleted))) deleted = t;
+    }
+    return deleted == null || restored.isAfter(deleted);
+  }
+
   static DateTime? updatedAtOf(Map? m) {
     final v = m?['updatedAt'];
     if (v is Timestamp) return v.toDate().toUtc();
@@ -127,7 +161,7 @@ class PatientRecordRules {
               ..['synced'] = true
               ..['pendingSync'] = false);
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'patient_record_rules#1'); }
   }
 
   /// True for a patient category (Zakat / Non-Zakat / GMWF, any spelling, Karachi "Standard"
@@ -170,7 +204,7 @@ class PatientRecordRules {
         final box = Hive.box(LocalStorageService.patientsBox);
         known = idVariants(id).any(box.containsKey);
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'patient_record_rules#2'); }
     if (known) {
       return {'id': id, 'patientId': id, 'branchId': branchId};
     }

@@ -8,6 +8,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import 'dart:math' as math;
+import 'package:gmwf/widgets/gmwf_logout.dart';
 import 'dart:typed_data';
 import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
@@ -35,6 +36,17 @@ import '../../services/user_language_service.dart';
 import '../../services/sync_service.dart';
 import '../../theme/role_theme_provider.dart';
 import '../login_page.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
+
+/// Urdu letters inside the shared dialog fall back to Nastaliq (same wrapper as the other
+/// madrassa screens).
+Widget _urduSafe(Widget child) => Builder(builder: (context) {
+      final theme = Theme.of(context);
+      return Theme(
+        data: theme.copyWith(textTheme: theme.textTheme.apply(fontFamilyFallback: const ['Noori'])),
+        child: DefaultTextStyle.merge(style: const TextStyle(fontFamilyFallback: ['Noori']), child: child),
+      );
+    });
 
 class MadrassaGuardianScreen extends StatefulWidget {
   final Map<String, dynamic> userData;
@@ -117,7 +129,11 @@ class _MadrassaGuardianScreenState extends State<MadrassaGuardianScreen> {
     }
   }
 
-  Future<void> _logout() async {
+  /// "Back to Login" on the not-linked page: no question, there is nothing to lose.
+  Future<void> _backToLogin() => _logout(ask: false);
+
+  Future<void> _logout({bool ask = true}) async {
+    if (ask && !await confirmLogout(context, urdu: context.isUrdu)) return;
     try {
       await OfflineAuthService.clearCachedUserData();
       if (mounted) {
@@ -416,48 +432,22 @@ class _MadrassaGuardianScreenState extends State<MadrassaGuardianScreen> {
               final name = (b['name'] ?? '').toLowerCase();
               return name.contains(query);
             }).toList();
-            return Dialog(
-              backgroundColor: c.surface,
-              surfaceTintColor: Colors.transparent,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-                side: BorderSide(color: c.border),
-              ),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 440, maxHeight: 540),
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
+            return _urduSafe(GmwfDialog(
+              icon: Icons.location_on_outlined,
+              title: context.t('Select Branch'),
+              maxWidth: 440,
+              maxHeight: 540,
+              scrollBody: false,
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: Text(context.t('Cancel'), style: TextStyle(color: c.textMuted, fontFamily: urdu ? 'Noori' : null)),
+                ),
+              ],
+              body: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(color: c.brandSoft, borderRadius: MadrassaErp.radius),
-                            child: Icon(Icons.location_on_outlined, color: c.brand, size: 20),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              context.t('Select Branch'),
-                              style: TextStyle(
-                                fontSize: 17,
-                                fontWeight: FontWeight.bold,
-                                color: c.textPrimary,
-                                fontFamily: urdu ? 'Noori' : null,
-                              ),
-                            ),
-                          ),
-                          IconButton(
-                            onPressed: () => Navigator.pop(ctx),
-                            icon: Icon(Icons.close_rounded, color: c.textMuted, size: 20),
-                            visualDensity: VisualDensity.compact,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
                       TextField(
                         controller: searchCtrl,
                         style: TextStyle(color: c.textPrimary, fontSize: 13.5),
@@ -530,19 +520,9 @@ class _MadrassaGuardianScreenState extends State<MadrassaGuardianScreen> {
                                 },
                               ),
                       ),
-                      const SizedBox(height: 12),
-                      Align(
-                        alignment: AlignmentDirectional.centerEnd,
-                        child: TextButton(
-                          onPressed: () => Navigator.pop(ctx),
-                          child: Text(context.t('Cancel'), style: TextStyle(color: c.textMuted)),
-                        ),
-                      ),
                     ],
                   ),
-                ),
-              ),
-            );
+            ));
           },
         );
       },
@@ -601,57 +581,39 @@ class _MadrassaGuardianScreenState extends State<MadrassaGuardianScreen> {
               return name.contains(query) || rollNumber.contains(query);
             }).toList();
 
-            return Dialog(
-              backgroundColor: c.surface,
-              surfaceTintColor: Colors.transparent,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-                side: BorderSide(color: c.border),
-              ),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 500, maxHeight: 620),
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
+            return _urduSafe(GmwfDialog(
+              icon: Icons.school_rounded,
+              title: context.t('Select Student'),
+              subtitle: urdu ? '${filteredStudents.length} طلبہ' : '${filteredStudents.length} students',
+              maxWidth: 500,
+              maxHeight: 620,
+              scrollBody: false,
+              footerLeading: hosted
+                  ? null
+                  : Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: GmwfLogoutButton(
+                        compact: true,
+                        urdu: urdu,
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          _logout();
+                        },
+                      ),
+                    ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: Text(
+                    context.t('Cancel'),
+                    style: TextStyle(color: c.textMuted, fontFamily: urdu ? 'Noori' : null),
+                  ),
+                ),
+              ],
+              body: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(color: c.brandSoft, borderRadius: MadrassaErp.radius),
-                            child: Icon(Icons.school_rounded, color: c.brand, size: 20),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  context.t('Select Student'),
-                                  style: TextStyle(
-                                    fontSize: 17,
-                                    fontWeight: FontWeight.bold,
-                                    color: c.textPrimary,
-                                    fontFamily: urdu ? 'Noori' : null,
-                                  ),
-                                ),
-                                Text(
-                                  urdu ? '${filteredStudents.length} طلبہ' : '${filteredStudents.length} students',
-                                  style: TextStyle(fontSize: 11.5, color: c.textMuted, fontFamily: urdu ? 'Noori' : null),
-                                ),
-                              ],
-                            ),
-                          ),
-                          IconButton(
-                            onPressed: () => Navigator.pop(ctx),
-                            icon: Icon(Icons.close_rounded, color: c.textMuted, size: 20),
-                            visualDensity: VisualDensity.compact,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
                       TextField(
                         controller: searchCtrl,
                         style: TextStyle(color: c.textPrimary, fontSize: 13.5),
@@ -781,37 +743,9 @@ class _MadrassaGuardianScreenState extends State<MadrassaGuardianScreen> {
                                 },
                               ),
                       ),
-                      const SizedBox(height: 12),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          if (!hosted)
-                            TextButton.icon(
-                              onPressed: () {
-                                Navigator.pop(ctx);
-                                _logout();
-                              },
-                              icon: Icon(Icons.logout_rounded, size: 17, color: c.danger),
-                              label: Text(
-                                context.t('Logout'),
-                                style: TextStyle(color: c.danger, fontFamily: urdu ? 'Noori' : null),
-                              ),
-                            ),
-                          const Spacer(),
-                          TextButton(
-                            onPressed: () => Navigator.pop(ctx),
-                            child: Text(
-                              context.t('Cancel'),
-                              style: TextStyle(color: c.textMuted, fontFamily: urdu ? 'Noori' : null),
-                            ),
-                          ),
-                        ],
-                      ),
                     ],
                   ),
-                ),
-              ),
-            );
+            ));
           },
         );
       },
@@ -865,7 +799,7 @@ class _MadrassaGuardianScreenState extends State<MadrassaGuardianScreen> {
              _lastBranchId = branchId;
            }
           // If not admin, _fetchStudents auto-resolves branch from the student records if branchId is empty or 'all'
-          // if (branchId.isEmpty && !isAdmin) return _EmptyState(onLogout: _logout, message: 'Branch missing');
+          // if (branchId.isEmpty && !isAdmin) return _EmptyState(onLogout: _backToLogin, message: 'Branch missing');
 
           if (isAdmin) {
             final effectiveBranchId = (branchId.isNotEmpty && branchId != 'all') ? branchId : (_selectedBranchId ?? '');
@@ -954,14 +888,14 @@ class _MadrassaGuardianScreenState extends State<MadrassaGuardianScreen> {
           }
 
           debugPrint("[Diagnostic] MadrassaGuardianScreen Guardian - branchId: $branchId, studentIds: $studentIds");
-          if (studentIds.isEmpty) return _EmptyState(onLogout: _logout);
+          if (studentIds.isEmpty) return _EmptyState(onLogout: _backToLogin);
 
           return FutureBuilder<List<DocumentSnapshot>>(
             future: _studentsFuture ??= _fetchStudents(branchId, studentIds),
             builder: (context, allSnap) {
               debugPrint("[Diagnostic] MadrassaGuardianScreen fetchStudents - connectionState: ${allSnap.connectionState}, hasData: ${allSnap.hasData}, hasError: ${allSnap.hasError}, error: ${allSnap.error}");
               if (allSnap.connectionState == ConnectionState.waiting) return _LoadingScreen();
-              if (allSnap.hasError) return _EmptyState(onLogout: _logout, message: 'Error loading data');
+              if (allSnap.hasError) return _EmptyState(onLogout: _backToLogin, message: 'Error loading data');
               final Map<String, DocumentSnapshot> uniqueDocs = {};
               for (final doc in allSnap.data ?? []) {
                 if (doc.exists && !uniqueDocs.containsKey(doc.id)) {
@@ -969,10 +903,10 @@ class _MadrassaGuardianScreenState extends State<MadrassaGuardianScreen> {
                 }
               }
               final allDocs = uniqueDocs.values.toList();
-              if (allDocs.isEmpty) return _EmptyState(onLogout: _logout);
+              if (allDocs.isEmpty) return _EmptyState(onLogout: _backToLogin);
 
               final selectedDoc = _selectedIndex < allDocs.length ? allDocs[_selectedIndex] : allDocs.first;
-              if (!selectedDoc.exists) return _EmptyState(onLogout: _logout);
+              if (!selectedDoc.exists) return _EmptyState(onLogout: _backToLogin);
               final studentData = selectedDoc.data() as Map<String, dynamic>;
 
               // Where the child's records live now. The document above can be the phone's old
@@ -1030,6 +964,15 @@ class _MadrassaGuardianScreenState extends State<MadrassaGuardianScreen> {
   }
 }
 
+// The 'app_settings' box open in progress, shared by the two screens below.
+// They only ask while the box is NOT open, so a rebuild shares the running open
+// instead of starting another; once it has ended the next rebuild that still
+// finds the box closed tries again, as before.
+Future<Box>? _appSettingsBoxOpen;
+Future<Box> get _appSettingsBoxOpening =>
+    _appSettingsBoxOpen ??= LocalStorageService.ensureBoxOpen('app_settings')
+        .whenComplete(() => _appSettingsBoxOpen = null);
+
 // ── Full-screen language picker ───────────────────────────────────────────────
 class _LanguagePickerScreen extends StatelessWidget {
   final Future<void> Function(String) onSelect;
@@ -1039,7 +982,7 @@ class _LanguagePickerScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     if (!Hive.isBoxOpen('app_settings')) {
       return FutureBuilder<Box>(
-        future: LocalStorageService.ensureBoxOpen('app_settings'),
+        future: _appSettingsBoxOpening,
         builder: (context, snapshot) {
           if (!snapshot.hasData) {
             return Scaffold(
@@ -1380,7 +1323,7 @@ class _FamilySummaryViewState extends State<_FamilySummaryView> {
           item('lang:en', Icons.translate_rounded, 'English', checked: widget.langCode != 'ur'),
           item('appearance', Icons.palette_outlined, urdu ? 'تھیم اور ظاہری شکل' : 'Theme & Appearance'),
           const PopupMenuDivider(),
-          item('logout', Icons.logout_rounded, urdu ? 'لاگ آؤٹ' : 'Sign out', color: c.danger),
+          PopupMenuItem<String>(value: 'logout', height: 42, child: GmwfLogoutMenuRow(urdu: urdu)),
         ];
       },
     );
@@ -1657,7 +1600,7 @@ class _AdminSelectionPlaceholder extends StatelessWidget {
   Widget build(BuildContext context) {
     if (!Hive.isBoxOpen('app_settings')) {
       return FutureBuilder<Box>(
-        future: LocalStorageService.ensureBoxOpen('app_settings'),
+        future: _appSettingsBoxOpening,
         builder: (context, snapshot) {
           if (!snapshot.hasData) return Scaffold(body: Center(child: CircularProgressIndicator(color: context.adapt(SoftPalette.teal600))));
           return _buildPlaceholderContent(context, snapshot.data!);
@@ -1743,17 +1686,7 @@ class _AdminSelectionPlaceholder extends StatelessWidget {
                     ),
                   ],
                   const SizedBox(height: 8),
-                  SizedBox(
-                    width: double.infinity,
-                    child: TextButton(
-                      onPressed: onLogout,
-                      style: TextButton.styleFrom(
-                        foregroundColor: c.danger,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                      ),
-                      child: Text(context.t('Logout'), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-                    ),
-                  ),
+                  GmwfLogoutButton(expand: true, urdu: context.isUrdu, onPressed: onLogout),
                 ],
               ),
             ),

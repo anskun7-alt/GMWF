@@ -1,3 +1,4 @@
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -202,9 +203,9 @@ class PythonRunnerService extends ChangeNotifier {
               _resolvedPythonPath = candidate;
               return candidate;
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'python_runner_service#1'); }
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'python_runner_service#2'); }
     }
 
     if (fallbackExecutable != null) {
@@ -221,7 +222,7 @@ class PythonRunnerService extends ChangeNotifier {
           _resolvedPythonPath = cmd;
           return cmd;
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'python_runner_service#3'); }
     }
 
     return null;
@@ -338,12 +339,12 @@ class PythonRunnerService extends ChangeNotifier {
     try {
       final pyzkCheck = await Process.run(pyPath, ['-c', 'import zk; print("OK")']);
       hasPyzk = pyzkCheck.stdout.toString().trim() == 'OK';
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'python_runner_service#4'); }
 
     try {
       final fbCheck = await Process.run(pyPath, ['-c', 'import firebase_admin; print("OK")']);
       hasFirebaseAdmin = fbCheck.stdout.toString().trim() == 'OK';
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'python_runner_service#5'); }
 
     notifyListeners();
 

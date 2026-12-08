@@ -3,6 +3,7 @@
 // Office ERP look (2026-12-02): slim stat strip + dense bordered tables, colours
 // from the theme only (context.comfort). Behaviour unchanged.
 
+import 'package:gmwf/widgets/gmwf_loading.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf/widgets/erp/office_erp.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
@@ -77,7 +78,7 @@ class _EmployeeDutyTabState extends State<EmployeeDutyTab> {
   Widget build(BuildContext context) {
     final c = context.comfort;
     if (_loading) {
-      return const Center(child: CircularProgressIndicator());
+      return const GmwfLoading(message: 'Loading duties…');
     }
     final s = _summary!;
     final fmt = NumberFormat('#,##0');
@@ -150,14 +151,14 @@ class _EmployeeDutyTabState extends State<EmployeeDutyTab> {
           // Assigned duties
           DutyMiniTable(
             title: 'Assigned Duties (${_duties.length}) • Recorded Days (${_sheets.length})',
-            columns: const [('Duty', 5, false), ('Type', 2, false), ('Points', 1, true)],
+            // Points are an equal share of each day's 100 (user, 2026-12-08).
+            columns: const [('Duty', 5, false), ('Type', 2, false)],
             rows: [
               for (final d in _duties)
                 [
                   Text('${d.titleEn} • ${d.titleUr}',
                       maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.body2(c.textPrimary)),
                   OfficeErpCell.text(context, d.durationType.name.toUpperCase()),
-                  OfficeErpCell.mono(context, '${d.points} pts'),
                 ],
             ],
           ),

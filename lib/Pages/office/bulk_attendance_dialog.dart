@@ -2,6 +2,8 @@
 
 import 'package:flutter/material.dart';
 import 'package:gmwf/design/design_system.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:flutter/services.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:intl/intl.dart';
@@ -382,28 +384,12 @@ class BulkAttendanceDialog {
                           onPressed: isSaving
                               ? null
                               : () async {
-                                  final confirm = await showDialog<bool>(
-                                    context: diagCtx,
-                                    builder: (confirmCtx) => AlertDialog(
-                                      title: const Text('Bulk Mark Present'),
-                                      content: ConstrainedBox(
-                                        constraints: const BoxConstraints(maxWidth: 420),
-                                        child: Text(
-                                          'Mark all eligible working days of ${DateFormat('MMMM yyyy').format(selectedMonth)} as Present for all active employees? This will overwrite existing records for this month.',
-                                          style: TextStyle(color: textSecondary, fontSize: 13.5, height: 1.5),
-                                        ),
-                                      ),
-                                      actions: [
-                                        TextButton(
-                                          onPressed: () => Navigator.pop(confirmCtx, false),
-                                          child: const Text('Cancel'),
-                                        ),
-                                        FilledButton(
-                                          onPressed: () => Navigator.pop(confirmCtx, true),
-                                          child: const Text('Confirm'),
-                                        ),
-                                      ],
-                                    ),
+                                  final confirm = await confirmGmwf(
+                                    diagCtx,
+                                    title: 'Bulk Mark Present',
+                                    message:
+                                        'Mark all eligible working days of ${DateFormat('MMMM yyyy').format(selectedMonth)} as Present for all active employees? This will overwrite existing records for this month.',
+                                    confirmLabel: 'Confirm',
                                   );
                                   if (confirm == true) {
                                     await saveBulkPresent();
@@ -596,21 +582,18 @@ class BulkAttendanceDialog {
                       const SizedBox(width: 8),
                       Expanded(
                         flex: 3,
-                        child: DropdownButtonFormField<String>(
-                          value: leaveTypes[empId],
-                          isExpanded: true,
-                          style: TextStyle(color: textPrimary, fontSize: 12, fontWeight: FontWeight.w600),
-                          decoration: const InputDecoration(
-                            isDense: true,
-                            contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        child: Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: GmwfSelect<String>(
+                            label: 'Leave type',
+                            showLabel: false,
+                            menuWidth: 180,
+                            value: leaveTypes[empId] ?? 'sick',
+                            items: [
+                              for (final lt in const ['sick', 'casual', 'annual', 'unpaid']) GmwfSelectItem(lt, lt.toUpperCase()),
+                            ],
+                            onChanged: (val) => setDiagState(() => leaveTypes[empId] = val),
                           ),
-                          items: ['sick', 'casual', 'annual', 'unpaid']
-                              .map((lt) => DropdownMenuItem(
-                                    value: lt,
-                                    child: Text(lt.toUpperCase(), style: TextStyle(color: textPrimary, fontSize: 11)),
-                                  ))
-                              .toList(),
-                          onChanged: (val) => setDiagState(() => leaveTypes[empId] = val ?? 'sick'),
                         ),
                       ),
                     ],

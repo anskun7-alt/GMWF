@@ -14,6 +14,7 @@
 // "In app code" = share of samples with that function anywhere on the stack (what to fix);
 // "On top" = the function executing at that instant.
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as dev;
@@ -83,7 +84,7 @@ class StallProfiler {
           final m = jsonDecode(raw as String) as Map<String, dynamic>;
           final c = pending.remove(m['id']?.toString());
           if (c != null) c.complete((m['result'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{});
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'stall_profiler#1'); }
       }, onError: (_) {}, cancelOnError: true);
 
       Future<Map<String, dynamic>> call(String method, [Map<String, dynamic>? params]) {
@@ -158,7 +159,7 @@ class StallProfiler {
     } finally {
       try {
         await ws?.close();
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'stall_profiler#2'); }
     }
   }
 }

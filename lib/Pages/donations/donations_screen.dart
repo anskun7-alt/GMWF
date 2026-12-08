@@ -8,6 +8,7 @@
 // context.comfort only (the old DonDS fixed-colour tokens are gone; nothing
 // used them any more).
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/branch_lock.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppFeedback, AppToast;
@@ -361,7 +362,7 @@ class _DonationsScreenState extends ConsumerState<DonationsScreen> with TickerPr
           if (n != null && n.trim().isNotEmpty) return n;
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'donations_screen#1'); }
     return widget.username.isNotEmpty ? widget.username : 'Staff';
   }
 
@@ -379,7 +380,7 @@ class _DonationsScreenState extends ConsumerState<DonationsScreen> with TickerPr
           return uData['branchName'].toString();
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'donations_screen#2'); }
     return resolveBranchName(widget.branchId);
   }
 

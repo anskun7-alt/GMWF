@@ -1,5 +1,7 @@
 // lib/pages/dispensary/hybrid_dispensary_screen.dart
 
+import 'package:gmwf/widgets/gmwf_loading.dart';
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 import '../../widgets/lazy_indexed_stack.dart';
 import 'package:flutter/material.dart';
@@ -168,7 +170,7 @@ class _HybridDispensaryScreenState extends State<HybridDispensaryScreen>
           if (Hive.isBoxOpen('app_settings')) {
             Hive.box('app_settings').put('last_hybrid_tab_title', title);
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'hybrid_dispensary_screen#1'); }
       }
     }
   }
@@ -191,7 +193,7 @@ class _HybridDispensaryScreenState extends State<HybridDispensaryScreen>
           if (idx >= 0) return idx;
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'hybrid_dispensary_screen#2'); }
     // 3. Fallback: Receptionist is the default in separate-tabs mode;
     //    Pharmacy is the default in single-screen mode.
     final recIdx = _tabs.indexWhere((t) => (t['title'] as String) == 'Receptionist');
@@ -389,7 +391,7 @@ class _HybridDispensaryScreenState extends State<HybridDispensaryScreen>
         WidgetsBinding.instance.addPostFrameCallback((_) {
           try {
             old.dispose();
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'hybrid_dispensary_screen#3'); }
         });
       }
     }
@@ -417,7 +419,7 @@ class _HybridDispensaryScreenState extends State<HybridDispensaryScreen>
         final n = resolveUserDisplayName(local);
         if (n.isNotEmpty && n != 'User' && n != 'Doctor') name = n;
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'hybrid_dispensary_screen#4'); }
 
     // 2. Check app_settings cache
     if (name == null || name == 'User' || name == 'Doctor') {
@@ -430,7 +432,7 @@ class _HybridDispensaryScreenState extends State<HybridDispensaryScreen>
             if (n.isNotEmpty && n != 'User' && n != 'Doctor') name = n;
           }
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'hybrid_dispensary_screen#5'); }
     }
 
     // 3. Fall back to widget param
@@ -499,7 +501,7 @@ class _HybridDispensaryScreenState extends State<HybridDispensaryScreen>
           setState(() => _branchName = n);
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'hybrid_dispensary_screen#6'); }
   }
 
   Future<void> _forceSync() async {
@@ -563,13 +565,13 @@ class _HybridDispensaryScreenState extends State<HybridDispensaryScreen>
 
     if (confirm == true && mounted) {
       setState(() => _isLoggingOut = true);
-      try { _connectionSub?.cancel(); _connSub?.cancel(); } catch (_) {}
-      try { _restockRealtimeSub?.cancel(); _restockFirestoreSub?.cancel(); } catch (_) {}
-      try { _readyCountSub?.cancel(); _readyCountDebounce?.cancel(); } catch (_) {}
-      try { ConnectionManager().stop().catchError((_) {}); } catch (_) {}
+      try { _connectionSub?.cancel(); _connSub?.cancel(); } catch (e, st) { logQuiet(e, st, 'hybrid_dispensary_screen#7'); }
+      try { _restockRealtimeSub?.cancel(); _restockFirestoreSub?.cancel(); } catch (e, st) { logQuiet(e, st, 'hybrid_dispensary_screen#8'); }
+      try { _readyCountSub?.cancel(); _readyCountDebounce?.cancel(); } catch (e, st) { logQuiet(e, st, 'hybrid_dispensary_screen#9'); }
+      try { ConnectionManager().stop().catchError((_) {}); } catch (e, st) { logQuiet(e, st, 'hybrid_dispensary_screen#10'); }
       try {
         await AuthService().signOut().timeout(const Duration(seconds: 4));
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'hybrid_dispensary_screen#11'); }
 
       if (mounted) {
         Navigator.of(context, rootNavigator: true).pushNamedAndRemoveUntil('/login', (r) => false);
@@ -603,17 +605,25 @@ class _HybridDispensaryScreenState extends State<HybridDispensaryScreen>
     super.dispose();
   }
 
+  // The box open in progress. Only reached while the box is NOT open, so a
+  // rebuild shares the running open instead of starting another; once it has
+  // ended the next rebuild that still finds the box closed tries again, as before.
+  Future<Box>? _settingsBoxOpen;
+  Future<Box> get _settingsBoxOpening =>
+      _settingsBoxOpen ??= LocalStorageService.ensureBoxOpen('app_settings')
+          .whenComplete(() => _settingsBoxOpen = null);
+
   @override
   Widget build(BuildContext context) {
     final isMobile = GBreakpoint.isMobile(context);
 
     if (!Hive.isBoxOpen('app_settings')) {
       return FutureBuilder<Box>(
-        future: LocalStorageService.ensureBoxOpen('app_settings'),
+        future: _settingsBoxOpening,
         builder: (context, snapshot) {
           if (!snapshot.hasData || snapshot.data == null || !snapshot.data!.isOpen) {
             return Scaffold(
-              body: Center(child: CircularProgressIndicator(color: _teal)),
+              body: GmwfLoading(message: 'Opening the desk…'),
             );
           }
           final isDark = snapshot.data!.get('is_dark_mode', defaultValue: false) == true;
@@ -1012,6 +1022,6 @@ class _HybridDispensaryScreenState extends State<HybridDispensaryScreen>
       }, onError: (e) {
         debugPrint('[HybridScreen] Restock requests stream error: $e');
       });
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'hybrid_dispensary_screen#12'); }
   }
 }

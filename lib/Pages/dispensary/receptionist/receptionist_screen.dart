@@ -1,5 +1,6 @@
 // lib/pages/dispensary/receptionist/receptionist_screen.dart
 
+import 'package:gmwf/widgets/gmwf_loading.dart';
 import 'package:gmwf/utils/perf_trace.dart';
 import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/utils/debounced_box_listenable.dart';
@@ -283,7 +284,7 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
                 // woke all token-box watchers and rebuilt TodayTokensCache per LAN message.
                 if (changed) eBox.put(writeKey, updated);
               }
-            } catch (_) {}
+            } catch (e, st) { logQuiet(e, st, 'receptionist_screen#1'); }
           }
         }
       }
@@ -364,7 +365,7 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
 
     try {
       HapticFeedback.mediumImpact();
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'receptionist_screen#2'); }
 
     final c = context.comfort;
     Flushbar(
@@ -456,7 +457,7 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
       final user = lss.LocalStorageService.getLocalUserByUid(widget.receptionistId);
       resolvedName = (user?['username'] as String?)?.trim();
       if (resolvedName?.isEmpty == true) resolvedName = null;
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'receptionist_screen#3'); }
 
     // 2. Fall back to the name passed as a widget param.
     resolvedName ??= widget.receptionistName.trim().isNotEmpty
@@ -643,7 +644,7 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
     final confirm = await showLogoutDialog(context);
     if (confirm != true || !mounted) return;
     if (mounted) setState(() => _isLoggingOut = true);
-    try { _connectionSub?.cancel(); _connSub?.cancel(); _realtimeSub?.cancel(); } catch (_) {}
+    try { _connectionSub?.cancel(); _connSub?.cancel(); _realtimeSub?.cancel(); } catch (e, st) { logQuiet(e, st, 'receptionist_screen#4'); }
     ConnectionManager().stop().catchError((_) {});
     await AuthService().signOut();
     if (mounted) Navigator.pushNamedAndRemoveUntil(context, '/login', (r) => false);
@@ -724,7 +725,7 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
           return;
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'receptionist_screen#5'); }
 
     final reasonCtrl = TextEditingController();
 
@@ -964,7 +965,7 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
         final userData = Hive.box('app_settings').get('user_data') ?? Hive.box('app_settings').get('currentUser');
         if (userData is Map) return Map<String, dynamic>.from(userData);
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'receptionist_screen#6'); }
     return {};
   }
 
@@ -2235,6 +2236,18 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
     );
   }
 
+  // Box opens in progress. Both are only reached while their box is NOT open,
+  // so a rebuild shares the running open instead of starting another; once it
+  // has ended the next rebuild that still finds the box closed tries again, as before.
+  Future<Box>? _settingsBoxOpen;
+  Future<Box> get _settingsBoxOpening =>
+      _settingsBoxOpen ??= lss.LocalStorageService.ensureBoxOpen('app_settings')
+          .whenComplete(() => _settingsBoxOpen = null);
+  Future<Box>? _entriesBoxOpen;
+  Future<Box> get _entriesBoxOpening =>
+      _entriesBoxOpen ??= lss.LocalStorageService.ensureBoxOpen(lss.LocalStorageService.entriesBox)
+          .whenComplete(() => _entriesBoxOpen = null);
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
@@ -2242,11 +2255,11 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
 
     if (!Hive.isBoxOpen('app_settings')) {
       return FutureBuilder<Box>(
-        future: lss.LocalStorageService.ensureBoxOpen('app_settings'),
+        future: _settingsBoxOpening,
         builder: (context, snapshot) {
           if (!snapshot.hasData || snapshot.data == null || !snapshot.data!.isOpen) {
             return Scaffold(
-              body: Center(child: CircularProgressIndicator(color: _teal)),
+              body: GmwfLoading(message: 'Opening the reception desk…'),
             );
           }
           final isDark = snapshot.data!.get('is_dark_mode', defaultValue: false) == true;
@@ -2326,7 +2339,7 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
       }
     }
     return FutureBuilder<Box>(
-      future: lss.LocalStorageService.ensureBoxOpen(lss.LocalStorageService.entriesBox),
+      future: _entriesBoxOpening,
       builder: (context, snapshot) {
         if (snapshot.hasData && snapshot.data != null && snapshot.data!.isOpen) {
           final listenable = DebouncedBoxListenable.shared(snapshot.data!);
@@ -3168,7 +3181,7 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
     debugPrint('[Receptionist] 🔄 LAN reconnected — requesting catch-up from server');
     try {
       RealtimeManager().requestCatchUp(branchId: widget.branchId);
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'receptionist_screen#7'); }
     _refreshNotifier.value++;
     setState(() {});
   }

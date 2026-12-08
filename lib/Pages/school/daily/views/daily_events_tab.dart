@@ -5,7 +5,9 @@
 // Report-only (absences are flagged on parent report cards; no fee effect).
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 import 'package:intl/intl.dart' show DateFormat;
 
@@ -67,16 +69,14 @@ class _DailyEventsTabState extends State<DailyEventsTab> {
       barrierDismissible: false,
       builder: (dctx) => StatefulBuilder(builder: (dctx, setS) {
         final c = dctx.comfort;
-        return AlertDialog(
-          title: Row(children: [
-            Icon(GIcons.event, color: c.brand),
-            const SizedBox(width: Gsp.sp2),
-            Expanded(child: Text(existing == null ? 'Schedule bimonthly event' : 'Edit event', style: GText.h3(c.textPrimary))),
-          ]),
-          content: SizedBox(
-            width: 520,
-            child: SingleChildScrollView(
-              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        return GmwfDialog(
+          icon: GIcons.event,
+          title: existing == null ? 'Schedule bimonthly event' : 'Edit event',
+          maxWidth: 560,
+          onClose: () {
+            if (!saving) Navigator.pop(dctx);
+          },
+          body: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 if (error != null) ...[
                   Container(
                     padding: const EdgeInsets.all(Gsp.sp3),
@@ -85,22 +85,23 @@ class _DailyEventsTabState extends State<DailyEventsTab> {
                   ),
                   const SizedBox(height: Gsp.sp3),
                 ],
-                DropdownButtonFormField<SchoolEventType>(
-                  initialValue: type,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Event type', isDense: true),
-                  items: [
-                    for (final t in SchoolEventType.values)
-                      DropdownMenuItem(value: t, child: Text('${t.label} (${t.urdu})')),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) {
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: GmwfSelect<SchoolEventType>(
+                    label: 'Event type',
+                    value: type,
+                    height: 44,
+                    menuWidth: 320,
+                    items: [
+                      for (final t in SchoolEventType.values) GmwfSelectItem(t, '${t.label} (${t.urdu})'),
+                    ],
+                    onChanged: (v) {
                       setS(() {
                         type = v;
                         if (titleCtrl.text.trim().isEmpty) titleCtrl.text = v.label;
                       });
-                    }
-                  },
+                    },
+                  ),
                 ),
                 const SizedBox(height: Gsp.sp3),
                 TextField(
@@ -162,11 +163,10 @@ class _DailyEventsTabState extends State<DailyEventsTab> {
                   style: GText.caption(c.textMuted),
                 ),
               ]),
-            ),
-          ),
           actions: [
             TextButton(onPressed: saving ? null : () => Navigator.pop(dctx), child: const Text('Cancel')),
-            FilledButton.icon(
+            GmwfPrimaryButton(
+              busy: saving,
               onPressed: saving
                   ? null
                   : () async {
@@ -194,8 +194,8 @@ class _DailyEventsTabState extends State<DailyEventsTab> {
                         });
                       }
                     },
-              icon: const Icon(GIcons.save, size: 16),
-              label: Text(existing == null ? 'Schedule' : 'Save changes'),
+              icon: GIcons.save,
+              label: existing == null ? 'Schedule' : 'Save changes',
             ),
           ],
         );
@@ -233,32 +233,29 @@ class _DailyEventsTabState extends State<DailyEventsTab> {
         final absent = marks.values.where((v) => v == EventAttendanceStatus.absent).length;
         final excused = marks.values.where((v) => v == EventAttendanceStatus.excused).length;
 
-        return AlertDialog(
-          title: Row(children: [
-            Icon(GIcons.checklist, color: c.brand),
-            const SizedBox(width: Gsp.sp2),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('Event attendance · ${ev.title}', style: GText.h3(c.textPrimary)),
-                Text('${dailyShortDate(ev.date)} · ${ev.type.label}', style: GText.caption(c.textMuted)),
-              ]),
-            ),
-          ]),
-          content: SizedBox(
-            width: 600,
+        return GmwfDialog(
+          icon: GIcons.checklist,
+          title: 'Event attendance · ${ev.title}',
+          subtitle: '${dailyShortDate(ev.date)} · ${ev.type.label}',
+          maxWidth: 640,
+          scrollBody: false,
+          onClose: () => Navigator.pop(dctx, false),
+          body: SizedBox(
             height: 480,
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Row(children: [
                 Expanded(
-                  child: DropdownButtonFormField<String>(
-                    initialValue: classFilter,
-                    isExpanded: true,
-                    decoration: const InputDecoration(isDense: true, labelText: 'Class'),
-                    items: [
-                      const DropdownMenuItem(value: 'All', child: Text('All classes')),
-                      for (final g in classOptions) DropdownMenuItem(value: g, child: Text('Class $g')),
-                    ],
-                    onChanged: (v) => setS(() => classFilter = v ?? 'All'),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: GmwfSelect<String>(
+                      label: 'Class',
+                      value: classFilter,
+                      items: [
+                        const GmwfSelectItem('All', 'All classes'),
+                        for (final g in classOptions) GmwfSelectItem(g, 'Class $g'),
+                      ],
+                      onChanged: (v) => setS(() => classFilter = v),
+                    ),
                   ),
                 ),
                 const SizedBox(width: Gsp.sp2),
@@ -310,10 +307,10 @@ class _DailyEventsTabState extends State<DailyEventsTab> {
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(dctx, false), child: const Text('Cancel')),
-            FilledButton.icon(
+            GmwfPrimaryButton(
               onPressed: () => Navigator.pop(dctx, true),
-              icon: const Icon(GIcons.save, size: 16),
-              label: const Text('Save attendance'),
+              icon: GIcons.save,
+              label: 'Save attendance',
             ),
           ],
         );

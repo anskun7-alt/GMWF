@@ -3,8 +3,10 @@
 // Madrassa holidays: one slim stats strip and a dense list (table rows on
 // desktop, compact rows on phones). Add opens a small dialog; delete asks first.
 
+import 'package:gmwf/widgets/gmwf_loading.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
 import 'package:intl/intl.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' show GIcons;
 import '../../../design/design_system.dart';
@@ -48,27 +50,12 @@ class _HolidayManagementViewState extends State<HolidayManagementView> {
                   TextSpan(text: ' *', style: GText.label(c.danger)),
                 ])),
               );
-          return _urduSafe(AlertDialog(
-            backgroundColor: c.surface,
-            surfaceTintColor: Colors.transparent,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: c.border)),
-            titlePadding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp5, Gsp.sp4, Gsp.sp5, 0),
-            contentPadding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp5, Gsp.sp4, Gsp.sp5, Gsp.sp2),
-            actionsPadding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp5, Gsp.sp2, Gsp.sp4, Gsp.sp4),
-            title: Row(
-              children: [
-                Container(
-                  width: 30,
-                  height: 30,
-                  decoration: BoxDecoration(color: c.brand.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
-                  child: Icon(GIcons.event, color: c.brand, size: 17),
-                ),
-                const SizedBox(width: 10),
-                Expanded(child: Text(context.t('Add Holiday'), style: GText.body1Bold(c.textPrimary))),
-              ],
-            ),
-            content: SizedBox(
-              width: 380,
+          return _urduSafe(GmwfDialog(
+            icon: GIcons.event,
+            title: context.t('Add Holiday'),
+            maxWidth: 420,
+            onClose: () => Navigator.pop(ctx),
+            body: SizedBox(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -139,11 +126,12 @@ class _HolidayManagementViewState extends State<HolidayManagementView> {
               ),
             ),
             actions: [
-              OutlinedButton(
+              TextButton(
                 onPressed: () => Navigator.pop(ctx),
                 child: Text(context.t('Cancel')),
               ),
-              FilledButton(
+              GmwfPrimaryButton(
+                label: context.t('Add'),
                 onPressed: () async {
                   bool isValid = true;
                   if (nameController.text.trim().isEmpty) {
@@ -177,7 +165,6 @@ class _HolidayManagementViewState extends State<HolidayManagementView> {
                   );
                   nav.pop();
                 },
-                child: Text(context.t('Add')),
               ),
             ],
           ));
@@ -191,18 +178,18 @@ class _HolidayManagementViewState extends State<HolidayManagementView> {
     final urdu = context.isUrdu;
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => _urduSafe(AlertDialog(
-        backgroundColor: c.surface,
-        surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: c.border)),
-        title: Text(urdu ? 'چھٹی ہٹائیں؟' : 'Remove this holiday?', style: GText.body1Bold(c.textPrimary)),
-        content: Text('$name · $dateLabel', style: GText.body2(c.textSecondary)),
+      builder: (ctx) => _urduSafe(GmwfDialog(
+        icon: GIcons.warning,
+        tone: c.danger,
+        title: urdu ? 'چھٹی ہٹائیں؟' : 'Remove this holiday?',
+        onClose: () => Navigator.pop(ctx, false),
+        body: Text('$name · $dateLabel', style: GText.body2(c.textSecondary)),
         actions: [
-          OutlinedButton(onPressed: () => Navigator.pop(ctx, false), child: Text(context.t('Cancel'))),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: c.danger, foregroundColor: c.onBrand),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(context.t('Cancel'))),
+          GmwfPrimaryButton(
+            label: urdu ? 'ہٹائیں' : 'Remove',
+            danger: true,
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text(urdu ? 'ہٹائیں' : 'Remove'),
           ),
         ],
       )),
@@ -252,7 +239,7 @@ class _HolidayManagementViewState extends State<HolidayManagementView> {
       body: _urduSafe(StreamBuilder<List<Map<String, dynamic>>>(
         stream: MadrassaLocalStorage.streamHolidaysCached(widget.branchId),
         builder: (ctx, snapshot) {
-          if (!snapshot.hasData) return Center(child: CircularProgressIndicator(color: c.brand));
+          if (!snapshot.hasData) return GmwfLoading(message: context.isUrdu ? 'چھٹیاں لوڈ ہو رہی ہیں…' : 'Loading holidays…');
           final holidays = snapshot.data!;
 
           final sortedHolidays = List<Map<String, dynamic>>.from(holidays)

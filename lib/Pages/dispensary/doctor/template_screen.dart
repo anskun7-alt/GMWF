@@ -1,5 +1,7 @@
 // lib/pages/dispensary/doctor/template_screen.dart
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -239,7 +241,7 @@ class _TemplateScreenState extends State<TemplateScreen> {
           items.add(item);
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'template_screen#1'); }
 
     if (mounted) {
       setState(() {
@@ -324,17 +326,17 @@ class _TemplateScreenState extends State<TemplateScreen> {
                 const SizedBox(height: 14),
                 Text('Category:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: c.textSecondary)),
                 const SizedBox(height: 6),
-                DropdownButtonFormField<String>(
+                GmwfSelect<String>(
+                  label: 'Category',
+                  showLabel: false,
                   value: selectedCategory,
-                  items: ['General', 'Respiratory', 'Gastro', 'Cardio', 'Pediatric', 'ENT', 'Ortho']
-                      .map((cat) => DropdownMenuItem(value: cat, child: Text(cat)))
-                      .toList(),
-                  onChanged: (v) => setDlgState(() => selectedCategory = v ?? 'General'),
-                  decoration: InputDecoration(
-                    filled: true,
-                    fillColor: c.surfaceSunken,
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                  ),
+                  expand: true,
+                  height: 44,
+                  items: [
+                    for (final cat in ['General', 'Respiratory', 'Gastro', 'Cardio', 'Pediatric', 'ENT', 'Ortho'])
+                      GmwfSelectItem(cat, cat),
+                  ],
+                  onChanged: (v) => setDlgState(() => selectedCategory = v),
                 ),
                 const SizedBox(height: 12),
                 Container(

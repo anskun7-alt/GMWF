@@ -6,6 +6,7 @@
 // donations table and the household list. Sign-in, loading, profile update
 // and audit logging are unchanged.
 
+import 'package:gmwf/widgets/gmwf_logout.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:gmwf/design/components/app_toast.dart';
@@ -442,10 +443,12 @@ class _DonorPortalState extends State<DonorPortal> {
             ),
             const SizedBox(width: Gsp.sp2),
           ],
-          IconButton(
-            tooltip: 'Sign out',
-            onPressed: () => setState(() => _loggedDonor = null),
-            icon: Icon(GIcons.logout, color: c.danger),
+          GmwfLogoutButton(
+            compact: true,
+            onPressed: () async {
+              if (!await confirmLogout(context, message: 'Are you sure you want to log out of the donor portal?')) return;
+              if (mounted) setState(() => _loggedDonor = null);
+            },
           ),
         ],
       ),

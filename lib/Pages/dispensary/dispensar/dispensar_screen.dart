@@ -1,5 +1,6 @@
 // lib/pages/dispensary/dispensar/dispensar_screen.dart
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
@@ -761,7 +762,7 @@ class _DispensarScreenState extends State<DispensarScreen> with AutomaticKeepAli
     final confirm = await showLogoutDialog(context);
     if (confirm != true || !mounted) return;
     if (mounted) setState(() => _isLoggingOut = true);
-    try { _connectionSub?.cancel(); _connSub?.cancel(); _realtimeSub?.cancel(); } catch (_) {}
+    try { _connectionSub?.cancel(); _connSub?.cancel(); _realtimeSub?.cancel(); } catch (e, st) { logQuiet(e, st, 'dispensar_screen#1'); }
     ConnectionManager().stop().catchError((_) {});
     await AuthService().signOut();
     if (mounted) Navigator.pushNamedAndRemoveUntil(context, '/login', (r) => false);
@@ -1139,7 +1140,7 @@ class _DispensarScreenState extends State<DispensarScreen> with AutomaticKeepAli
       }, onError: (e) {
         debugPrint('[DispensarScreen] Restock requests stream error: $e');
       });
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'dispensar_screen#2'); }
   }
 
   Future<void> _dismissRestockAlert(String reqId) async {

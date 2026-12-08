@@ -7,6 +7,7 @@
 // Yesterday's data is historical/immutable, so — unlike the 5-minute TTL
 // cache used for "today" — we cache it indefinitely per branch+date.
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/branch_records.dart';
 import 'dart:async';
 import 'package:intl/intl.dart';
@@ -84,7 +85,7 @@ bool _isSameDate(dynamic rawDate, String ymd, String dmyy) {
       final formattedDmyy = DateFormat('ddMMyy').format(dt);
       if (formattedDmyy == dmyy) return true;
     }
-  } catch (_) {}
+  } catch (e, st) { logQuiet(e, st, 'home_dashboard_service#1'); }
   return false;
 }
 
@@ -313,7 +314,7 @@ Future<BranchStats> _computeLocalBranchStats(String branchId, String bId, DateTi
           unawaited(LocalStorageService.downloadDasterkhwaanTokens(bId, days: 2));
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'home_dashboard_service#2'); }
   }
 
   // If no local entries were found, fallback to cached docs from remote
@@ -431,7 +432,7 @@ Future<BranchStats> _computeLocalBranchStats(String branchId, String bId, DateTi
           employeeAttendance: empAttendance,
         );
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'home_dashboard_service#3'); }
   }
 
   // Cloud-combined past days can still change (late uploads), so they get the short TTL cache.
@@ -734,7 +735,7 @@ Future<CloudAuxCounts?> fetchCloudAuxCountsCached(List<String> branchIds) {
               final key = pin.isNotEmpty ? 'pin:$pin' : (empId.isNotEmpty ? 'id:$empId' : 'name:$name');
               if (key.isNotEmpty) keys.add(key);
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'home_dashboard_service#4'); }
         }
         return keys;
       }
@@ -1060,7 +1061,7 @@ class _BatchBranchStatsAcc {
             dispensed++;
           }
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'home_dashboard_service#5'); }
     }
 
     return BranchStats(
@@ -1253,7 +1254,7 @@ Future<Map<String, TodayVsYesterday>> _computeBatchTodayVsYesterday(
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'home_dashboard_service#6'); }
   }
 
   // Convert accumulators to BranchStats and optionally combine with remote counts
@@ -1298,7 +1299,7 @@ Future<Map<String, TodayVsYesterday>> _computeBatchTodayVsYesterday(
             unawaited(LocalStorageService.downloadDasterkhwaanTokens(bId, days: 2));
           }
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'home_dashboard_service#7'); }
     }
 
     if (allowRemoteFallback) {
@@ -1346,7 +1347,7 @@ Future<Map<String, TodayVsYesterday>> _computeBatchTodayVsYesterday(
             employeeAttendance: yestStats.employeeAttendance,
           );
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'home_dashboard_service#8'); }
     }
 
     // Cache the computed stats for subsequent single-branch lookups
@@ -1495,7 +1496,7 @@ Future<KarachiCampBreakdown> fetchKarachiCampBreakdown([DateTime? date, bool all
         }
       }
     }
-  } catch (_) {}
+  } catch (e, st) { logQuiet(e, st, 'home_dashboard_service#9'); }
 
   for (final e in entryMap.values) {
     final status = e['status']?.toString().toLowerCase();
@@ -1875,7 +1876,7 @@ class RecentActivityService {
             status: data['status']?.toString(),
           ));
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'home_dashboard_service#10'); }
 
       try {
         final bId = (branchId != null && branchId != 'all') ? branchId : 'default';
@@ -1904,7 +1905,7 @@ class RecentActivityService {
             status: status,
           ));
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'home_dashboard_service#11'); }
 
       list.sort((a, b) => b.timestamp.compareTo(a.timestamp));
       if (list.length > limit) {
@@ -1952,7 +1953,7 @@ class RecentActivityService {
           addBranchId(id);
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'home_dashboard_service#12'); }
 
     try {
       if (Hive.isBoxOpen(LocalStorageService.entriesBox)) {
@@ -1963,7 +1964,7 @@ class RecentActivityService {
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'home_dashboard_service#13'); }
 
     try {
       if (Hive.isBoxOpen(DonationsLocalStorage.donationsBox)) {
@@ -1974,7 +1975,7 @@ class RecentActivityService {
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'home_dashboard_service#14'); }
 
     return idsSet.toList();
   }
@@ -1988,7 +1989,7 @@ class RecentActivityService {
           final id = (b['id'] as String? ?? '').toLowerCase().trim();
           if (id.isNotEmpty && id != 'all' && id != 'global') idsSet.add(id);
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'home_dashboard_service#15'); }
     }
     if (idsSet.length <= 1) {
       try {
@@ -1997,7 +1998,7 @@ class RecentActivityService {
           final id = doc.id.toLowerCase().trim();
           if (id.isNotEmpty && id != 'all') idsSet.add(id);
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'home_dashboard_service#16'); }
     }
     return idsSet.toList();
   }
@@ -2040,7 +2041,7 @@ DateTime? _tryParseChartDate(dynamic raw) {
       final month = int.parse(str.substring(2, 4));
       final year = 2000 + int.parse(str.substring(4, 6));
       return DateTime(year, month, day);
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'home_dashboard_service#17'); }
   }
   return null;
 }

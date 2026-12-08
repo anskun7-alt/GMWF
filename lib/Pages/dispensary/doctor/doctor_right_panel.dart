@@ -1,5 +1,8 @@
 // lib/pages/dispensary/doctor/doctor_right_panel.dart (updated)
 
+import 'package:gmwf/widgets/gmwf_empty_state.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -730,7 +733,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
     try {
       _stockListenable?.removeListener(_debouncedStockBoxReload);
       _stockListenable = null;
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'doctor_right_panel#1'); }
     _ledgerSub?.cancel();
     _ledgerSub = null;
     _realtimeSub?.cancel();
@@ -3499,18 +3502,15 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                   const SizedBox(height: 12),
                   Text('Category:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.comfort.textSecondary)),
                   const SizedBox(height: 4),
-                  DropdownButtonFormField<String>(
+                  GmwfSelect<String>(
+                    label: 'Category',
+                    showLabel: false,
                     value: selectedCategory,
-                    dropdownColor: context.comfort.surface,
-                    items: ['General', 'Respiratory', 'Gastro', 'Cardio', 'Pediatric', 'ENT', 'Ortho', 'Infectious']
-                        .map((c) => DropdownMenuItem(value: c, child: Text(c, style: TextStyle(color: context.comfort.textPrimary))))
-                        .toList(),
-                    onChanged: (v) => setDlgState(() => selectedCategory = v ?? 'General'),
-                    decoration: InputDecoration(
-                      filled: true,
-                      fillColor: context.comfort.surface,
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                    ),
+                    items: [
+                      for (final c in const ['General', 'Respiratory', 'Gastro', 'Cardio', 'Pediatric', 'ENT', 'Ortho', 'Infectious'])
+                        GmwfSelectItem<String>(c, c),
+                    ],
+                    onChanged: (v) => setDlgState(() => selectedCategory = v),
                   ),
                   const SizedBox(height: 12),
                   Text('Patient Condition / Complaints:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.comfort.textSecondary)),
@@ -3679,18 +3679,12 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
             width: 520,
             height: 400,
             child: _prescriptionTemplates.isEmpty
-                ? Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.bookmark_border_rounded, size: 48, color: context.comfort.textMuted),
-                        const SizedBox(height: 10),
-                        Text('No templates added yet',
-                            style: TextStyle(fontWeight: FontWeight.bold, color: context.comfort.textSecondary)),
-                        const SizedBox(height: 4),
-                        Text('Fill a prescription and click "Save as Template"',
-                            style: TextStyle(fontSize: 12, color: context.comfort.textMuted)),
-                      ],
+                ? const Center(
+                    child: GmwfEmptyState(
+                      illustration: GEmptyIllustrationKind.inventory,
+                      title: 'No templates yet',
+                      message: 'Fill a prescription, then choose "Save as Template".',
+                      compact: true,
                     ),
                   )
                 : ListView.builder(
@@ -3834,18 +3828,15 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                 Text('Category:',
                     style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.comfort.textSecondary)),
                 const SizedBox(height: 6),
-                DropdownButtonFormField<String>(
+                GmwfSelect<String>(
+                  label: 'Category',
+                  showLabel: false,
                   value: selectedCategory,
-                  dropdownColor: context.comfort.surface,
-                  items: ['General', 'Respiratory', 'Gastro', 'Cardio', 'Pediatric', 'ENT', 'Ortho']
-                      .map((c) => DropdownMenuItem(value: c, child: Text(c, style: TextStyle(color: context.comfort.textPrimary))))
-                      .toList(),
-                  onChanged: (v) => setDlgState(() => selectedCategory = v ?? 'General'),
-                  decoration: InputDecoration(
-                    filled: true,
-                    fillColor: context.comfort.surface,
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                  ),
+                  items: [
+                    for (final c in const ['General', 'Respiratory', 'Gastro', 'Cardio', 'Pediatric', 'ENT', 'Ortho'])
+                      GmwfSelectItem<String>(c, c),
+                  ],
+                  onChanged: (v) => setDlgState(() => selectedCategory = v),
                 ),
                 const SizedBox(height: 12),
                 Container(
@@ -5036,7 +5027,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
               await eBox.put(canonicalKey, upd);
             }
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'doctor_right_panel#2'); }
       } else {
         await _enqueueSync(dateKey, queueType, serial, patientCnic, fullData, medicalData);
       }

@@ -8,6 +8,10 @@
 // Data, numbering, saving and sync are unchanged. Colours come from
 // context.comfort only (the user's theme: GMWF / Nexus / Twilight, light or dark).
 //
+import 'package:gmwf/widgets/gmwf_empty_state.dart';
+import 'package:gmwf/widgets/gmwf_loading.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'dart:async';
@@ -453,7 +457,7 @@ class _DasterkhwaanOfficeBoyState extends State<DasterkhwaanOfficeBoy> {
           }
         }
         startNum = maxNum + 1;
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'office_boy#1'); }
 
       final nowIso = DateTime.now().toIso8601String();
       final tokensList = <Map<String, dynamic>>[];
@@ -596,7 +600,7 @@ class _DasterkhwaanOfficeBoyState extends State<DasterkhwaanOfficeBoy> {
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'office_boy#2'); }
 
     // Also fetch cloud docs if reachable to get full list
     try {
@@ -619,7 +623,7 @@ class _DasterkhwaanOfficeBoyState extends State<DasterkhwaanOfficeBoy> {
           });
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'office_boy#3'); }
 
     localUnserved.sort((a, b) {
       final numA = (a['number'] as num?)?.toInt() ?? 0;
@@ -640,24 +644,12 @@ class _DasterkhwaanOfficeBoyState extends State<DasterkhwaanOfficeBoy> {
         builder: (dialogCtx, setS) {
           final c = dialogCtx.comfort;
           final qty = int.tryParse(reverseQtyCtrl.text) ?? 0;
-          return AlertDialog(
-            title: Row(
-              children: [
-                Container(
-                  width: 32,
-                  height: 32,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: c.danger.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Icon(Icons.undo_rounded, color: c.danger, size: 18),
-                ),
-                const SizedBox(width: 12),
-                const Expanded(child: Text('Reverse Food Tokens')),
-              ],
-            ),
-            content: ConstrainedBox(
+          return GmwfDialog(
+            icon: Icons.undo_rounded,
+            tone: c.danger,
+            title: 'Reverse Food Tokens',
+            scrollBody: false,
+            body: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 420),
               child: SingleChildScrollView(
                 child: Column(
@@ -705,16 +697,13 @@ class _DasterkhwaanOfficeBoyState extends State<DasterkhwaanOfficeBoy> {
                 onPressed: () => Navigator.pop(ctx),
                 child: const Text('Cancel'),
               ),
-              FilledButton.icon(
+              GmwfPrimaryButton(
                 onPressed: (qty <= 0 || qty > localUnserved.length)
                     ? null
                     : () => Navigator.pop(ctx, qty),
-                icon: const Icon(Icons.history_toggle_off_rounded, size: 18),
-                label: Text('Reverse $qty Token${qty != 1 ? "s" : ""}'),
-                style: FilledButton.styleFrom(
-                  backgroundColor: c.danger,
-                  foregroundColor: c.onBrand,
-                ),
+                icon: Icons.history_toggle_off_rounded,
+                label: 'Reverse $qty Token${qty != 1 ? "s" : ""}',
+                danger: true,
               ),
             ],
           );
@@ -739,7 +728,7 @@ class _DasterkhwaanOfficeBoyState extends State<DasterkhwaanOfficeBoy> {
         for (final tid in voidIds) {
           await tokenBox.delete(tid);
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'office_boy#4'); }
 
       // Short, unique id (joining every token id made keys longer than Hive's 255-char limit).
       final revBatchId = 'dst_rev_${_branchId}_${today}_${DateTime.now().millisecondsSinceEpoch}_${voidIds.length}';
@@ -763,7 +752,7 @@ class _DasterkhwaanOfficeBoyState extends State<DasterkhwaanOfficeBoy> {
               },
             ),
           );
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'office_boy#5'); }
       }
 
       // ── STEP 3: Reverse in the cloud through the queue ──────────────────
@@ -881,7 +870,7 @@ class _DasterkhwaanOfficeBoyState extends State<DasterkhwaanOfficeBoy> {
           await DonationsLocalStorage.downloadDonors(_branchId!);
           await DonationBoxStorage.downloadBoxes(_branchId!);
           if (mounted) _recalculateLocalStats();
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'office_boy#6'); }
       }
       if (mounted) {
         setState(() {});
@@ -915,7 +904,7 @@ class _DasterkhwaanOfficeBoyState extends State<DasterkhwaanOfficeBoy> {
           break;
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'office_boy#7'); }
     _branchLabelFor = id;
     return _branchLabelCache = name;
   }
@@ -1380,6 +1369,10 @@ class _TokensScreenState extends State<_TokensScreen> {
     final endNum = nextStart + qty - 1;
     final rangeText = qty == 1 ? 'Token #$nextStart' : 'Tokens #$nextStart → #$endNum';
     final totalPKR = (qty * widget.pricePerToken).toStringAsFixed(0);
+    // Phones (user, 2026-12-08: "way too big"): the same steps in about half the
+    // height, so the Issue button and today's tokens show without scrolling. Touch
+    // targets stay 44 px or more.
+    final phone = MediaQuery.sizeOf(context).width < 600;
 
     return OfficeErpCard(
       expand: false,
@@ -1391,27 +1384,29 @@ class _TokensScreenState extends State<_TokensScreen> {
           child: Text('طعام لنگر', style: GText.urdu(c.textSecondary, size: 14)),
         ),
       ],
-      padding: const EdgeInsets.all(Gsp.sp4),
+      padding: EdgeInsets.all(phone ? Gsp.sp3 : Gsp.sp4),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // 1. Session
-          Text('SESSION', style: GText.overline(c.textMuted)),
-          const SizedBox(height: Gsp.sp2),
+          if (!phone) ...[
+            Text('SESSION', style: GText.overline(c.textMuted)),
+            const SizedBox(height: Gsp.sp2),
+          ],
           Row(
             children: [
               for (final (i, sKey) in sessions.indexed) ...[
                 if (i > 0) const SizedBox(width: Gsp.sp2),
-                Expanded(child: _sessionButton(context, sKey)),
+                Expanded(child: _sessionButton(context, sKey, compact: phone)),
               ],
             ],
           ),
-          const SizedBox(height: Gsp.sp4),
+          SizedBox(height: phone ? Gsp.sp2 : Gsp.sp4),
 
           // 2. What will be issued
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp3),
+            padding: EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: phone ? Gsp.sp2 : Gsp.sp3),
             decoration: BoxDecoration(
               color: c.surfaceSunken,
               borderRadius: OfficeErp.radius,
@@ -1426,13 +1421,15 @@ class _TokensScreenState extends State<_TokensScreen> {
                     children: [
                       Text('NEXT IN QUEUE', style: GText.overline(c.textMuted)),
                       const SizedBox(height: 2),
-                      Text(rangeText, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.h3(c.textPrimary)),
-                      Text(
-                        '${meta.shortTitle} Session · ${_sessionUrdu(currentKey)}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: GText.caption(c.textSecondary),
-                      ),
+                      Text(rangeText,
+                          maxLines: 1, overflow: TextOverflow.ellipsis, style: phone ? GText.body1Bold(c.textPrimary) : GText.h3(c.textPrimary)),
+                      if (!phone)
+                        Text(
+                          '${meta.shortTitle} Session · ${_sessionUrdu(currentKey)}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GText.caption(c.textSecondary),
+                        ),
                     ],
                   ),
                 ),
@@ -1444,16 +1441,18 @@ class _TokensScreenState extends State<_TokensScreen> {
               ],
             ),
           ),
-          const SizedBox(height: Gsp.sp4),
+          SizedBox(height: phone ? Gsp.sp2 : Gsp.sp4),
 
           // 3. Quantity
-          Row(
-            children: [
-              Expanded(child: Text('TOKEN QUANTITY', style: GText.overline(c.textMuted))),
-              Text('= PKR $totalPKR', style: GText.body2Bold(c.textPrimary)),
-            ],
-          ),
-          const SizedBox(height: Gsp.sp2),
+          if (!phone) ...[
+            Row(
+              children: [
+                Expanded(child: Text('TOKEN QUANTITY', style: GText.overline(c.textMuted))),
+                Text('= PKR $totalPKR', style: GText.body2Bold(c.textPrimary)),
+              ],
+            ),
+            const SizedBox(height: Gsp.sp2),
+          ],
           Row(
             children: [
               _stepButton(
@@ -1473,12 +1472,14 @@ class _TokensScreenState extends State<_TokensScreen> {
                   children: [
                     Text(
                       '$qty',
-                      style: GText.statLg(c.textPrimary).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+                      style: (phone ? GText.h2(c.textPrimary) : GText.statLg(c.textPrimary))
+                          .copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
                     ),
-                    Text(
-                      '${qty == 1 ? "1 Meal" : "$qty Meals"} · PKR $totalPKR',
-                      style: GText.caption(c.textSecondary),
-                    ),
+                    if (!phone)
+                      Text(
+                        '${qty == 1 ? "1 Meal" : "$qty Meals"} · PKR $totalPKR',
+                        style: GText.caption(c.textSecondary),
+                      ),
                   ],
                 ),
               ),
@@ -1493,15 +1494,27 @@ class _TokensScreenState extends State<_TokensScreen> {
               ),
             ],
           ),
-          const SizedBox(height: Gsp.sp3),
-          Wrap(
-            spacing: Gsp.sp2,
-            runSpacing: Gsp.sp2,
-            children: [
-              for (final preset in const [1, 2, 3, 5, 10, 20, 50]) _presetButton(context, preset, selected: qty == preset),
-            ],
-          ),
-          const SizedBox(height: Gsp.sp3),
+          SizedBox(height: phone ? Gsp.sp2 : Gsp.sp3),
+          if (phone)
+            // One line of quick amounts that scrolls sideways.
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(children: [
+                for (final (i, preset) in const [1, 2, 3, 5, 10, 20, 50].indexed) ...[
+                  if (i > 0) const SizedBox(width: Gsp.sp2),
+                  _presetButton(context, preset, selected: qty == preset),
+                ],
+              ]),
+            )
+          else
+            Wrap(
+              spacing: Gsp.sp2,
+              runSpacing: Gsp.sp2,
+              children: [
+                for (final preset in const [1, 2, 3, 5, 10, 20, 50]) _presetButton(context, preset, selected: qty == preset),
+              ],
+            ),
+          SizedBox(height: phone ? Gsp.sp2 : Gsp.sp3),
           TextField(
             controller: widget.quantityController,
             keyboardType: TextInputType.number,
@@ -1509,16 +1522,17 @@ class _TokensScreenState extends State<_TokensScreen> {
             onChanged: (_) => setState(() {}),
             style: GText.body1Bold(c.textPrimary),
             decoration: InputDecoration(
+              isDense: phone,
               prefixIcon: const Icon(Icons.dialpad_rounded, size: 20),
               suffixText: '= PKR $totalPKR',
-              hintText: 'Enter custom token quantity…',
+              hintText: phone ? 'Other quantity…' : 'Enter custom token quantity…',
             ),
           ),
-          const SizedBox(height: Gsp.sp4),
+          SizedBox(height: phone ? Gsp.sp3 : Gsp.sp4),
 
           // 4. Issue (the one primary action)
           SizedBox(
-            height: 64,
+            height: phone ? 52 : 64,
             child: FilledButton(
               onPressed: widget.onGenerate,
               style: FilledButton.styleFrom(
@@ -1558,7 +1572,7 @@ class _TokensScreenState extends State<_TokensScreen> {
 
           // 5. Reverse
           SizedBox(
-            height: 48,
+            height: phone ? 44 : 48,
             child: OutlinedButton.icon(
               onPressed: widget.onReverse,
               style: OutlinedButton.styleFrom(
@@ -1574,7 +1588,7 @@ class _TokensScreenState extends State<_TokensScreen> {
     );
   }
 
-  Widget _sessionButton(BuildContext context, String id) {
+  Widget _sessionButton(BuildContext context, String id, {bool compact = false}) {
     final c = context.comfort;
     final meta = _sessionMeta[id] ?? _sessionMeta['dinner']!;
     final active = widget.selectedSession.toLowerCase() == id.toLowerCase();
@@ -1595,10 +1609,33 @@ class _TokensScreenState extends State<_TokensScreen> {
             widget.onSessionChanged(id);
           },
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 76),
+            constraints: BoxConstraints(minHeight: compact ? 46 : 76),
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: Gsp.sp2, horizontal: Gsp.sp1),
-              child: Column(
+              child: compact
+                  // Phones: icon, name and Urdu name on one line.
+                  ? Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                      Icon(meta.icon, size: 18, color: fg),
+                      const SizedBox(width: Gsp.sp2),
+                      Flexible(
+                        child: Text(
+                          meta.shortTitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GText.body2Bold(active ? c.brand : c.textPrimary),
+                        ),
+                      ),
+                      const SizedBox(width: Gsp.sp2),
+                      Flexible(
+                        child: Text(
+                          meta.urdu.replaceAll(' کا دسترخوان', ''),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GText.urdu(fg, size: 13),
+                        ),
+                      ),
+                    ])
+                  : Column(
                 mainAxisSize: MainAxisSize.min,
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
@@ -1636,9 +1673,9 @@ class _TokensScreenState extends State<_TokensScreen> {
         child: InkWell(
           onTap: onTap,
           child: SizedBox(
-            width: 64,
-            height: 56,
-            child: Icon(icon, size: 26, color: onTap == null ? c.textMuted : c.textPrimary),
+            width: MediaQuery.sizeOf(context).width < 600 ? 56 : 64,
+            height: MediaQuery.sizeOf(context).width < 600 ? 44 : 56,
+            child: Icon(icon, size: 24, color: onTap == null ? c.textMuted : c.textPrimary),
           ),
         ),
       ),
@@ -1753,23 +1790,13 @@ class _TokensScreenState extends State<_TokensScreen> {
   }
 
   Widget _emptyTokens(BuildContext context) {
-    final c = context.comfort;
-    return Center(
+    return const Center(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(Gsp.sp5),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.confirmation_number_outlined, size: 40, color: c.textMuted),
-            const SizedBox(height: Gsp.sp2),
-            Text('No tokens issued today yet', textAlign: TextAlign.center, style: GText.body1Bold(c.textPrimary)),
-            const SizedBox(height: Gsp.sp1),
-            Text(
-              'Select session and quantity above to issue tickets',
-              textAlign: TextAlign.center,
-              style: GText.body2(c.textSecondary),
-            ),
-          ],
+        child: GmwfEmptyState(
+          illustration: GEmptyIllustrationKind.kitchen,
+          title: 'No tokens issued today yet',
+          message: 'Choose the session and quantity above to issue tokens.',
+          compact: true,
         ),
       ),
     );
@@ -2190,7 +2217,7 @@ class _HistoryScreenState extends State<_HistoryScreen> {
               'time':       (data['time']      as Timestamp?)?.toDate(),
             });
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'office_boy#8'); }
       } else {
         try {
           final donationsSnap = await FirebaseFirestore.instance
@@ -2243,9 +2270,9 @@ class _HistoryScreenState extends State<_HistoryScreen> {
               });
             }
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'office_boy#9'); }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'office_boy#10'); }
 
     final totalRevenue = totalTokens * widget.pricePerToken;
     final totalDonations = donationList.fold<double>(
@@ -2373,7 +2400,7 @@ class _HistoryScreenState extends State<_HistoryScreen> {
 
         final Widget content;
         if (loading) {
-          content = Center(child: CircularProgressIndicator(color: c.brand, strokeWidth: 2));
+          content = GmwfLoading.inline(message: 'Loading food tokens…');
         } else if (snap.hasError || d == null) {
           content = Center(
             child: Padding(

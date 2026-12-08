@@ -1,5 +1,6 @@
 // lib/pages/madrassa/widgets/parent_report_card.dart
 
+import 'package:gmwf/widgets/gmwf_logout.dart';
 import 'dart:async';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf/pages/home/home_module_host.dart';
@@ -18,6 +19,7 @@ import '../widgets/madrassa_common_widgets.dart';
 import '../utils/madrassa_report_helper.dart';
 import '../utils/madrassa_local_storage.dart';
 import '../utils/madrassa_cloud_freshness.dart';
+import '../utils/guardian_action_rules.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -36,7 +38,7 @@ import '../utils/islamic_calendar_helper.dart';
 import '../../../design/design_system.dart';
 import '../theme/madrassa_theme_scope.dart';
 import 'madrassa_erp.dart';
-
+import 'package:gmwf/widgets/gmwf_dialog.dart';
 
 DateTime _parseDateTime(dynamic val, [DateTime? fallback]) {
   if (val == null) return fallback ?? DateTime.now();
@@ -66,14 +68,6 @@ class ParentReportCard extends StatefulWidget {
   final Widget? headerTitle;
   final List<Widget> headerActions;
 
-  static const Color primaryColor = SoftPalette.teal600;  // Deep emerald teal
-  static const Color accentColor = SoftPalette.amber300;
-  static const Color surfaceColor = SoftPalette.gray100;
-  static const Color cardColor = SoftPalette.gray50;
-  static const Color textPrimaryColor = SoftPalette.slate800;
-  static const Color textMutedColor = SoftPalette.slate550;
-  static const Color errorColor = SoftPalette.red400;
-  static const Color successColor = SoftPalette.green350;
 
   const ParentReportCard({
     super.key,
@@ -397,9 +391,62 @@ class _ParentReportCardState extends State<ParentReportCard> with WidgetsBinding
     }
   }
 
+  // ── What a parent may send (user, 2026-12-08; rules in guardian_action_rules.dart) ──
+  /// Replies saved from this screen since it opened (covers the moment before the
+  /// saved entry is read back).
+  final Set<String> _repliesSentHere = {};
+
+  /// Actions being saved right now (double-tap guard).
+  final Set<String> _busyActions = {};
+
+  /// This child's stored entry of a day on this device (null when none).
+  Map<String, dynamic>? _storedEntry(String dateKey) {
+    try {
+      final e = MadrassaLocalStorage.getDailyLogCached(_effectiveBranch, dateKey)?[widget.studentId];
+      return e is Map ? Map<String, dynamic>.from(e) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Why a reply for [dateStr] cannot be sent now (null = it can): only today, only once.
+  ReplyRefusal? _replyRefusal(String dateStr) {
+    if (_repliesSentHere.contains(dateStr)) return ReplyRefusal.alreadySent;
+    return GuardianActionRules.replyRefusal(dateStr, _storedEntry(dateStr), DateTime.now());
+  }
+
+  /// Tells the parent why the reply is refused. True when it was refused.
+  bool _refuseReply(BuildContext context, String dateStr) {
+    final r = _replyRefusal(dateStr);
+    if (r == null) return false;
+    if (context.mounted) {
+      AppFeedback.showError(context, GuardianActionRules.replyRefusalText(r, urdu: context.isUrdu));
+    }
+    return true;
+  }
+
+  /// The small "replies only on the same day" line shown instead of the button.
+  Widget _sameDayOnlyNote(BuildContext context) {
+    final c = context.comfort;
+    final urdu = context.isUrdu;
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      Icon(Icons.lock_clock_rounded, size: 15, color: c.textMuted),
+      const SizedBox(width: 6),
+      Flexible(
+        child: Text(
+          GuardianActionRules.sameDayOnlyNote(urdu: urdu),
+          style: TextStyle(fontSize: 12, color: c.textMuted, fontFamily: urdu ? 'Noori' : null),
+        ),
+      ),
+    ]);
+  }
+
   // ignore: unused_element
   Future<void> _submitParentReply(BuildContext context, String branchId, String dateStr, String studentId) async {
     final effBranch = _effectiveBranch;
+    if (_refuseReply(context, dateStr)) return;
+    if (!_busyActions.add('reply:$dateStr')) return;
+    _repliesSentHere.add(dateStr);
     try {
       await MadrassaLocalStorage.saveLogRecordLocal(
         branchId: effBranch,
@@ -451,9 +498,12 @@ class _ParentReportCardState extends State<ParentReportCard> with WidgetsBinding
         );
       }
     } catch (e) {
+      _repliesSentHere.remove(dateStr);
       if (context.mounted) {
         AppFeedback.showError(context, 'Error: $e');
       }
+    } finally {
+      _busyActions.remove('reply:$dateStr');
     }
   }
 
@@ -477,19 +527,76 @@ class _ParentReportCardState extends State<ParentReportCard> with WidgetsBinding
           final startFormatted = DateFormat('dd-MM-yyyy').format(startDate);
           final endFormatted = DateFormat('dd-MM-yyyy').format(endDate);
           final dateRangeLabel = daysCount == 1 ? startFormatted : '$startFormatted → $endFormatted ($daysCount days)';
+          // Exactly which day(s) this request is for, with the day name (user, 2026-12-08),
+          // and the days that already have a request / are already marked present.
+          final leaveForText = GuardianActionRules.leaveForLabel(startDate, endDate, urdu: context.isUrdu);
+          final leavePlan = GuardianActionRules.planLeaveDays(
+              startDate, endDate, (d) => _storedEntry(GuardianActionRules.dateKey(d)));
 
-          return AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-            title: Text(context.t('Request Leave'), style: TextStyle(fontWeight: FontWeight.bold, fontFamily: context.isUrdu ? 'Noori' : null)),
-            content: SingleChildScrollView(
+          return _urduSafe(GmwfDialog(
+            icon: GIcons.event,
+            title: context.t('Request Leave'),
+            maxWidth: 440,
+            onClose: () {
+              if (!isSaving) Navigator.pop(ctx);
+            },
+            body: SizedBox(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: context.comfort.brand.withValues(alpha: 0.10),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Icon(Icons.event_available_rounded, size: 18, color: context.comfort.brand),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          leaveForText,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: context.comfort.textPrimary,
+                            fontFamily: context.isUrdu ? 'Noori' : null,
+                          ),
+                        ),
+                      ),
+                    ]),
+                  ),
+                  for (final b in leavePlan.blocked.entries.take(4))
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Icon(Icons.info_outline_rounded, size: 15, color: context.comfort.warning),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            GuardianActionRules.leaveBlockText(b.value, b.key, urdu: context.isUrdu),
+                            style: TextStyle(fontSize: 12, color: context.comfort.textSecondary, fontFamily: context.isUrdu ? 'Noori' : null),
+                          ),
+                        ),
+                      ]),
+                    ),
+                  if (leavePlan.blocked.length > 4)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        context.isUrdu
+                            ? 'مزید ${leavePlan.blocked.length - 4} دن پہلے سے درج ہیں۔'
+                            : '${leavePlan.blocked.length - 4} more day(s) are already recorded.',
+                        style: TextStyle(fontSize: 12, color: context.comfort.textMuted, fontFamily: context.isUrdu ? 'Noori' : null),
+                      ),
+                    ),
+                  const SizedBox(height: 14),
                   // Select Dates Label
                   Text(
                     context.isUrdu ? 'رخصت کی تاریخ منتخب کریں' : 'Select Date(s)',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.adapt(SoftPalette.slate800), fontFamily: context.isUrdu ? 'Noori' : null),
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.comfort.textPrimary, fontFamily: context.isUrdu ? 'Noori' : null),
                   ),
                   const SizedBox(height: 6),
 
@@ -507,10 +614,10 @@ class _ParentReportCardState extends State<ParentReportCard> with WidgetsBinding
                                 return Theme(
                                   data: Theme.of(context).copyWith(
                                     colorScheme: ColorScheme.light(
-                                      primary: ParentReportCard.primaryColor,
-                                      onPrimary: SoftPalette.gray50,
-                                      surface: SoftPalette.gray50,
-                                      onSurface: SoftPalette.slate800,
+                                      primary: context.comfort.brand,
+                                      onPrimary: context.comfort.onBrand,
+                                      surface: context.comfort.surface,
+                                      onSurface: context.comfort.textPrimary,
                                     ),
                                   ),
                                   child: child!,
@@ -528,7 +635,7 @@ class _ParentReportCardState extends State<ParentReportCard> with WidgetsBinding
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                       decoration: BoxDecoration(
-                        color: context.adapt(SoftPalette.gray50),
+                        color: context.comfort.surface,
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(color: context.comfort.brand, width: 1.5),
                       ),
@@ -546,12 +653,12 @@ class _ParentReportCardState extends State<ParentReportCard> with WidgetsBinding
                                 ),
                                 Text(
                                   context.isUrdu ? 'تاریخ تبدیل کرنے کے لیے ٹیپ کریں' : 'Tap to change date or select multiple dates',
-                                  style: TextStyle(fontSize: 10.5, color: context.adapt(SoftPalette.gray500)),
+                                  style: TextStyle(fontSize: 10.5, color: context.comfort.textMuted),
                                 ),
                               ],
                             ),
                           ),
-                          Icon(Icons.arrow_forward_ios_rounded, size: 14, color: context.adapt(SoftPalette.gray350)),
+                          Icon(Icons.arrow_forward_ios_rounded, size: 14, color: context.comfort.textMuted),
                         ],
                       ),
                     ),
@@ -564,11 +671,11 @@ class _ParentReportCardState extends State<ParentReportCard> with WidgetsBinding
                       children: [
                         TextSpan(
                           text: context.t('Leave Reason'),
-                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.adapt(SoftPalette.slate800), fontFamily: context.isUrdu ? 'Noori' : null),
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.comfort.textPrimary, fontFamily: context.isUrdu ? 'Noori' : null),
                         ),
                         TextSpan(
                           text: ' * (Required)',
-                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: context.adapt(SoftPalette.red500)),
+                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: context.comfort.danger),
                         ),
                       ],
                     ),
@@ -587,11 +694,11 @@ class _ParentReportCardState extends State<ParentReportCard> with WidgetsBinding
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                       enabledBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(12),
-                        borderSide: BorderSide(color: reasonError != null ? context.adapt(SoftPalette.red500) : context.adapt(SoftPalette.slate200)),
+                        borderSide: BorderSide(color: reasonError != null ? context.comfort.danger : context.comfort.border),
                       ),
                       focusedBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(12),
-                        borderSide: BorderSide(color: context.adapt(SoftPalette.indigo550), width: 2),
+                        borderSide: BorderSide(color: context.comfort.info, width: 2),
                       ),
                     ),
                     onChanged: (v) {
@@ -606,7 +713,10 @@ class _ParentReportCardState extends State<ParentReportCard> with WidgetsBinding
                 onPressed: isSaving ? null : () => Navigator.pop(ctx),
                 child: Text(context.t('Cancel'), style: TextStyle(fontFamily: context.isUrdu ? 'Noori' : null)),
               ),
-              ElevatedButton(
+              GmwfPrimaryButton(
+                label: context.t('Submit'),
+                icon: GIcons.send,
+                busy: isSaving,
                 onPressed: isSaving
                     ? null
                     : () async {
@@ -616,16 +726,29 @@ class _ParentReportCardState extends State<ParentReportCard> with WidgetsBinding
                           return;
                         }
 
+                        if (isSaving) return;
+                        // One request per child per day: days that already have a pending /
+                        // approved request (or a present mark) are left alone. Read again at
+                        // the moment of saving.
+                        final urduNow = context.isUrdu;
+                        final plan = GuardianActionRules.planLeaveDays(
+                            startDate, endDate, (d) => _storedEntry(GuardianActionRules.dateKey(d)));
+                        if (plan.send.isEmpty) {
+                          final first = plan.blocked.entries.first;
+                          AppFeedback.showError(
+                              context, GuardianActionRules.leaveBlockText(first.value, first.key, urdu: urduNow));
+                          return;
+                        }
+                        final leaveKey = 'leave:${GuardianActionRules.dateKey(startDate)}:${GuardianActionRules.dateKey(endDate)}';
+                        if (!_busyActions.add(leaveKey)) return;
+
                         setDs(() => isSaving = true);
                         try {
                           final effBranch = _effectiveBranch;
                           final batch = FirebaseFirestore.instance.batch();
-                          int totalDays = 0;
 
                           final requestedAt = DateTime.now().toUtc().toIso8601String();
-                          DateTime curr = startDate;
-                          while (!curr.isAfter(endDate)) {
-                            totalDays++;
+                          for (final curr in plan.send) {
                             final dStr = DateFormat('yyyy-MM-dd').format(curr);
 
                             // Save to local storage & enqueue sync
@@ -675,8 +798,6 @@ class _ParentReportCardState extends State<ParentReportCard> with WidgetsBinding
                               },
                               SetOptions(merge: true),
                             );
-
-                            curr = curr.add(const Duration(days: 1));
                           }
 
                           if (Firebase.apps.isNotEmpty) {
@@ -697,12 +818,15 @@ class _ParentReportCardState extends State<ParentReportCard> with WidgetsBinding
 
                           if (ctx.mounted) {
                             Navigator.pop(ctx);
+                            final skipped = plan.blocked.length;
                             AppFeedback.showSuccess(
                               context,
-                              context.isUrdu
-                                  ? 'رخصت کی درخواست ($totalDays دن) کامیابی کے ساتھ جمع ہو گئی ہے۔'
-                                  : 'Leave request for $totalDays day(s) submitted successfully.',
-                              subtitle: 'Saved locally • Enqueued for sync',
+                              GuardianActionRules.leaveSentText(plan.send, urdu: urduNow),
+                              subtitle: skipped == 0
+                                  ? (urduNow ? 'محفوظ ہو گئی • استاد کی منظوری باقی ہے' : 'Saved • Waiting for the teacher')
+                                  : (urduNow
+                                      ? '$skipped دن چھوڑ دیے گئے (پہلے سے درج تھے)'
+                                      : '$skipped day(s) left out (already recorded)'),
                             );
                           }
                         } catch (e) {
@@ -710,23 +834,13 @@ class _ParentReportCardState extends State<ParentReportCard> with WidgetsBinding
                             setDs(() => isSaving = false);
                             AppFeedback.showError(context, 'Error submitting leave request: $e');
                           }
+                        } finally {
+                          _busyActions.remove(leaveKey);
                         }
                       },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: context.comfort.brand,
-                  foregroundColor: context.comfort.onBrand,
-                  elevation: 0,
-                ),
-                child: isSaving
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: SoftPalette.gray50),
-                      )
-                    : Text(context.t('Submit'), style: TextStyle(fontFamily: context.isUrdu ? 'Noori' : null)),
               ),
             ],
-          );
+          ));
         },
       ),
     );
@@ -735,21 +849,23 @@ class _ParentReportCardState extends State<ParentReportCard> with WidgetsBinding
   Future<void> _showRejoinDialog(BuildContext context) async {
     final reasonCtrl = TextEditingController();
     String? reasonError;
+    bool isSaving = false;
 
     await showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (context, setDs) {
-          return AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-            title: Text(context.t('Request Rejoining'), style: TextStyle(fontWeight: FontWeight.bold, fontFamily: context.isUrdu ? 'Noori' : null)),
-            content: Column(
+          return _urduSafe(GmwfDialog(
+            icon: GIcons.student,
+            title: context.t('Request Rejoining'),
+            maxWidth: 440,
+            body: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   context.t('Please specify the reason/notes for requesting to rejoin the Madrassa.'),
-                  style: TextStyle(fontSize: 13, color: context.adapt(SoftPalette.gray350), fontFamily: context.isUrdu ? 'Noori' : null),
+                  style: TextStyle(fontSize: 13, color: context.comfort.textMuted, fontFamily: context.isUrdu ? 'Noori' : null),
                 ),
                 const SizedBox(height: 16),
                 RichText(
@@ -757,11 +873,11 @@ class _ParentReportCardState extends State<ParentReportCard> with WidgetsBinding
                     children: [
                       TextSpan(
                         text: context.t('Rejoining Reason'),
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.adapt(SoftPalette.slate800), fontFamily: context.isUrdu ? 'Noori' : null),
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.comfort.textPrimary, fontFamily: context.isUrdu ? 'Noori' : null),
                       ),
                       TextSpan(
                         text: ' *',
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.adapt(SoftPalette.red500)),
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.comfort.danger),
                       ),
                     ],
                   ),
@@ -779,11 +895,11 @@ class _ParentReportCardState extends State<ParentReportCard> with WidgetsBinding
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                     enabledBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: reasonError != null ? context.adapt(SoftPalette.red500) : context.adapt(SoftPalette.slate200)),
+                      borderSide: BorderSide(color: reasonError != null ? context.comfort.danger : context.comfort.border),
                     ),
                     focusedBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: context.adapt(SoftPalette.indigo550), width: 2),
+                      borderSide: BorderSide(color: context.comfort.info, width: 2),
                     ),
                   ),
                   onChanged: (v) {
@@ -797,8 +913,11 @@ class _ParentReportCardState extends State<ParentReportCard> with WidgetsBinding
                 onPressed: () => Navigator.pop(ctx),
                 child: Text(context.t('Cancel'), style: TextStyle(fontFamily: context.isUrdu ? 'Noori' : null)),
               ),
-              ElevatedButton(
-                onPressed: () async {
+              GmwfPrimaryButton(
+                label: context.t('Submit Request'),
+                icon: GIcons.send,
+                busy: isSaving,
+                onPressed: isSaving ? null : () async {
                   if (reasonCtrl.text.trim().isEmpty) {
                     setDs(() => reasonError = 'Rejoining reason is required');
                     return;
@@ -807,6 +926,17 @@ class _ParentReportCardState extends State<ParentReportCard> with WidgetsBinding
                   final effBranch = _effectiveBranch;
                   // 1. Update student cache locally
                   final cached = MadrassaLocalStorage.getStudentCached(effBranch, widget.studentId) ?? {};
+                  // One request at a time and no double tap (user, 2026-12-08).
+                  if (isSaving) return;
+                  if (GuardianActionRules.rejoinPending(cached)) {
+                    final msg = GuardianActionRules.rejoinPendingText(urdu: context.isUrdu);
+                    if (ctx.mounted) Navigator.pop(ctx);
+                    if (this.context.mounted) AppFeedback.showError(this.context, msg);
+                    return;
+                  }
+                  if (!_busyActions.add('rejoin')) return;
+                  setDs(() => isSaving = true);
+                  try {
                   cached['rejoinRequestStatus'] = 'pending';
                   cached['rejoinRequestReason'] = reasonCtrl.text.trim();
                   cached['rejoinRequestDate'] = DateTime.now().toIso8601String();
@@ -844,16 +974,18 @@ class _ParentReportCardState extends State<ParentReportCard> with WidgetsBinding
 
                   if (mounted) setState(() {});
                   if (ctx.mounted) Navigator.pop(ctx);
+                  } catch (e) {
+                    if (ctx.mounted) {
+                      setDs(() => isSaving = false);
+                      AppFeedback.showError(context, 'Error: $e');
+                    }
+                  } finally {
+                    _busyActions.remove('rejoin');
+                  }
                 },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: context.comfort.brand,
-                  foregroundColor: context.comfort.onBrand,
-                  elevation: 0,
-                ),
-                child: Text(context.t('Submit Request'), style: TextStyle(fontFamily: context.isUrdu ? 'Noori' : null)),
               ),
             ],
-          );
+          ));
         },
       ),
     );
@@ -862,15 +994,18 @@ class _ParentReportCardState extends State<ParentReportCard> with WidgetsBinding
   Future<void> _showUnarchiveDialog(BuildContext context) async {
     final reasonCtrl = TextEditingController();
     String? reasonError;
+    bool isSaving = false;
 
     await showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (context, setDs) {
-          return AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-            title: Text(context.t('Request Unarchive'), style: TextStyle(fontWeight: FontWeight.bold, fontFamily: context.isUrdu ? 'Noori' : null)),
-            content: Column(
+          return _urduSafe(GmwfDialog(
+            icon: GIcons.history,
+            tone: context.comfort.warning,
+            title: context.t('Request Unarchive'),
+            maxWidth: 440,
+            body: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -878,7 +1013,7 @@ class _ParentReportCardState extends State<ParentReportCard> with WidgetsBinding
                   context.isUrdu
                       ? 'براہ کرم طالب علم کو دوبارہ فعال کرنے کی وجہ درج کریں۔ اس درخواست کو استاد کی منظوری درکار ہوگی۔'
                       : 'Please specify the reason for requesting to unarchive this student. This request requires teacher approval.',
-                  style: TextStyle(fontSize: 13, color: context.adapt(SoftPalette.gray350), fontFamily: context.isUrdu ? 'Noori' : null),
+                  style: TextStyle(fontSize: 13, color: context.comfort.textMuted, fontFamily: context.isUrdu ? 'Noori' : null),
                 ),
                 const SizedBox(height: 16),
                 RichText(
@@ -886,11 +1021,11 @@ class _ParentReportCardState extends State<ParentReportCard> with WidgetsBinding
                     children: [
                       TextSpan(
                         text: context.isUrdu ? 'وجہ' : 'Reason',
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.adapt(SoftPalette.slate800), fontFamily: context.isUrdu ? 'Noori' : null),
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.comfort.textPrimary, fontFamily: context.isUrdu ? 'Noori' : null),
                       ),
                       TextSpan(
                         text: ' *',
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.adapt(SoftPalette.red500)),
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.comfort.danger),
                       ),
                     ],
                   ),
@@ -908,11 +1043,11 @@ class _ParentReportCardState extends State<ParentReportCard> with WidgetsBinding
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                     enabledBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: reasonError != null ? context.adapt(SoftPalette.red500) : context.adapt(SoftPalette.slate200)),
+                      borderSide: BorderSide(color: reasonError != null ? context.comfort.danger : context.comfort.border),
                     ),
                     focusedBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: context.adapt(SoftPalette.indigo550), width: 2),
+                      borderSide: BorderSide(color: context.comfort.info, width: 2),
                     ),
                   ),
                   onChanged: (v) {
@@ -926,8 +1061,11 @@ class _ParentReportCardState extends State<ParentReportCard> with WidgetsBinding
                 onPressed: () => Navigator.pop(ctx),
                 child: Text(context.t('Cancel'), style: TextStyle(fontFamily: context.isUrdu ? 'Noori' : null)),
               ),
-              ElevatedButton(
-                onPressed: () async {
+              GmwfPrimaryButton(
+                label: context.t('Submit Request'),
+                icon: GIcons.send,
+                busy: isSaving,
+                onPressed: isSaving ? null : () async {
                   if (reasonCtrl.text.trim().isEmpty) {
                     setDs(() => reasonError = 'Reason is required');
                     return;
@@ -936,6 +1074,17 @@ class _ParentReportCardState extends State<ParentReportCard> with WidgetsBinding
                   final effBranch = _effectiveBranch;
                   // 1. Update student cache locally
                   final cached = MadrassaLocalStorage.getStudentCached(effBranch, widget.studentId) ?? {};
+                  // One request at a time and no double tap (user, 2026-12-08).
+                  if (isSaving) return;
+                  if (GuardianActionRules.rejoinPending(cached)) {
+                    final msg = GuardianActionRules.rejoinPendingText(urdu: context.isUrdu);
+                    if (ctx.mounted) Navigator.pop(ctx);
+                    if (this.context.mounted) AppFeedback.showError(this.context, msg);
+                    return;
+                  }
+                  if (!_busyActions.add('rejoin')) return;
+                  setDs(() => isSaving = true);
+                  try {
                   cached['rejoinRequestStatus'] = 'pending';
                   cached['rejoinRequestReason'] = reasonCtrl.text.trim();
                   cached['rejoinRequestDate'] = DateTime.now().toIso8601String();
@@ -973,15 +1122,18 @@ class _ParentReportCardState extends State<ParentReportCard> with WidgetsBinding
 
                   if (mounted) setState(() {});
                   if (ctx.mounted) Navigator.pop(ctx);
+                  } catch (e) {
+                    if (ctx.mounted) {
+                      setDs(() => isSaving = false);
+                      AppFeedback.showError(context, 'Error: $e');
+                    }
+                  } finally {
+                    _busyActions.remove('rejoin');
+                  }
                 },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: SoftPalette.amber300,
-                  foregroundColor: SoftPalette.gray50,
-                ),
-                child: Text(context.t('Submit Request'), style: TextStyle(fontFamily: context.isUrdu ? 'Noori' : null)),
               ),
             ],
-          );
+          ));
         },
       ),
     );
@@ -1004,16 +1156,14 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (context, setDs) {
-          return AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-            title: Text(
-              context.t('Change Password'),
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                fontFamily: context.isUrdu ? 'Noori' : null,
-              ),
-            ),
-            content: SingleChildScrollView(
+          return _urduSafe(GmwfDialog(
+            icon: GIcons.lock,
+            title: context.t('Change Password'),
+            maxWidth: 440,
+            onClose: () {
+              if (!isSaving) Navigator.pop(ctx);
+            },
+            body: SizedBox(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1061,7 +1211,9 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                   style: TextStyle(fontFamily: context.isUrdu ? 'Noori' : null),
                 ),
               ),
-              ElevatedButton(
+              GmwfPrimaryButton(
+                label: context.t('Confirm'),
+                busy: isSaving,
                 onPressed: isSaving
                     ? null
                     : () async {
@@ -1177,55 +1329,40 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                           );
                         }
                       },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: context.comfort.brand,
-                  foregroundColor: context.comfort.onBrand,
-                  elevation: 0,
-                ),
-                child: isSaving
-                    ? SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: context.comfort.onBrand),
-                      )
-                    : Text(
-                        context.t('Confirm'),
-                        style: TextStyle(fontFamily: context.isUrdu ? 'Noori' : null),
-                      ),
               ),
             ],
-          );
+          ));
         },
       ),
     );
   }
 
   Future<void> _showSendReplyDialog(BuildContext context, String dateStr) async {
+    // Only today's entry, and only once (user, 2026-12-08).
+    if (_refuseReply(context, dateStr)) return;
     final replyCtrl = TextEditingController();
     bool isSaving = false;
+    final replyDay = GuardianActionRules.parseDateKey(dateStr) ?? DateTime.now();
 
     await showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (context, setDs) {
-          return AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-            title: Row(
-              children: [
-                Icon(Icons.reply_rounded, color: context.comfort.brand),
-                const SizedBox(width: 8),
-                Text(
-                  context.isUrdu ? 'استاد کو جواب بھیجیں' : 'Reply to Teacher',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontFamily: context.isUrdu ? 'Noori' : null),
-                ),
-              ],
-            ),
-            content: Column(
+          return _urduSafe(GmwfDialog(
+            icon: Icons.reply_rounded,
+            title: context.isUrdu ? 'استاد کو جواب بھیجیں' : 'Reply to Teacher',
+            maxWidth: 440,
+            onClose: () {
+              if (!isSaving) Navigator.pop(ctx);
+            },
+            body: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  context.isUrdu ? '$dateStr کی حاضری کا جواب:' : 'Send a response for $dateStr:',
+                  context.isUrdu
+                      ? '${GuardianActionRules.leaveDayLabel(replyDay, urdu: true)} کا جواب (ایک دن میں ایک ہی جواب):'
+                      : 'Reply for ${GuardianActionRules.leaveDayLabel(replyDay, urdu: false)} (one reply per day):',
                   style: TextStyle(fontSize: 12, color: context.comfort.textMuted, fontFamily: context.isUrdu ? 'Noori' : null),
                 ),
                 const SizedBox(height: 12),
@@ -1244,13 +1381,25 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                 onPressed: isSaving ? null : () => Navigator.pop(ctx),
                 child: Text(context.t('Cancel'), style: TextStyle(fontFamily: context.isUrdu ? 'Noori' : null)),
               ),
-              ElevatedButton(
+              GmwfPrimaryButton(
+                label: context.isUrdu ? 'بھیجیں' : 'Send Reply',
+                icon: GIcons.send,
+                busy: isSaving,
                 onPressed: isSaving
                     ? null
                     : () async {
                         final text = replyCtrl.text.trim();
                         if (text.isEmpty) return;
+                        if (isSaving) return;
+                        // Checked again at the moment of saving: the day may have changed
+                        // (dialog left open past midnight) or a reply may have arrived.
+                        if (_refuseReply(context, dateStr)) {
+                          if (ctx.mounted) Navigator.pop(ctx);
+                          return;
+                        }
+                        if (!_busyActions.add('reply:$dateStr')) return;
                         setDs(() => isSaving = true);
+                        _repliesSentHere.add(dateStr);
                         try {
                           final effBranch = _effectiveBranch;
                           final replyData = {
@@ -1312,23 +1461,18 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                             );
                           }
                         } catch (e) {
+                          _repliesSentHere.remove(dateStr);
                           setDs(() => isSaving = false);
                           if (ctx.mounted) {
                             AppFeedback.showError(context, 'Error: $e');
                           }
+                        } finally {
+                          _busyActions.remove('reply:$dateStr');
                         }
                       },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: context.comfort.brand,
-                  foregroundColor: context.comfort.onBrand,
-                  elevation: 0,
-                ),
-                child: isSaving
-                    ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: context.comfort.onBrand))
-                    : Text(context.isUrdu ? 'بھیجیں' : 'Send Reply', style: TextStyle(fontFamily: context.isUrdu ? 'Noori' : null)),
               ),
             ],
-          );
+          ));
         },
       ),
     );
@@ -1356,13 +1500,24 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
               tone,
               icon: hasReplied ? Icons.check_circle_rounded : Icons.pending_actions_rounded,
             ),
+            // Only today's entry can be answered, and only once (user, 2026-12-08).
             if (widget.isParentView && !hasReplied && (studentData['status']?.toString() ?? 'active') == 'active')
-              FilledButton.icon(
-                onPressed: () => _showSendReplyDialog(context, dateStr),
-                icon: const Icon(Icons.reply_rounded, size: 16),
-                label: Text(urdu ? 'جواب دیں' : 'Reply to Teacher', style: TextStyle(fontFamily: urdu ? 'Noori' : null)),
-                style: FilledButton.styleFrom(backgroundColor: c.brand, foregroundColor: c.onBrand, visualDensity: VisualDensity.compact),
-              ),
+              if (_replyRefusal(dateStr) == null)
+                FilledButton.icon(
+                  onPressed: () => _showSendReplyDialog(context, dateStr),
+                  icon: const Icon(Icons.reply_rounded, size: 16),
+                  label: Text(urdu ? 'جواب دیں' : 'Reply to Teacher', style: TextStyle(fontFamily: urdu ? 'Noori' : null)),
+                  style: FilledButton.styleFrom(backgroundColor: c.brand, foregroundColor: c.onBrand, visualDensity: VisualDensity.compact),
+                )
+              else if (_replyRefusal(dateStr) == ReplyRefusal.notToday)
+                _sameDayOnlyNote(context)
+              else
+                FilledButton.icon(
+                  onPressed: null,
+                  icon: const Icon(Icons.check_rounded, size: 16),
+                  label: Text(GuardianActionRules.replySentLabel(urdu: urdu), style: TextStyle(fontFamily: urdu ? 'Noori' : null)),
+                  style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
+                ),
           ],
         ),
         if (hasReplied && replyText != null && replyText.isNotEmpty) ...[
@@ -1401,21 +1556,14 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (context, setDs) {
-          return AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-            title: Row(
-              children: [
-                Icon(Icons.edit_note_rounded, color: context.comfort.brand),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    context.t('Edit Account Details'),
-                    style: TextStyle(fontWeight: FontWeight.bold, fontFamily: context.isUrdu ? 'Noori' : null),
-                  ),
-                ),
-              ],
-            ),
-            content: SingleChildScrollView(
+          return _urduSafe(GmwfDialog(
+            icon: GIcons.edit,
+            title: context.t('Edit Account Details'),
+            maxWidth: 440,
+            onClose: () {
+              if (!isSaving) Navigator.pop(ctx);
+            },
+            body: SizedBox(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1499,7 +1647,10 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                 onPressed: isSaving ? null : () => Navigator.pop(ctx),
                 child: Text(context.t('Cancel'), style: TextStyle(fontFamily: context.isUrdu ? 'Noori' : null)),
               ),
-              ElevatedButton(
+              GmwfPrimaryButton(
+                label: context.t('Save Changes'),
+                icon: GIcons.save,
+                busy: isSaving,
                 onPressed: isSaving
                     ? null
                     : () async {
@@ -1647,17 +1798,9 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                           }
                         }
                       },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: context.comfort.brand,
-                  foregroundColor: context.comfort.onBrand,
-                  elevation: 0,
-                ),
-                child: isSaving
-                    ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: context.comfort.onBrand))
-                    : Text(context.t('Save Changes'), style: TextStyle(fontFamily: context.isUrdu ? 'Noori' : null)),
               ),
             ],
-          );
+          ));
         },
       ),
     );
@@ -1666,6 +1809,16 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
   Future<void> _claimPtmJoin(BuildContext context) async {
     final todayStr = DateFormat('yyyy-MM-dd').format(DateTime.now());
     final effBranch = _effectiveBranch;
+    // Once per day, and no double tap (user, 2026-12-08).
+    if (GuardianActionRules.ptmAlreadyClaimed(_storedEntry(todayStr))) {
+      AppFeedback.showError(
+          context,
+          context.isUrdu
+              ? 'پی ٹی ایم میں شرکت پہلے ہی درج ہو چکی ہے۔'
+              : 'PTM attendance has already been sent.');
+      return;
+    }
+    if (!_busyActions.add('ptm:$todayStr')) return;
     try {
       await MadrassaLocalStorage.saveLogRecordLocal(
         branchId: effBranch,
@@ -1709,21 +1862,24 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
             content: Text(context.isUrdu 
                 ? 'پی ٹی ایم میں شرکت کا دعویٰ بھیج دیا گیا ہے۔ استاد کی منظوری کا انتظار کریں۔' 
                 : 'PTM attendance claim submitted. Waiting for teacher approval.'),
-            backgroundColor: SoftPalette.green400,
+            backgroundColor: context.comfort.success,
           ),
         );
       }
     } catch (e) {
       if (context.mounted) {
-        AppToast.showSnackBar(context, 
+        AppToast.showSnackBar(context,
           SnackBar(content: Text('Error: $e')),
         );
       }
+    } finally {
+      _busyActions.remove('ptm:$todayStr');
     }
   }
 
   // ignore: unused_element
   Future<void> _showReplyTextDialog(BuildContext context, String todayStr) async {
+    if (_refuseReply(context, todayStr)) return;
     final replyCtrl = TextEditingController();
     String? replyError;
     bool isSaving = false;
@@ -1732,16 +1888,20 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (context, setDs) {
-          return AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-            title: Text(context.t('Reply to Teacher'), style: TextStyle(fontWeight: FontWeight.bold, fontFamily: context.isUrdu ? 'Noori' : null)),
-            content: Column(
+          return _urduSafe(GmwfDialog(
+            icon: Icons.reply_rounded,
+            title: context.t('Reply to Teacher'),
+            maxWidth: 440,
+            onClose: () {
+              if (!isSaving) Navigator.pop(ctx);
+            },
+            body: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   context.t('Please enter your reply/comments for the teacher.'),
-                  style: TextStyle(fontSize: 12, color: context.adapt(SoftPalette.gray350), fontFamily: context.isUrdu ? 'Noori' : null),
+                  style: TextStyle(fontSize: 12, color: context.comfort.textMuted, fontFamily: context.isUrdu ? 'Noori' : null),
                 ),
                 const SizedBox(height: 12),
                 TextField(
@@ -1764,7 +1924,10 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                 onPressed: isSaving ? null : () => Navigator.pop(ctx),
                 child: Text(context.t('Cancel'), style: TextStyle(fontFamily: context.isUrdu ? 'Noori' : null)),
               ),
-              ElevatedButton(
+              GmwfPrimaryButton(
+                label: context.t('Submit'),
+                icon: GIcons.send,
+                busy: isSaving,
                 onPressed: isSaving
                     ? null
                     : () async {
@@ -1772,6 +1935,11 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                           setDs(() => replyError = 'Reply cannot be empty');
                           return;
                         }
+                        if (_refuseReply(context, todayStr)) {
+                          if (ctx.mounted) Navigator.pop(ctx);
+                          return;
+                        }
+                        _repliesSentHere.add(todayStr);
                         setDs(() => isSaving = true);
                         try {
                           final effBranch = _effectiveBranch;
@@ -1826,23 +1994,16 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                             );
                           }
                         } catch (e) {
+                          _repliesSentHere.remove(todayStr);
                           if (ctx.mounted) {
                             setDs(() => isSaving = false);
                             AppFeedback.showError(context, 'Error submitting reply: $e');
                           }
                         }
                       },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: context.comfort.brand,
-                  foregroundColor: context.comfort.onBrand,
-                  elevation: 0,
-                ),
-                child: isSaving
-                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: SoftPalette.gray50))
-                    : Text(context.t('Submit'), style: TextStyle(fontFamily: context.isUrdu ? 'Noori' : null)),
               ),
             ],
-          );
+          ));
         },
       ),
     );
@@ -1859,16 +2020,16 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
             constraints: const BoxConstraints(maxWidth: 460),
             padding: const EdgeInsets.all(24),
             decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [SoftPalette.emerald700, SoftPalette.teal550, SoftPalette.teal700],
+              gradient: LinearGradient(
+                colors: [context.comfort.brand, context.comfort.brand, context.comfort.brand],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
               ),
               borderRadius: BorderRadius.circular(28),
-              border: Border.all(color: SoftPalette.amber200, width: 2),
+              border: Border.all(color: context.comfort.warning, width: 2),
               boxShadow: [
                 BoxShadow(
-                  color: SoftPalette.amber200.withValues(alpha: 0.35),
+                  color: context.comfort.warning.withValues(alpha: 0.35),
                   blurRadius: 30,
                   spreadRadius: 4,
                 ),
@@ -1883,21 +2044,21 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                   height: 90,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    gradient: const LinearGradient(
-                      colors: [SoftPalette.yellow150, SoftPalette.amber300, SoftPalette.amber400],
+                    gradient: LinearGradient(
+                      colors: [context.comfort.warning, context.comfort.warning, context.comfort.warning],
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: SoftPalette.amber200.withValues(alpha: 0.6),
+                        color: context.comfort.warning.withValues(alpha: 0.6),
                         blurRadius: 20,
                         spreadRadius: 2,
                       ),
                     ],
                   ),
-                  child: const Center(
-                    child: Icon(Icons.emoji_events_rounded, size: 54, color: SoftPalette.orange700),
+                  child: Center(
+                    child: Icon(Icons.emoji_events_rounded, size: 54, color: context.comfort.onBrand),
                   ),
                 ),
                 const SizedBox(height: 16),
@@ -1926,7 +2087,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                   style: TextStyle(
                     fontSize: 24,
                     fontWeight: FontWeight.bold,
-                    color: SoftPalette.yellow150,
+                    color: context.comfort.warning,
                     fontFamily: context.isUrdu ? 'Noori' : null,
                   ),
                 ),
@@ -1936,16 +2097,16 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                   decoration: BoxDecoration(
-                    color: SoftPalette.gray50.withValues(alpha: 0.12),
+                    color: context.comfort.onBrand.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: SoftPalette.amber200.withValues(alpha: 0.4)),
+                    border: Border.all(color: context.comfort.warning.withValues(alpha: 0.4)),
                   ),
                   child: Text(
                     studentName.isNotEmpty ? studentName : context.t('Student'),
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.bold,
-                      color: SoftPalette.gray50,
+                      color: context.comfort.onBrand,
                     ),
                   ),
                 ),
@@ -1963,7 +2124,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 13.5,
-                    color: SoftPalette.slate100,
+                    color: context.comfort.onBrand,
                     height: 1.45,
                     fontFamily: context.isUrdu ? 'Noori' : null,
                   ),
@@ -1974,44 +2135,44 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: SoftPalette.teal800,
+                    color: context.comfort.surface,
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: SoftPalette.amber200.withValues(alpha: 0.6)),
+                    border: Border.all(color: context.comfort.warning.withValues(alpha: 0.6)),
                   ),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceAround,
                     children: [
                       Column(
                         children: [
-                          const Icon(Icons.workspace_premium_rounded, color: SoftPalette.yellow150, size: 28),
+                          Icon(Icons.workspace_premium_rounded, color: context.comfort.warning, size: 28),
                           const SizedBox(height: 4),
                           Text(
                             context.isUrdu ? 'اعزازی شیلڈ' : 'Honor Trophy',
-                            style: TextStyle(fontSize: 11, color: SoftPalette.yellow150, fontWeight: FontWeight.bold),
+                            style: TextStyle(fontSize: 11, color: context.comfort.warning, fontWeight: FontWeight.bold),
                           ),
                         ],
                       ),
-                      Container(height: 36, width: 1, color: SoftPalette.amber200.withValues(alpha: 0.3)),
+                      Container(height: 36, width: 1, color: context.comfort.warning.withValues(alpha: 0.3)),
                       Column(
                         children: [
-                          const Icon(Icons.payments_rounded, color: SoftPalette.green300, size: 28),
+                          Icon(Icons.payments_rounded, color: context.comfort.success, size: 28),
                           const SizedBox(height: 4),
                           Text(
                             context.isUrdu ? 'نقد انعام (PKR)' : 'Cash Award (PKR)',
-                            style: TextStyle(fontSize: 11, color: SoftPalette.green300, fontWeight: FontWeight.bold),
+                            style: TextStyle(fontSize: 11, color: context.comfort.success, fontWeight: FontWeight.bold),
                           ),
                         ],
                       ),
-                      Container(height: 36, width: 1, color: SoftPalette.amber200.withValues(alpha: 0.3)),
+                      Container(height: 36, width: 1, color: context.comfort.warning.withValues(alpha: 0.3)),
                       Column(
                         children: [
-                          const Icon(Icons.card_membership_rounded, color: SoftPalette.cyan200, size: 28),
+                          Icon(Icons.card_membership_rounded, color: context.comfort.info, size: 28),
                           const SizedBox(height: 4),
                           Text(
                             isNazraStudent
                                 ? (context.isUrdu ? 'ناظرہ سرٹیفکیٹ' : 'Nazra Certificate')
                                 : (context.isUrdu ? 'حفظ سرٹیفکیٹ' : 'Hifz Certificate'),
-                            style: TextStyle(fontSize: 11, color: SoftPalette.cyan200, fontWeight: FontWeight.bold),
+                            style: TextStyle(fontSize: 11, color: context.comfort.info, fontWeight: FontWeight.bold),
                           ),
                         ],
                       ),
@@ -2023,17 +2184,17 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                 // Close / Celebrate Button
                 ElevatedButton.icon(
                   onPressed: () => Navigator.pop(ctx),
-                  icon: const Icon(Icons.celebration_rounded, color: SoftPalette.slate900, size: 18),
+                  icon: Icon(Icons.celebration_rounded, color: context.comfort.onBrand, size: 18),
                   label: Text(
                     context.isUrdu ? 'شاندار! الحمد للہ' : 'Alhamdulillah! Celebrate',
-                    style: const TextStyle(
-                      color: SoftPalette.slate900,
+                    style: TextStyle(
+                      color: context.comfort.onBrand,
                       fontWeight: FontWeight.bold,
                       fontSize: 14,
                     ),
                   ),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: SoftPalette.amber200,
+                    backgroundColor: context.comfort.warning,
                     padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                     elevation: 4,
@@ -3251,7 +3412,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
             Align(
               alignment: Alignment.topRight,
               child: IconButton(
-                icon: const Icon(Icons.close, color: SoftPalette.gray50, size: 30),
+                icon: const Icon(Icons.close, color: Colors.white, size: 30),
                 onPressed: () => Navigator.pop(ctx),
               ),
             ),
@@ -3280,7 +3441,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
             const SizedBox(height: 12),
             Text(
               name,
-              style: const TextStyle(color: SoftPalette.gray50, fontSize: 18, fontWeight: FontWeight.bold),
+              style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
             ),
           ],
         ),
@@ -3303,24 +3464,16 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
       builder: (ctx) {
         return StatefulBuilder(
           builder: (ctx, setDialogState) {
-            return AlertDialog(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-              title: Row(
-                children: [
-                  Icon(Icons.picture_as_pdf_rounded, color: context.adapt(SoftPalette.teal550)),
-                  const SizedBox(width: 10),
-                  Text(
-                    context.isUrdu ? 'رپورٹ ڈاؤن لوڈ کریں' : 'Download Monthly Report',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, fontFamily: context.isUrdu ? 'Noori' : null),
-                  ),
-                ],
-              ),
-              content: Column(
+            return _urduSafe(GmwfDialog(
+              icon: Icons.picture_as_pdf_rounded,
+              title: context.isUrdu ? 'رپورٹ ڈاؤن لوڈ کریں' : 'Download Monthly Report',
+              maxWidth: 420,
+              body: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
                     context.isUrdu ? 'براہ کرم جس مہینے کی رپورٹ چاہتے ہیں وہ منتخب کریں:' : 'Select the month for your download:',
-                    style: TextStyle(fontSize: 13, color: context.adapt(SoftPalette.gray350)),
+                    style: TextStyle(fontSize: 13, color: context.comfort.textMuted),
                   ),
                   const SizedBox(height: 16),
                   Row(
@@ -3356,12 +3509,9 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                   onPressed: () => Navigator.pop(ctx),
                   child: Text(context.isUrdu ? 'منسوخ' : 'Cancel'),
                 ),
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: context.comfort.brand,
-                    foregroundColor: context.comfort.onBrand,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  ),
+                GmwfPrimaryButton(
+                  label: 'PDF Download',
+                  icon: Icons.picture_as_pdf_rounded,
                   onPressed: () {
                     Navigator.pop(ctx);
                     AppToast.showSnackBar(context, 
@@ -3375,11 +3525,9 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                       holidays: holidays,
                     );
                   },
-                  icon: const Icon(Icons.picture_as_pdf_rounded, size: 18),
-                  label: const Text('PDF Download'),
                 ),
               ],
-            );
+            ));
           },
         );
       },
@@ -3554,8 +3702,8 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                       return ChoiceChip(
                         selected: selected,
                         selectedColor: context.comfort.brand,
-                        backgroundColor: isDarkMode ? SoftPalette.slate800 : null,
-                        side: BorderSide(color: isDarkMode ? borderColor : SoftPalette.gray150),
+                        backgroundColor: context.comfort.surface,
+                        side: BorderSide(color: borderColor),
                         label: Text(
                           d['name'] ?? 'Student ${i + 1}',
                           style: TextStyle(color: selected ? context.comfort.onBrand : textPrimary),
@@ -3600,8 +3748,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
               if (widget.onLogout != null) ...[
                 Divider(color: dividerColor),
                 ListTile(
-                  leading: const Icon(Icons.logout_rounded, color: SoftPalette.red400),
-                  title: Text(context.t('Logout'), style: const TextStyle(color: SoftPalette.red400, fontWeight: FontWeight.bold)),
+                  title: GmwfLogoutMenuRow(urdu: context.isUrdu),
                   onTap: () {
                     Navigator.pop(ctx);
                     widget.onLogout!();
@@ -4042,14 +4189,25 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
     // 3. Actions
     final dateStr = DateFormat('yyyy-MM-dd').format(_selectedDate);
     final canAct = !readOnly && widget.isParentView && !isBeforeJoin;
+    // A reply: only for today's entry and only once (user, 2026-12-08).
+    final replyRefusal = replied ? ReplyRefusal.alreadySent : _replyRefusal(dateStr);
+    final replyDay = canAct && (att == 'present' || att == 'absent');
     final actions = <Widget>[
-      if (canAct && !replied && (att == 'present' || att == 'absent'))
+      if (replyDay && replyRefusal == null)
         FilledButton.icon(
           style: FilledButton.styleFrom(backgroundColor: c.brand, foregroundColor: c.onBrand),
           onPressed: () => _showSendReplyDialog(context, dateStr),
           icon: const Icon(Icons.reply_rounded, size: 18),
           label: Text(urdu ? 'استاد کو جواب دیں' : 'Reply to teacher', style: TextStyle(fontFamily: urdu ? 'Noori' : null)),
         ),
+      if (replyDay && replyRefusal == ReplyRefusal.alreadySent && isToday)
+        FilledButton.icon(
+          onPressed: null,
+          icon: const Icon(Icons.check_rounded, size: 18),
+          label: Text(GuardianActionRules.replySentLabel(urdu: urdu), style: TextStyle(fontFamily: urdu ? 'Noori' : null)),
+        ),
+      if (replyDay && replyRefusal == ReplyRefusal.notToday && !isFuture)
+        Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: _sameDayOnlyNote(context)),
       if (canAct && att != 'present' && att != 'leave' && att != 'leave_requested' && !isHoliday && !isSunday)
         OutlinedButton.icon(
           style: OutlinedButton.styleFrom(foregroundColor: c.brand, side: BorderSide(color: c.brand.withValues(alpha: 0.5))),
@@ -4062,7 +4220,8 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
           icon: const Icon(Icons.event_busy_rounded, size: 18),
           label: Text(urdu ? 'رخصت کی درخواست' : 'Request leave', style: TextStyle(fontFamily: urdu ? 'Noori' : null)),
         ),
-      if (canAct && isPtmDay && log['ptm'] == null && log['ptmRequestStatus'] == null)
+      // Only on the PTM day itself: the claim is always saved under today's date.
+      if (canAct && isToday && isPtmDay && log['ptm'] == null && log['ptmRequestStatus'] == null)
         OutlinedButton.icon(
           style: OutlinedButton.styleFrom(foregroundColor: c.info, side: BorderSide(color: c.info.withValues(alpha: 0.5))),
           onPressed: () => _claimPtmJoin(context),
@@ -5242,17 +5401,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
 
     Widget? logoutBtn;
     if (widget.onLogout != null) {
-      logoutBtn = OutlinedButton.icon(
-        onPressed: widget.onLogout,
-        icon: const Icon(Icons.logout_rounded, size: 18),
-        label: Text(context.t('Log Out Account'), style: TextStyle(fontWeight: FontWeight.w600, fontFamily: noori)),
-        style: OutlinedButton.styleFrom(
-          foregroundColor: c.danger,
-          side: BorderSide(color: c.danger.withValues(alpha: 0.5)),
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          shape: const RoundedRectangleBorder(borderRadius: MadrassaErp.radius),
-        ),
-      );
+      logoutBtn = GmwfLogoutButton(urdu: context.isUrdu, onPressed: widget.onLogout);
     }
 
     if (wide) {
@@ -6314,8 +6463,8 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                     (configSnap.connectionState == ConnectionState.waiting && !configSnap.hasData && !configSnap.hasError) ||
                     (holidaySnap.connectionState == ConnectionState.waiting && !holidaySnap.hasData)) {
                   return ColoredBox(
-                    color: context.adapt(ParentReportCard.surfaceColor),
-                    child: Center(child: CircularProgressIndicator(color: ParentReportCard.primaryColor)),
+                    color: context.comfort.background,
+                    child: Center(child: CircularProgressIndicator(color: context.comfort.brand)),
                   );
                 }
 
@@ -6671,7 +6820,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
         item('account', _selectedTab == 4 ? Icons.home_rounded : Icons.account_circle_rounded,
             _selectedTab == 4 ? (urdu ? 'ہوم' : 'Home') : (urdu ? 'میرا اکاؤنٹ' : 'My account')),
         if (widget.onLogout != null)
-          item('logout', Icons.logout_rounded, urdu ? 'لاگ آؤٹ' : 'Sign out', color: context.adapt(SoftPalette.red500)),
+          PopupMenuItem<String>(value: 'logout', height: 42, child: GmwfLogoutMenuRow(urdu: urdu)),
       ],
     );
   }
@@ -6715,7 +6864,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                                 'assets/images/islamic_pattern.webp',
                                 fit: BoxFit.cover,
                                 repeat: ImageRepeat.repeat,
-                                color: SoftPalette.yellow300,
+                                color: context.comfort.warning,
                                 colorBlendMode: BlendMode.srcIn,
                               ),
                             ),
@@ -6729,7 +6878,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
 
                               final page = RefreshIndicator(
                                 onRefresh: () => _syncLatestData(context),
-                                color: ParentReportCard.primaryColor,
+                                color: context.comfort.brand,
                                 child: SingleChildScrollView(
                                   physics: const AlwaysScrollableScrollPhysics(),
                                   padding: EdgeInsets.symmetric(
@@ -6895,7 +7044,7 @@ class _ErrorView extends StatelessWidget {
   final String message;
   const _ErrorView(this.message);
   @override
-  Widget build(BuildContext context) => Scaffold(body: Center(child: Text(message, style: const TextStyle(color: ParentReportCard.errorColor))));
+  Widget build(BuildContext context) => Scaffold(body: Center(child: Text(message, style: TextStyle(color: context.comfort.danger))));
 }
 
 class _SectionTitle extends StatelessWidget {
@@ -7091,6 +7240,32 @@ class GuardianAttendanceCalendar extends StatelessWidget {
       }
     }
 
+    // What is still missing on a day the child came (user, 2026-12-08): the day stays green,
+    // only its dot turns amber, and the day's hint names what is missing. A reply given on
+    // the following Sunday / holiday counts for the day before (the fee rule does the same).
+    // Today's reply is not called missing yet (it can still come).
+    final missing = <int, List<String>>{};
+    for (var d = 1; d <= daysInMonth; d++) {
+      final s = status[d];
+      if (s != _GDay.present && s != _GDay.late) continue;
+      final data = studentData[d];
+      if (data == null) continue;
+      final date = DateTime(year, month, d);
+      final list = <String>[];
+      if (data['uniform'] != true && data['uniform'] != 'leave') list.add(urdu ? 'یونیفارم' : 'uniform');
+      if (date.isBefore(todayZero)) {
+        var replied = data['parentReplied'] == true;
+        for (var n = d + 1; !replied && n <= daysInMonth; n++) {
+          final ns = status[n];
+          if (ns != _GDay.sunday && ns != _GDay.holiday && ns != _GDay.closed) break;
+          replied = studentData[n]?['parentReplied'] == true;
+        }
+        if (!replied) list.add(urdu ? 'پیغام کا جواب' : 'message reply');
+      }
+      if (list.isNotEmpty) missing[d] = list;
+    }
+    String missingText(int d) => '${urdu ? 'باقی' : 'Missing'}: ${missing[d]!.join(urdu ? '، ' : ', ')}';
+
     Color soft(Color col) => Color.alphaBlend(col.withValues(alpha: isDark ? 0.22 : 0.13), c.surface);
     String word(_GDay s) => switch (s) {
           _GDay.present => urdu ? 'حاضر' : 'Present',
@@ -7126,12 +7301,12 @@ class GuardianAttendanceCalendar extends StatelessWidget {
           _GDay.sunday => c.warning,
           _ => c.textPrimary,
         },
-        dot: col,
+        dot: missing.containsKey(d) ? c.warning : col,
         faded: s == _GDay.beforeJoin,
         badge: ptmBadge[d] != null ? GIcons.team : null,
         badgeColor: ptmBadge[d],
-        tooltip: hints[d],
-        status: [word(s), ?hints[d]].where((e) => e.isNotEmpty).join(', '),
+        tooltip: missing.containsKey(d) ? [?hints[d], missingText(d)].join(' · ') : hints[d],
+        status: [word(s), ?hints[d], if (missing.containsKey(d)) missingText(d)].where((e) => e.isNotEmpty).join(', '),
       );
     }
 
@@ -7192,6 +7367,18 @@ class GuardianAttendanceCalendar extends StatelessWidget {
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         for (final s in keyItems) keyItem(swatch(s), word(s), count: showCounts ? (counts[s] ?? 0) : null),
+        if (missing.isNotEmpty || !showCounts)
+          keyItem(
+            Container(
+              width: 14,
+              height: 14,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(color: soft(c.success), borderRadius: BorderRadius.circular(4)),
+              child: Container(width: 6, height: 6, decoration: BoxDecoration(color: c.warning, shape: BoxShape.circle)),
+            ),
+            urdu ? 'کچھ باقی' : 'Something missing',
+            count: showCounts ? missing.length : null,
+          ),
         if (hasPtm || !showCounts) keyItem(Icon(GIcons.team, size: 14, color: hasPtm ? ptmBadge.values.first : c.info), urdu ? 'پی ٹی ایم' : 'PTM'),
         keyItem(
           Container(width: 14, height: 14, decoration: BoxDecoration(color: c.brand, shape: BoxShape.circle)),
@@ -7245,6 +7432,28 @@ class GuardianAttendanceCalendar extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           legend,
+          // The picked day in words: all done, or what is missing.
+          if (selectedDate.year == year &&
+              selectedDate.month == month &&
+              (status[selectedDate.day] == _GDay.present || status[selectedDate.day] == _GDay.late)) ...[
+            const SizedBox(height: 8),
+            Row(children: [
+              Icon(
+                missing.containsKey(selectedDate.day) ? GIcons.warning : GIcons.checkCircle,
+                size: 16,
+                color: missing.containsKey(selectedDate.day) ? c.warning : c.success,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  missing.containsKey(selectedDate.day)
+                      ? '${selectedDate.day}: ${missingText(selectedDate.day)}'
+                      : (urdu ? '${selectedDate.day}: سب مکمل' : '${selectedDate.day}: everything done'),
+                  style: legendStyle.copyWith(color: c.textPrimary),
+                ),
+              ),
+            ]),
+          ],
         ],
       ),
     );
@@ -7754,19 +7963,19 @@ class _PulsingPtmCellState extends State<_PulsingPtmCell> with SingleTickerProvi
             borderRadius: BorderRadius.circular(12),
             gradient: LinearGradient(
               colors: [
-                ParentReportCard.primaryColor.withValues(alpha: 0.05 + (0.1 * _controller.value)),
-                ParentReportCard.primaryColor.withValues(alpha: 0.1 + (0.2 * _controller.value)),
+                context.comfort.brand.withValues(alpha: 0.05 + (0.1 * _controller.value)),
+                context.comfort.brand.withValues(alpha: 0.1 + (0.2 * _controller.value)),
               ],
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
             ),
             border: Border.all(
               color: widget.isSelected
-                  ? ParentReportCard.accentColor
-                  : ParentReportCard.primaryColor.withValues(alpha: 0.2 + (0.4 * _controller.value)),
+                  ? context.comfort.warning
+                  : context.comfort.brand.withValues(alpha: 0.2 + (0.4 * _controller.value)),
               width: widget.isSelected ? 2.5 : (1 + _controller.value),
             ),
-            boxShadow: [BoxShadow(color: ParentReportCard.primaryColor.withValues(alpha: 0.1 * _controller.value), blurRadius: 8, spreadRadius: 2)],
+            boxShadow: [BoxShadow(color: context.comfort.brand.withValues(alpha: 0.1 * _controller.value), blurRadius: 8, spreadRadius: 2)],
           ),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -7781,12 +7990,12 @@ class _PulsingPtmCellState extends State<_PulsingPtmCell> with SingleTickerProvi
                   padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
                   margin: const EdgeInsets.only(bottom: 2),
                   decoration: BoxDecoration(
-                    color: ParentReportCard.accentColor,
+                    color: context.comfort.warning,
                     borderRadius: BorderRadius.circular(4),
                   ),
                   child: Text(
                     context.isUrdu ? 'پی ٹی ایم' : 'PTM',
-                    style: const TextStyle(fontSize: 7.5, fontWeight: FontWeight.bold, color: SoftPalette.gray50),
+                    style: TextStyle(fontSize: 7.5, fontWeight: FontWeight.bold, color: context.comfort.onBrand),
                   ),
                 ),
               ),

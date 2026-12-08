@@ -8,6 +8,7 @@
 // Students are never deleted: status changes are dated, and a record saved by
 // mistake is marked "Entered by mistake" (void) and can be restored.
 
+import 'package:gmwf/widgets/gmwf_loading.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -192,7 +193,7 @@ class _SchoolStudentManagementViewState extends State<SchoolStudentManagementVie
     return FutureBuilder<void>(
       future: _ready,
       builder: (context, snap) {
-        if (snap.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
+        if (snap.connectionState != ConnectionState.done) return const GmwfLoading(message: 'Loading students…');
         final box = Hive.isBoxOpen(SchoolLocalStorage.studentsBox) ? Hive.box(SchoolLocalStorage.studentsBox) : null;
         if (box == null) return _build(context, _scoped(SchoolStudentService.roster(widget.branchId)));
         return ValueListenableBuilder(

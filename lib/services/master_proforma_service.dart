@@ -1,5 +1,6 @@
 // lib/services/master_proforma_service.dart
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -3071,7 +3072,7 @@ class MasterProformaService {
             r = (uData['role'] ?? uData['userRole'] ?? '').toString().trim().toLowerCase();
           }
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'master_proforma_service#1'); }
     }
 
     // Explicitly reject Doctor, Dispenser, Hybrid, and Receptionist
@@ -3207,7 +3208,7 @@ class MasterProformaService {
           'data': sanitizedItem,
           'auditLog': auditLog,
         });
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'master_proforma_service#2'); }
 
       return true;
     } catch (e) {
@@ -3395,7 +3396,7 @@ class MasterProformaService {
           'data': updated,
           'auditLog': fullAuditEntry,
         });
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'master_proforma_service#3'); }
 
       // Save to local inventory audit logs
       await LocalStorageService.saveLocalInventoryLog(fullAuditEntry);
@@ -3407,7 +3408,7 @@ class MasterProformaService {
           'data': updated,
           'auditLog': fullAuditEntry,
         });
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'master_proforma_service#4'); }
 
       return true;
     } catch (e) {
@@ -3477,7 +3478,7 @@ class MasterProformaService {
               .toList();
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'master_proforma_service#5'); }
     return [];
   }
 
@@ -3515,7 +3516,7 @@ class MasterProformaService {
       }
       final parsed = DateTime.tryParse(str);
       if (parsed != null) return parsed;
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'master_proforma_service#6'); }
     return DateTime(3000);
   }
 

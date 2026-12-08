@@ -1,5 +1,6 @@
 // lib/pages/dispensary/doctor/patient_queue.dart
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/master_proforma_service.dart';
 import 'package:gmwf/services/cloud/cloud_db.dart';
 import 'package:gmwf/services/cloud/lan_firestore_gate.dart';
@@ -86,7 +87,7 @@ class _PatientQueueState extends State<PatientQueue> {
         final userData = Hive.box('app_settings').get('user_data') ?? Hive.box('app_settings').get('currentUser');
         if (userData is Map) return Map<String, dynamic>.from(userData);
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'patient_queue#1'); }
     return {};
   }
 
@@ -525,7 +526,7 @@ class _PatientQueueState extends State<PatientQueue> {
                   }
                 }
               }
-            } catch (_) {}
+            } catch (e, st) { logQuiet(e, st, 'patient_queue#2'); }
           }
         }
         _debouncedRebuild();
@@ -650,7 +651,7 @@ class _PatientQueueState extends State<PatientQueue> {
         final real = (meds is List && meds.isNotEmpty) || (rx['isVitalsOnly'] == true && rx['completedAt'] != null);
         if (real) found = Map<String, dynamic>.from(rx);
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'patient_queue#3'); }
     if (_rxProbe.length > 400) _rxProbe.clear();
     _rxProbe[serial] = (now, found);
     return found;
@@ -702,7 +703,7 @@ class _PatientQueueState extends State<PatientQueue> {
     debugPrint('[PatientQueue] 🔄 LAN reconnected — requesting catch-up from server');
     try {
       RealtimeManager().requestCatchUp(branchId: widget.branchId);
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'patient_queue#4'); }
     _debouncedRebuild();
   }
   
@@ -776,7 +777,7 @@ class _PatientQueueState extends State<PatientQueue> {
               }
               await LocalStorageService.saveEntryLocal(widget.branchId, serial, entryData);
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'patient_queue#5'); }
         }
       }
       if (mounted) {
@@ -3598,7 +3599,7 @@ class _PatientQueueState extends State<PatientQueue> {
             .collection('prescriptions').doc(cleanCnic)
             .collection('prescriptions').doc(serial)
             .delete();
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'patient_queue#6'); }
 
       // Path B: serials/{campDateDoc}/{queueType}/{serial}
       final campDocKey = CampSessionService.getCampDateDocId(

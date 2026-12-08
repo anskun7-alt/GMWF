@@ -6,6 +6,10 @@
 // Devices are read only by the Python engine on the branch's reader PC; this page shows
 // what it found, and lets admins add (wizard), edit and retire devices (never delete).
 
+import 'package:gmwf/widgets/gmwf_loading.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/design/components/app_toast.dart' as toast; // the app's notifications
 import 'dart:async';
 
@@ -118,7 +122,7 @@ class _BiometricDevicesPageState extends State<BiometricDevicesPage> {
     ]) {
       try {
         await LocalStorageService.ensureBoxOpen(b);
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'biometric_devices_page#1'); }
     }
     final branch = _pageBranch;
     unawaited(ZkTecoNetworkService.syncBiometricDevicesFromFirestore(branchId: branch.isEmpty ? null : branch).then((_) => _refresh()));
@@ -185,7 +189,7 @@ class _BiometricDevicesPageState extends State<BiometricDevicesPage> {
   @override
   Widget build(BuildContext context) {
     final devicesBox = Hive.isBoxOpen(LocalStorageService.biometricDevicesBox) ? Hive.box(LocalStorageService.biometricDevicesBox) : null;
-    if (devicesBox == null) return const Center(child: CircularProgressIndicator());
+    if (devicesBox == null) return const GmwfLoading(message: 'Loading devices…');
     return ValueListenableBuilder(
       valueListenable: DebouncedBoxListenable.shared(devicesBox),
       builder: (context, _, _) {
@@ -534,25 +538,29 @@ class _BiometricDevicesPageState extends State<BiometricDevicesPage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setS) => AlertDialog(
-          title: Text('Retire "${d.deviceName}"?'),
-          content: SizedBox(
+        builder: (ctx, setS) => GmwfDialog(
+          icon: GIcons.fingerprint,
+          tone: ctx.comfort.warning,
+          title: 'Retire "${d.deviceName}"?',
+          onClose: () => Navigator.pop(ctx, false),
+          body: SizedBox(
             width: 420,
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('The device stops being read. Nothing is deleted: its punches stay, and it can be brought back.',
                   style: GText.body2(ctx.comfort.textSecondary)),
               const SizedBox(height: Gsp.sp3),
-              DropdownButtonFormField<String>(
-                initialValue: reason,
-                decoration: const InputDecoration(labelText: 'Reason'),
+              GmwfSelect<String>(
+                label: 'Reason',
+                menuWidth: 300,
+                value: reason,
                 items: const [
-                  DropdownMenuItem(value: 'Not used any more', child: Text('Not used any more')),
-                  DropdownMenuItem(value: 'Duplicate', child: Text('Duplicate (same device added twice)')),
-                  DropdownMenuItem(value: 'Broken / replaced', child: Text('Broken / replaced')),
-                  DropdownMenuItem(value: 'Added by mistake', child: Text('Added by mistake')),
-                  DropdownMenuItem(value: 'Other', child: Text('Other')),
+                  GmwfSelectItem('Not used any more', 'Not used any more'),
+                  GmwfSelectItem('Duplicate', 'Duplicate (same device added twice)'),
+                  GmwfSelectItem('Broken / replaced', 'Broken / replaced'),
+                  GmwfSelectItem('Added by mistake', 'Added by mistake'),
+                  GmwfSelectItem('Other', 'Other'),
                 ],
-                onChanged: (v) => setS(() => reason = v ?? reason),
+                onChanged: (v) => setS(() => reason = v),
               ),
               if (reason == 'Other') ...[
                 const SizedBox(height: Gsp.sp2),
@@ -562,7 +570,7 @@ class _BiometricDevicesPageState extends State<BiometricDevicesPage> {
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Retire')),
+            GmwfPrimaryButton(label: 'Retire', onPressed: () => Navigator.pop(ctx, true)),
           ],
         ),
       ),
@@ -821,20 +829,19 @@ class _BiometricDevicesPageState extends State<BiometricDevicesPage> {
     final ctl = TextEditingController(text: r.cred?.biometricPin ?? '');
     final pin = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('PIN for ${r.name}'),
-        content: SizedBox(
-          width: 360,
-          child: TextField(
-            controller: ctl,
-            autofocus: true,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(labelText: 'PIN (the User ID on the device)'),
-          ),
+      builder: (ctx) => GmwfDialog(
+        icon: GIcons.fingerprint,
+        title: 'PIN for ${r.name}',
+        maxWidth: 400,
+        body: TextField(
+          controller: ctl,
+          autofocus: true,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(labelText: 'PIN (the User ID on the device)'),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, ctl.text.trim()), child: const Text('Save')),
+          GmwfPrimaryButton(label: 'Save', onPressed: () => Navigator.pop(ctx, ctl.text.trim())),
         ],
       ),
     );
@@ -854,16 +861,11 @@ class _BiometricDevicesPageState extends State<BiometricDevicesPage> {
   }
 
   Future<void> _unlink(BiometricCredential cr) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Unlink PIN ${cr.biometricPin}?'),
-        content: Text('${cr.entityName} will have no PIN. Their past attendance stays.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Unlink')),
-        ],
-      ),
+    final ok = await confirmGmwf(
+      context,
+      title: 'Unlink PIN ${cr.biometricPin}?',
+      message: '${cr.entityName} will have no PIN. Their past attendance stays.',
+      confirmLabel: 'Unlink',
     );
     if (ok != true) return;
     await ZkTecoNetworkService.deleteBiometricCredential(cr.entityId, branchId: cr.branchId);
@@ -884,9 +886,11 @@ class _BiometricDevicesPageState extends State<BiometricDevicesPage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setS) => AlertDialog(
-          title: Text('Who is PIN $pin?'),
-          content: SizedBox(
+        builder: (ctx, setS) => GmwfDialog(
+          icon: GIcons.fingerprint,
+          title: 'Who is PIN $pin?',
+          onClose: () => Navigator.pop(ctx, false),
+          body: SizedBox(
             width: 440,
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('Their waiting punches are recorded as soon as you link the PIN.', style: GText.body2(ctx.comfort.textSecondary)),
@@ -908,7 +912,7 @@ class _BiometricDevicesPageState extends State<BiometricDevicesPage> {
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-            FilledButton(onPressed: chosen == null ? null : () => Navigator.pop(ctx, true), child: const Text('Link PIN')),
+            GmwfPrimaryButton(label: 'Link PIN', onPressed: chosen == null ? null : () => Navigator.pop(ctx, true)),
           ],
         ),
       ),

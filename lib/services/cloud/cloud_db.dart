@@ -1,3 +1,4 @@
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -163,7 +164,7 @@ class CloudDb {
     if (FirebaseAuth.instance.currentUser == null) {
       try {
         await FirebaseSessionGuard.ensureSession(reason: 'cloud_db_auth').timeout(const Duration(seconds: 8));
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'cloud_db#1'); }
     }
     final snap = await sdk
         .collection(cleanCol)
@@ -247,7 +248,7 @@ class CloudDb {
           Hive.box('app_flags').get('cloud_upload_transport')?.toString() == 'sdk') {
         return false;
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'cloud_db#2'); }
     return true;
   }
 
@@ -304,7 +305,7 @@ class CloudDb {
           return role == 'parent' || role == 'guardian';
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'cloud_db#3'); }
     return false;
   }
 
@@ -505,7 +506,7 @@ class CloudDb {
         if (values is! List) return false;
         return values.any((v) => v is Map && v['stringValue']?.toString() == id);
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'cloud_db#4'); }
     return null;
   }
 
@@ -534,7 +535,7 @@ class CloudDb {
         final v = fields is Map ? fields[field] : null;
         return (true, v is Map ? v['stringValue']?.toString() : null);
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'cloud_db#5'); }
     return null;
   }
 
@@ -589,12 +590,12 @@ class CloudDb {
       try {
         await FirebaseSessionGuard.ensureSession(reason: 'cloud_db_auth').timeout(const Duration(seconds: 6));
         user = FirebaseAuth.instance.currentUser;
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'cloud_db#6'); }
       if (user == null) {
         try {
           await FirebaseAuth.instance.signInAnonymously().timeout(const Duration(seconds: 4));
           user = FirebaseAuth.instance.currentUser;
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'cloud_db#7'); }
       }
     }
     if (user == null) return const {};
@@ -609,7 +610,7 @@ class CloudDb {
     if (FirebaseAuth.instance.currentUser == null) {
       try {
         await FirebaseSessionGuard.ensureSession(reason: 'cloud_db_auth').timeout(const Duration(seconds: 8));
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'cloud_db#8'); }
     }
     if (writes.length == 1) {
       await _sdkOp(writes.single, null).timeout(const Duration(seconds: 20));
@@ -903,7 +904,7 @@ class _RestError {
         statusName = (e['status'] ?? '').toString();
         message = (e['message'] ?? message).toString();
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'cloud_db#9'); }
     final code = _codes[statusName] ??
         switch (status) {
           400 => 'invalid-argument',

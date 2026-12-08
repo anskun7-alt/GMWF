@@ -1,5 +1,6 @@
 // lib/services/local_storage_service.dart
 
+import 'package:gmwf/utils/quiet_log.dart';
 import '../utils/ui_stall_monitor.dart';
 import 'busy_status.dart';
 import 'branch_desk_settings.dart';
@@ -133,7 +134,7 @@ class LocalStorageService {
           return b.toString().trim().toLowerCase();
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'local_storage_service#1'); }
     return null;
   }
 
@@ -169,7 +170,7 @@ class LocalStorageService {
     }
     try {
       if (Hive.isBoxOpen('app_settings')) await Hive.box('app_settings').delete('pending_exception_$requestId');
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'local_storage_service#2'); }
   }
 
   /// Whether this PC already knows [requestId] as decided.
@@ -291,7 +292,7 @@ class LocalStorageService {
       if (box.get(reqId) is! Map) {
         await box.put(reqId, {'id': reqId, 'branchId': branchId, 'status': 'pending'});
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'local_storage_service#3'); }
     await markLocalRequestDecided(reqId, 'acknowledged', fields: {'acknowledgedAt': nowIso});
     // Tell the other desks (they kept showing the alert) and the LAN server, which uploads it.
     try {
@@ -300,7 +301,7 @@ class LocalStorageService {
         branchId: branchId,
         data: {'id': reqId, 'requestId': reqId, 'branchId': branchId, 'acknowledgedAt': nowIso},
       ));
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'local_storage_service#4'); }
     // A desk linked to the LAN does not upload: the server does, from the message above.
     if (LanFirestoreGate.isLanDesk) return;
     await enqueueSync({
@@ -832,7 +833,7 @@ class LocalStorageService {
       try {
         await ensureBoxOpen<dynamic>(name);
         if (Hive.isBoxOpen(name)) _noteOpened(name);
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'local_storage_service#5'); }
     }
     return !coreStorageLocked;
   }
@@ -1345,7 +1346,7 @@ class LocalStorageService {
     try {
       final d = (raw as dynamic)?.toDate();
       if (d is DateTime) return d;
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'local_storage_service#6'); }
     return DateTime.tryParse(raw?.toString() ?? '');
   }
 
@@ -1361,7 +1362,7 @@ class LocalStorageService {
         try {
           final t = (raw as dynamic)?.toDate();
           if (t is DateTime) d = t;
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'local_storage_service#7'); }
         d ??= DateTime.tryParse(raw?.toString() ?? '');
       }
       if (d != null && (best == null || d.isAfter(best))) best = d;
@@ -1582,7 +1583,7 @@ class LocalStorageService {
       if (fixed > 0) {
         try {
           await box.compact();
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'local_storage_service#8'); }
       }
     }
     if (fixed > 0) debugPrint('[LocalStorageService] Flattened $fixed nested prescription copies');
@@ -2282,26 +2283,26 @@ class LocalStorageService {
       if (roleUsesBox(entriesBox)) {
         try {
           await purgePhantomUnknownTokens('karachi');
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'local_storage_service#9'); }
 
         try {
           await purgeStressTestLeftovers();
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'local_storage_service#10'); }
 
         try {
           await sanitizeLocalEntriesCasingAndUnknowns('default');
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'local_storage_service#11'); }
       }
 
       try {
         if (Hive.isBoxOpen('app_flags')) {
           await Hive.box('app_flags').put('serials_unified_v2', true);
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'local_storage_service#12'); }
 
       try {
         await purgeDuplicateSyncQueue();
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'local_storage_service#13'); }
 
       try {
         if (Hive.isBoxOpen(prescriptionsBox)) {
@@ -2317,7 +2318,7 @@ class LocalStorageService {
             await pBox.delete(k);
           }
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'local_storage_service#14'); }
 
       healLegacyHistoricalData().ignore();
       purgeBloatedSyncQueue().ignore();
@@ -2342,7 +2343,7 @@ class LocalStorageService {
         if (Hive.isBoxOpen(name)) {
           await Hive.box(name).compact();
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'local_storage_service#15'); }
     }
     debugPrint('[LocalStorageService] All Hive boxes compacted.');
   }
@@ -2473,7 +2474,7 @@ class LocalStorageService {
     if (value is int && value > 0) {
       try {
         return DateTime.fromMillisecondsSinceEpoch(value).toLocal();
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'local_storage_service#16'); }
     }
     if (value is String) {
       final s = value.trim();
@@ -2493,7 +2494,7 @@ class LocalStorageService {
         if (d != null && m != null && y != null && m >= 1 && m <= 12 && d >= 1 && d <= 31 && y >= 1900 && y <= 2100) {
           try {
             return DateTime(y, m, d);
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'local_storage_service#17'); }
         }
       }
 
@@ -2505,7 +2506,7 @@ class LocalStorageService {
         if (d != null && m != null && y != null && m >= 1 && m <= 12 && d >= 1 && d <= 31 && y >= 1900 && y <= 2100) {
           try {
             return DateTime(y, m, d);
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'local_storage_service#18'); }
         }
       }
 
@@ -2517,13 +2518,13 @@ class LocalStorageService {
         if (d != null && m != null && y != null && m >= 1 && m <= 12 && d >= 1 && d <= 31 && y >= 1900 && y <= 2100) {
           try {
             return DateTime(y, m, d);
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'local_storage_service#19'); }
         }
       }
 
       try {
         return DateFormat('dd MMM yyyy').parse(s);
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'local_storage_service#20'); }
     }
     return null;
   }
@@ -2534,7 +2535,7 @@ class LocalStorageService {
     final parsed = tryParseDob(value);
     if (parsed != null) return parsed;
     if (value is String) {
-      try { return DateTime.parse(value).toLocal(); } catch (_) {}
+      try { return DateTime.parse(value).toLocal(); } catch (e, st) { logQuiet(e, st, 'local_storage_service#21'); }
     }
     return DateTime.now();
   }
@@ -2807,7 +2808,7 @@ class LocalStorageService {
           }
         }
         await flags.put('last_purge_bloated_queue_ts', DateTime.now().toIso8601String());
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'local_storage_service#22'); }
     }
 
     int totalPurged = 0;
@@ -3638,7 +3639,7 @@ class LocalStorageService {
         if (!types.contains((v['type'] ?? '').toString())) continue;
         try {
           if (matches(v)) drop.add(key);
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'local_storage_service#23'); }
       }
       if (drop.isNotEmpty) await box.deleteAll(drop);
       return drop.length;
@@ -3929,7 +3930,7 @@ class LocalStorageService {
           for (final doc in bSnap.docs) {
             if (seenPaths.add(doc.reference.path)) allDocs.add(doc);
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'local_storage_service#24'); }
       } else if (allDocs.isEmpty) {
         // 3. Fallback to collectionGroup('users') only if root collection returned zero users
         try {
@@ -3942,7 +3943,7 @@ class LocalStorageService {
           for (final doc in groupSnap.docs) {
             if (seenPaths.add(doc.reference.path)) allDocs.add(doc);
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'local_storage_service#25'); }
       }
 
       // 4. One copy per account. The main record users/<uid> decides; a branch copy is used
@@ -4848,7 +4849,7 @@ class LocalStorageService {
             }
           }
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'local_storage_service#26'); }
 
       // Save offline credentials
       await OfflineAuthService.saveCredentials(
@@ -4966,7 +4967,7 @@ class LocalStorageService {
           }
         }
         await flags.put('last_accounts_sanitized_timestamp', DateTime.now().toIso8601String());
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'local_storage_service#27'); }
     }
 
     try {
@@ -5033,7 +5034,7 @@ class LocalStorageService {
               }
             }
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'local_storage_service#28'); }
       }
 
       summary['totalScanned'] = rawRecords.length;
@@ -6095,7 +6096,7 @@ class LocalStorageService {
           return Map<String, dynamic>.from(data);
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'local_storage_service#29'); }
     return {};
   }
 
@@ -6112,7 +6113,7 @@ class LocalStorageService {
           if (role != null && role.isNotEmpty && role != 'unknown') return role.toLowerCase().trim();
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'local_storage_service#30'); }
     return 'staff';
   }
 
@@ -6354,8 +6355,13 @@ class LocalStorageService {
     final existing = box.get(key) ?? existingPre;
 
     if (isFromSync) {
-      // A copy from another PC / the cloud never brings back a deleted patient.
-      if (PatientRecordRules.isDeleted(key) || PatientRecordRules.isDeleted(preKey)) return;
+      // A copy from another PC / the cloud never brings back a deleted patient — unless it
+      // carries a restore made after the delete (Patients › Restore deleted, 2026-12-08).
+      if (PatientRecordRules.isDeleted(key) || PatientRecordRules.isDeleted(preKey)) {
+        if (!PatientRecordRules.restoredSinceDelete(key, sanitized)) return;
+        await PatientRecordRules.undeleteLocally(key);
+        if (preKey != key) await PatientRecordRules.undeleteLocally(preKey);
+      }
       // Its "not uploaded yet" flag belongs to the PC that sent it, not to this PC.
       sanitized.remove('pendingSync');
     } else if (PatientRecordRules.isDeleted(key)) {
@@ -6683,7 +6689,7 @@ class LocalStorageService {
             data: sanitized,
           ));
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'local_storage_service#31'); }
 
       // Enqueue Firestore sync and trigger immediate upload so cloud pulls don't revert the edit
       await enqueueSync({
@@ -6707,7 +6713,7 @@ class LocalStorageService {
     try {
       final box = await ensureBoxOpen(patientsBox);
       await box.delete(patientId);
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'local_storage_service#32'); }
   }
 
   /// A patient deleted HERE (2026-12-03): on the shared deleted list (every spelling of the
@@ -6719,7 +6725,7 @@ class LocalStorageService {
     try {
       final box = await ensureBoxOpen(patientsBox);
       await box.deleteAll(variants);
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'local_storage_service#33'); }
     await removeQueuedSyncItems(
       types: const {'save_patient'},
       matches: (item) {
@@ -6734,7 +6740,7 @@ class LocalStorageService {
         branchId: branchId,
         data: {'patientId': patientId},
       ));
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'local_storage_service#34'); }
   }
 
   /// [fromSync]: the delete came from another PC over the LAN: remembered and applied here,
@@ -7069,10 +7075,15 @@ class LocalStorageService {
           await PatientRecordRules.markDeletedLocally([key, if (rawId != null) rawId]);
           continue;
         }
-        // Deleted on some PC (shared list): not brought back by a copy that is still live.
+        // Deleted on some PC (shared list): not brought back by a copy that is still live —
+        // unless the cloud copy carries a restore made after the delete (2026-12-08).
         if (PatientRecordRules.isDeleted(key)) {
-          await box.delete(key);
-          continue;
+          if (PatientRecordRules.restoredSinceDelete(key, s)) {
+            await PatientRecordRules.undeleteLocally(key);
+          } else {
+            await box.delete(key);
+            continue;
+          }
         }
         s['patientId'] = key;
         // A cloud copy IS uploaded. Its pendingSync came from another PC's copy written
@@ -7140,7 +7151,7 @@ class LocalStorageService {
             flagsBox.put('patient_synced_$k', true);
           }
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'local_storage_service#35'); }
     }
     await box.flush();
   }
@@ -7349,7 +7360,7 @@ class LocalStorageService {
           }
         }
         await flags.put('last_heal_patient_cnics_ts', DateTime.now().toIso8601String());
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'local_storage_service#36'); }
     }
 
     int healed = 0;
@@ -7966,7 +7977,7 @@ class LocalStorageService {
         }
         _reversedCache = out;
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'local_storage_service#37'); }
     return out;
   }
 
@@ -7982,7 +7993,7 @@ class LocalStorageService {
       _reversedCache = map;
       await box.put(_reversedKey, map);
       _localEntriesCache.clear();
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'local_storage_service#38'); }
   }
 
   /// Serials reversed in the last 3 days (upper-case, without branch prefix). Number
@@ -8052,7 +8063,7 @@ class LocalStorageService {
             break;
           }
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'local_storage_service#39'); }
       if (!matchedConfiguredCamp) {
         final activeCamp = CampSessionService.getActiveCamp();
         if (activeCamp != null && activeCamp.isNotEmpty && activeCamp != 'all') {
@@ -8120,7 +8131,7 @@ class LocalStorageService {
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'local_storage_service#40'); }
 
     // If still missing, check dispensaryBox for existing patient details
     if (existingExactMap == null && Hive.isBoxOpen(dispensaryBox)) {
@@ -8142,7 +8153,7 @@ class LocalStorageService {
             break;
           }
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'local_storage_service#41'); }
     }
 
     // 1. Preserve original createdAt from existing entry
@@ -8564,7 +8575,7 @@ class LocalStorageService {
           sanitized['doctorId'] = existingExact['doctorId'];
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'local_storage_service#42'); }
 
     // Check dispensaryBox to ensure dispensed status is never lost
     try {
@@ -8584,7 +8595,7 @@ class LocalStorageService {
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'local_storage_service#43'); }
 
     // 2. Check if a local prescription already exists in prescriptionsBox for this exact token scope
     try {
@@ -8623,7 +8634,7 @@ class LocalStorageService {
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'local_storage_service#44'); }
 
     // Echo prevention rule: lanPushSig is ONLY stamped on data arriving from the LAN server.
     // Any local save/edit that did not explicitly pass lanPushSig must strip any stale lanPushSig
@@ -8667,7 +8678,7 @@ class LocalStorageService {
       if (oldKey.toString().contains('-COLLISION-')) continue;
       try {
         await eBox.delete(oldKey);
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'local_storage_service#45'); }
     }
     await eBox.flush();
     invalidateLocalEntriesCache();
@@ -9028,7 +9039,7 @@ class LocalStorageService {
           debugPrint('[LocalStorageService] 🩹 Repaired session from $currentSess to $correctSess for $k');
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'local_storage_service#46'); }
   }
 
   /// Comprehensively heals legacy historical data (attendance, patients, entries, prescriptions)
@@ -9465,7 +9476,7 @@ class LocalStorageService {
     if (targetKey != canonicalKey && !targetKey.toString().contains('-COLLISION-')) {
       try {
         await box.delete(targetKey);
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'local_storage_service#47'); }
     }
   }
 
@@ -9615,7 +9626,7 @@ class LocalStorageService {
           }
         }
         await flags.put('last_purge_phantom_tokens_ts', DateTime.now().toIso8601String());
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'local_storage_service#48'); }
     }
 
     int purged = 0;
@@ -10669,7 +10680,7 @@ class LocalStorageService {
             }
           }
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'local_storage_service#49'); }
     }
 
     final nowIso = DateTime.now().toIso8601String();
@@ -10737,7 +10748,7 @@ class LocalStorageService {
             }
           }
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'local_storage_service#50'); }
     }
 
     // Prune legacy redundant keys to prevent duplicate entries
@@ -10745,7 +10756,7 @@ class LocalStorageService {
       if (oldKey.toString().trim() != canonicalKey) {
         try {
           await box.delete(oldKey);
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'local_storage_service#51'); }
       }
     }
 
@@ -10773,7 +10784,7 @@ class LocalStorageService {
         },
       });
       SyncService().triggerUpload();
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'local_storage_service#52'); }
   }
 
   static Map<String, dynamic>? getLocalPrescription(
@@ -11026,7 +11037,7 @@ class LocalStorageService {
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'local_storage_service#53'); }
 
     // 2. Scoped & direct key lookups in prescriptionsBox with strict branch/date/patient validation
     final box = DispensaryArchive.readerFor(pBoxName);
@@ -11116,7 +11127,7 @@ class LocalStorageService {
           await box.delete(k);
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'local_storage_service#54'); }
   }
 
   static Map<String, dynamic>? getLocalPrescriptionByCnic(
@@ -11423,7 +11434,7 @@ class LocalStorageService {
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'local_storage_service#55'); }
     return null;
   }
 
@@ -11521,7 +11532,7 @@ class LocalStorageService {
       try {
         logData['id'] = id;
         logData['createdAt'] ??= DateTime.now().toIso8601String();
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'local_storage_service#56'); }
       final key = 'inv_log_$id';
       await box.put(key, sanitize({
         ...logData,
@@ -11916,7 +11927,7 @@ class LocalStorageService {
               }
             }
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'local_storage_service#57'); }
       }
     }
 
@@ -11926,7 +11937,7 @@ class LocalStorageService {
           // An SDK write only completes once the server acknowledges it; offline it never would.
           await docRef.delete().timeout(const Duration(seconds: 8));
           debugPrint('[LocalStorage] 🧹 Cleaned duplicate lowercase doc from Firestore: ${docRef.path}');
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'local_storage_service#58'); }
       }
 
       const terminalStatuses = ['completed', 'dispensed', 'cancelled', 'rejected'];
@@ -13208,7 +13219,7 @@ class LocalStorageService {
                   await fs.collection('branches').doc(b).collection('patients').doc(rawDocId).delete();
                   stats['remoteDocsDeleted'] = (stats['remoteDocsDeleted'] ?? 0) + 1;
                 }
-              } catch (_) {}
+              } catch (e, st) { logQuiet(e, st, 'local_storage_service#59'); }
             }
           }
         }
@@ -13391,7 +13402,7 @@ class LocalStorageService {
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'local_storage_service#60'); }
 
     try {
       if (Hive.isBoxOpen(tokenExceptionsBox)) {
@@ -13406,7 +13417,7 @@ class LocalStorageService {
           'requestId': requestId,
         });
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'local_storage_service#61'); }
 
     // Also clear from issued_token_keys so idempotency check does not block
     try {
@@ -13415,7 +13426,7 @@ class LocalStorageService {
         await Hive.box('issued_token_keys').delete(idempotencyKey);
         await Hive.box('issued_token_keys').delete('${branchId}_${patientId}_$today');
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'local_storage_service#62'); }
 
     // Clear medicine restriction as well
     await clearMedicineRestriction(normBranch, patientId);
@@ -13437,7 +13448,7 @@ class LocalStorageService {
           return !used;
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'local_storage_service#63'); }
     return false;
   }
 
@@ -13459,7 +13470,7 @@ class LocalStorageService {
           debugPrint('[LocalStorage] 🎟️ Token exception consumed for $normPid on $today');
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'local_storage_service#64'); }
   }
 
   /// Gets the token exception details for a patient
@@ -13474,7 +13485,7 @@ class LocalStorageService {
         final val = Hive.box(tokenExceptionsBox).get(key);
         if (val is Map) return Map<String, dynamic>.from(val);
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'local_storage_service#65'); }
     return null;
   }
 
@@ -13639,7 +13650,7 @@ class LocalStorageService {
     final suffix = box.get('terminal_suffix')?.toString() ?? '';
     if (suffix.isEmpty) {
       String dev = 'dev_unknown';
-      try { dev = await PreLoginSecurityService.getDeviceId(); } catch (_) {}
+      try { dev = await PreLoginSecurityService.getDeviceId(); } catch (e, st) { logQuiet(e, st, 'local_storage_service#66'); }
       if (dev == 'dev_unknown') dev = '${DateTime.now().microsecondsSinceEpoch}';
       var h = 0;
       for (final c in dev.codeUnits) {

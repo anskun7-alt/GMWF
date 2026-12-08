@@ -5,6 +5,7 @@
 // Books are never deleted (unlist / relist). Covers, member profiles and loan
 // rules (limits, overdue block, due-date range, fines) live in ../library/.
 
+import 'package:gmwf/widgets/gmwf_loading.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -54,7 +55,7 @@ class _SchoolLibraryViewState extends State<SchoolLibraryView> {
       future: _ready,
       builder: (context, snap) {
         if (snap.connectionState != ConnectionState.done) {
-          return const Center(child: CircularProgressIndicator());
+          return const GmwfLoading(message: 'Loading the library…');
         }
         final boxes = SchoolLibraryService.watchedBoxes.where(Hive.isBoxOpen).map((b) => DebouncedBoxListenable.shared(Hive.box(b)));
         return ListenableBuilder(

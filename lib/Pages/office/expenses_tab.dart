@@ -9,6 +9,8 @@
 // Data, totals, saving, voiding and sync are unchanged. Colours come from
 // context.comfort only.
 
+import 'package:gmwf/widgets/sync_state_chip.dart';
+import 'package:gmwf/widgets/gmwf_empty_state.dart';
 import 'package:gmwf/services/branch_lock.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf/utils/debounced_box_listenable.dart';
@@ -16,6 +18,8 @@ import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:gmwf/widgets/erp/office_erp.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:flutter/services.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:intl/intl.dart';
@@ -236,26 +240,18 @@ class _ExpensesTabState extends State<ExpensesTab> {
                       // Category Dropdown Container
                       Padding(
                         padding: const EdgeInsets.only(bottom: 10),
-                        child: DropdownButtonHideUnderline(
-                          child: DropdownButtonFormField<String>(
-                            initialValue: selectedCategory,
-                            decoration: InputDecoration(
-                              labelText: 'Category',
-                              prefixIcon: Icon(_getCategoryIcon(selectedCategory), color: dialogCtx.comfort.brand, size: 18),
-                            ),
-                            items: _categories.map((cat) {
-                              return DropdownMenuItem<String>(
-                                value: cat,
-                                child: Text(cat),
-                              );
-                            }).toList(),
+                        child: Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: GmwfSelect<String>(
+                            label: 'Category',
+                            icon: _getCategoryIcon(selectedCategory),
+                            value: selectedCategory,
+                            items: [for (final cat in _categories) GmwfSelectItem(cat, cat, icon: _getCategoryIcon(cat))],
                             onChanged: (val) {
-                              if (val != null) {
-                                setDialogState(() {
-                                  selectedCategory = val;
-                                  isOtherSelected = (val == 'Other');
-                                });
-                              }
+                              setDialogState(() {
+                                selectedCategory = val;
+                                isOtherSelected = (val == 'Other');
+                              });
                             },
                           ),
                         ),
@@ -369,24 +365,12 @@ class _ExpensesTabState extends State<ExpensesTab> {
       context: context,
       builder: (ctx) {
         final c = ctx.comfort;
-        return AlertDialog(
-          title: Row(
-            children: [
-              Container(
-                width: 32,
-                height: 32,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: c.danger.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(Icons.block_rounded, color: c.danger, size: 18),
-              ),
-              const SizedBox(width: 12),
-              const Expanded(child: Text('Void Expense')),
-            ],
-          ),
-          content: ConstrainedBox(
+        return GmwfDialog(
+          icon: Icons.block_rounded,
+          tone: c.danger,
+          title: 'Void Expense',
+          scrollBody: false,
+          body: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 420),
             child: SingleChildScrollView(
               child: Column(
@@ -413,8 +397,9 @@ class _ExpensesTabState extends State<ExpensesTab> {
               onPressed: () => Navigator.pop(ctx),
               child: const Text('Cancel'),
             ),
-            FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: c.danger, foregroundColor: c.onBrand),
+            GmwfPrimaryButton(
+              label: 'Void Record',
+              danger: true,
               onPressed: () async {
                 final reason = reasonCtrl.text.trim();
                 if (reason.isEmpty) {
@@ -449,7 +434,6 @@ class _ExpensesTabState extends State<ExpensesTab> {
                   }
                 }
               },
-              child: const Text('Void Record', style: TextStyle(fontWeight: FontWeight.bold)),
             ),
           ],
         );
@@ -836,9 +820,7 @@ class _ExpensesTabState extends State<ExpensesTab> {
         _statusChip(r),
         OfficeErpChip(r.categoryDisplay),
         if (!r.isVoided)
-          r.syncStatus == 'synced'
-              ? OfficeErpChip('Uploaded', color: c.success, icon: Icons.cloud_done)
-              : OfficeErpChip('Waiting to upload', color: c.warning, icon: Icons.cloud_upload),
+          SyncStateChip.forRecord({'syncStatus': r.syncStatus}),
       ],
       actions: [
         if (!r.isVoided && _canVoid)
@@ -875,19 +857,13 @@ class _ExpensesTabState extends State<ExpensesTab> {
   }
 
   Widget _emptyState() {
-    final c = context.comfort;
-    return Center(
+    return const Center(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(Gsp.sp5),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.wallet_outlined, size: 52, color: c.textMuted),
-            const SizedBox(height: Gsp.sp3),
-            Text('No expenses logged for this day', textAlign: TextAlign.center, style: GText.body1Bold(c.textPrimary)),
-            const SizedBox(height: Gsp.sp1),
-            Text('Use "Add" to log a spend', textAlign: TextAlign.center, style: GText.body2(c.textSecondary)),
-          ],
+        child: GmwfEmptyState(
+          illustration: GEmptyIllustrationKind.finance,
+          title: 'No expenses logged for this day',
+          message: 'Use "Add" to log a spend.',
+          compact: true,
         ),
       ),
     );

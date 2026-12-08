@@ -1,9 +1,11 @@
 // lib/widgets/media_upload_tile.dart
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:io';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
 import '../services/image_upload_service.dart';
 
 /// Centralized Reusable Media Upload & Preview Tile.
@@ -86,24 +88,12 @@ class _MediaUploadTileState extends State<MediaUploadTile> {
 
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Row(
-          children: [
-            Container(
-              width: 32,
-              height: 32,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: ctx.comfort.brand.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Icon(widget.icon, color: ctx.comfort.brand, size: 18),
-            ),
-            const SizedBox(width: 12),
-            Expanded(child: Text(widget.label)),
-          ],
-        ),
-        content: ConstrainedBox(
+      builder: (ctx) => GmwfDialog(
+        icon: widget.icon,
+        title: widget.label,
+        maxWidth: 548,
+        scrollBody: false,
+        body: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 500, maxHeight: 400),
           child: Center(
             child: _buildPreviewImage(),
@@ -167,7 +157,7 @@ class _MediaUploadTileState extends State<MediaUploadTile> {
           ),
         );
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'media_upload_tile#1'); }
 
     return Icon(widget.icon, size: 28, color: context.comfort.brand);
   }

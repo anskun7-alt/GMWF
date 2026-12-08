@@ -7,6 +7,7 @@
 // way new medicines enter the proforma (Update Stock's Register New and Add Medicine open it).
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:flutter/services.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 
@@ -376,12 +377,15 @@ class _ProformaAddMedicineWizardState extends State<_ProformaAddMedicineWizard> 
               const SizedBox(width: Gsp.sp2),
               SizedBox(
                 width: 110,
-                child: DropdownButtonFormField<String>(
-                  initialValue: d.unit,
-                  isDense: true,
-                  decoration: const InputDecoration(labelText: 'Unit', isDense: true),
-                  items: [for (final u in ProformaBranchAccess.doseUnits) DropdownMenuItem(value: u, child: Text(u))],
-                  onChanged: (v) => setState(() => d.unit = v ?? d.unit),
+                child: GmwfSelect<String>(
+                  label: 'Unit',
+                  showLabel: false,
+                  value: d.unit,
+                  expand: true,
+                  height: 44,
+                  menuWidth: 180,
+                  items: [for (final u in ProformaBranchAccess.doseUnits) GmwfSelectItem(u, u)],
+                  onChanged: (v) => setState(() => d.unit = v),
                 ),
               ),
               const SizedBox(width: Gsp.sp2),

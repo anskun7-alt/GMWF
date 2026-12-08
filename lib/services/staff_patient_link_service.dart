@@ -1,5 +1,6 @@
 // lib/services/staff_patient_link_service.dart
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
@@ -280,7 +281,7 @@ class StaffPatientLinkService {
         Map<String, dynamic>? archived;
         try {
           archived = await getPatientForStaffAsync(cnic: cnic, name: name);
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'staff_patient_link_service#1'); }
         if (!context.mounted) return;
         _pushStaffHistory(context, effectiveBranch, archived, name: name, cnic: cnic, role: role);
       }());

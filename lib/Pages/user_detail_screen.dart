@@ -1,9 +1,14 @@
 // lib/pages/user_detail_screen.dart — Role-Theme Aware
 
+import 'package:gmwf/widgets/gmwf_loading.dart';
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/branch_records.dart';
 import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
+import 'package:gmwf/widgets/photo_viewer.dart';
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:gmwf/widgets/erp/office_erp.dart';
@@ -110,7 +115,7 @@ class _UserDetailScreenState extends State<UserDetailScreen>
             email: cleanEmail,
             password: cleanPass,
           ).timeout(const Duration(seconds: 2));
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'user_detail_screen#1'); }
       }
 
       if (creds == null || creds.user == null) {
@@ -122,7 +127,7 @@ class _UserDetailScreenState extends State<UserDetailScreen>
             email: cleanEmail,
             password: createPw,
           ).timeout(const Duration(seconds: 3));
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'user_detail_screen#2'); }
       }
 
       final user = creds?.user;
@@ -145,7 +150,7 @@ class _UserDetailScreenState extends State<UserDetailScreen>
       if (secondaryApp != null) {
         try {
           await secondaryApp.delete().timeout(const Duration(seconds: 1));
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'user_detail_screen#3'); }
       }
     }
   }
@@ -227,7 +232,7 @@ class _UserDetailScreenState extends State<UserDetailScreen>
             final qMap = Map<String, dynamic>.from(qUid.docs.first.data());
             found = { ...(found ?? {}), ...qMap };
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'user_detail_screen#4'); }
       }
 
       if (found != null) {
@@ -294,7 +299,7 @@ class _UserDetailScreenState extends State<UserDetailScreen>
         setState(() =>
             branchName = doc.data()?['name'] as String? ?? widget.branchId);
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'user_detail_screen#5'); }
   }
 
   Future<bool> _checkPassword(RoleThemeData t) async {
@@ -313,86 +318,35 @@ class _UserDetailScreenState extends State<UserDetailScreen>
         }
 
         final c = ctx.comfort;
-        return Dialog(
-          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-          clipBehavior: Clip.antiAlias,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // Header
-                Container(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 14),
-                  decoration: BoxDecoration(
-                    border: Border(bottom: BorderSide(color: c.border)),
-                  ),
-                  child: Row(children: [
-                    Container(
-                      width: 32,
-                      height: 32,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                          color: c.brand.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(8)),
-                      child: Icon(Icons.lock_outline_rounded,
-                          color: c.brand, size: 18),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text('Admin Verification',
-                          style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w700,
-                              color: c.textPrimary)),
-                    ),
-                  ]),
-                ),
-                // Body
-                Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: TextField(
-                    controller: ctrl,
-                    obscureText: true,
-                    autofocus: true,
-                    style: TextStyle(fontSize: 14, color: c.textPrimary),
-                    decoration: const InputDecoration(
-                      hintText: 'Enter admin password',
-                      prefixIcon: Icon(Icons.password_rounded, size: 20),
-                    ),
-                    onSubmitted: (_) => onVerify(),
-                  ),
-                ),
-                // Footer
-                Container(
-                  width: double.infinity,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                  decoration: BoxDecoration(
-                    border: Border(top: BorderSide(color: c.border)),
-                  ),
-                  child: Wrap(
-                    alignment: WrapAlignment.end,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 12,
-                    runSpacing: 8,
-                    children: [
-                      TextButton(
-                        onPressed: () {
-                          Navigator.pop(ctx);
-                          completer.complete(false);
-                        },
-                        child: const Text('Cancel'),
-                      ),
-                      FilledButton(
-                        onPressed: onVerify,
-                        child: const Text('Verify'),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+        return GmwfDialog(
+          icon: Icons.lock_outline_rounded,
+          title: 'Admin Verification',
+          maxWidth: 420,
+          onClose: () {
+            Navigator.pop(ctx);
+            completer.complete(false);
+          },
+          body: TextField(
+            controller: ctrl,
+            obscureText: true,
+            autofocus: true,
+            style: TextStyle(fontSize: 14, color: c.textPrimary),
+            decoration: const InputDecoration(
+              hintText: 'Enter admin password',
+              prefixIcon: Icon(Icons.password_rounded, size: 20),
             ),
+            onSubmitted: (_) => onVerify(),
           ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.pop(ctx);
+                completer.complete(false);
+              },
+              child: const Text('Cancel'),
+            ),
+            GmwfPrimaryButton(label: 'Verify', onPressed: onVerify),
+          ],
         );
       },
     );
@@ -587,51 +541,11 @@ class _UserDetailScreenState extends State<UserDetailScreen>
 
           final c = ctx.comfort;
 
-          return Dialog(
-            clipBehavior: Clip.antiAlias,
-            insetPadding: const EdgeInsets.symmetric(
-                horizontal: 16, vertical: 24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 720),
-              child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // Header
-                Container(
-                  padding:
-                      const EdgeInsets.fromLTRB(20, 16, 12, 14),
-                  decoration: BoxDecoration(
-                    border: Border(bottom: BorderSide(color: c.border)),
-                  ),
-                  child: Row(children: [
-                    Container(
-                      width: 32,
-                      height: 32,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: c.brand.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Icon(Icons.edit_rounded, color: c.brand, size: 18),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                        child: Text('Edit User',
-                            style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
-                                color: c.textPrimary,
-                                fontWeight: FontWeight.w700))),
-                    IconButton(
-                      onPressed: () => Navigator.pop(ctx),
-                      icon: Icon(Icons.close_rounded,
-                          color: c.textSecondary),
-                    ),
-                  ]),
-                ),
-                // Form
-                Flexible(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(20),
-                    child: Form(
+          return GmwfDialog(
+            icon: GIcons.edit,
+            title: 'Edit User',
+            maxWidth: 720,
+            body: Form(
                       key: editKey,
                       child: Column(children: [
                         _editField(t, _usernameController,
@@ -740,26 +654,21 @@ class _UserDetailScreenState extends State<UserDetailScreen>
                               ? editedBranchId : (branchItems.isNotEmpty ? branchItems.first : editedBranchId);
                             return Padding(
                               padding: const EdgeInsets.only(bottom: 12),
-                              child: DropdownButtonFormField<String>(
-                                initialValue: effectiveBranch,
-                                isExpanded: true,
-                                icon: const Icon(Icons.keyboard_arrow_down_rounded),
-                                decoration: const InputDecoration(
-                                  labelText: 'Branch',
-                                  prefixIcon: Icon(Icons.location_city_rounded, size: 20),
-                                ),
-                                items: branchItems.map((id) => DropdownMenuItem(
-                                  value: id,
-                                  child: Text(branchLabels[id] ?? id, style: TextStyle(fontSize: 14, color: c.textPrimary)),
-                                )).toList(),
+                              child: GmwfSelect<String>(
+                                label: 'Branch',
+                                icon: Icons.location_city_rounded,
+                                value: effectiveBranch,
+                                hint: 'Choose…',
+                                expand: true,
+                                height: 44,
+                                menuWidth: 320,
+                                items: [for (final id in branchItems) GmwfSelectItem(id, branchLabels[id] ?? id)],
                                 onChanged: (v) {
-                                  if (v != null) {
-                                    setS(() {
-                                      editedBranchId = v;
-                                      // Clear camp selection when branch changes
-                                      editedDispensaryIds.clear();
-                                    });
-                                  }
+                                  setS(() {
+                                    editedBranchId = v;
+                                    // Clear camp selection when branch changes
+                                    editedDispensaryIds.clear();
+                                  });
                                 },
                               ),
                             );
@@ -930,27 +839,31 @@ class _UserDetailScreenState extends State<UserDetailScreen>
                                                           mainAxisSize: MainAxisSize.min,
                                                           crossAxisAlignment: CrossAxisAlignment.start,
                                                           children: [
-                                                            DropdownButtonFormField<String>(
+                                                            GmwfSelect<String>(
+                                                              label: 'Camp',
                                                               value: campOptions.contains(selectedCamp) ? selectedCamp : campOptions.first,
-                                                              decoration: const InputDecoration(labelText: 'Camp Facility'),
-                                                              items: campOptions.map((id) => DropdownMenuItem(
-                                                                value: id,
-                                                                child: Text(CampSessionService.getCampLabel(id, editedBranchId)),
-                                                              )).toList(),
-                                                              onChanged: (v) => setInnerD(() => selectedCamp = v ?? campOptions.first),
+                                                              expand: true,
+                                                              height: 44,
+                                                              menuWidth: 320,
+                                                              items: [
+                                                                for (final id in campOptions)
+                                                                  GmwfSelectItem(id, CampSessionService.getCampLabel(id, editedBranchId)),
+                                                              ],
+                                                              onChanged: (v) => setInnerD(() => selectedCamp = v),
                                                             ),
                                                             const SizedBox(height: 12),
-                                                            DropdownButtonFormField<String>(
+                                                            GmwfSelect<String>(
+                                                              label: 'Shift',
                                                               value: selectedSession,
-                                                              decoration: const InputDecoration(labelText: 'Mandatory Shift / Session'),
+                                                              expand: true,
+                                                              height: 44,
                                                               items: const [
-                                                                DropdownMenuItem(value: 'morning', child: Text('☀️ Morning')),
-                                                                DropdownMenuItem(value: 'evening', child: Text('🌅 Evening')),
-                                                                DropdownMenuItem(value: 'night', child: Text('🌙 Night')),
-                                                                DropdownMenuItem(value: 'all', child: Text('📑 All Sessions')),
+                                                                GmwfSelectItem('morning', '☀️ Morning'),
+                                                                GmwfSelectItem('evening', '🌅 Evening'),
+                                                                GmwfSelectItem('night', '🌙 Night'),
+                                                                GmwfSelectItem('all', '📑 All Sessions'),
                                                               ],
-                                                              onChanged: (v) {
-                                                                final val = v ?? 'morning';
+                                                              onChanged: (val) {
                                                                 setInnerD(() {
                                                                   selectedSession = val;
                                                                   updateDefaultsForSession(val);
@@ -1249,64 +1162,36 @@ class _UserDetailScreenState extends State<UserDetailScreen>
                               (f) => setS(() => _degreeFile = f)),
                       ]),
                     ),
-                  ),
-                ),
-                // Actions
-                Container(
-                  width: double.infinity,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                  decoration: BoxDecoration(
-                    border: Border(top: BorderSide(color: c.border)),
-                  ),
-                  child: Wrap(
-                      alignment: WrapAlignment.end,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 12,
-                      runSpacing: 8,
-                      children: [
-                    TextButton(
-                        onPressed: () => Navigator.pop(ctx),
-                        child: const Text('Cancel'),
-                    ),
-                    FilledButton.icon(
-                        icon: isSaving
-                            ? SizedBox(
-                                width: 14,
-                                height: 14,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: c.onBrand,
-                                ),
-                              )
-                            : const Icon(Icons.save_rounded, size: 18),
-                        label: Text(isSaving ? 'Saving...' : 'Save Changes'),
-                        onPressed: isSaving
-                            ? null
-                            : () async {
-                                setS(() => isSaving = true);
-                                try {
-                                  await _saveUser(ctx,
-                                      editKey, data, passCtrl, isDoctor,
-                                      pinController: pinController,
-                                      dispensaryIds: editedDispensaryIds,
-                                      campSchedule: editedSchedule,
-                                      canRegisterMedicine: editedCanRegisterMed,
-                                      editedBranchId: editedBranchId,
-                                      madrassaTeachingType: editedTeachingType,
-                                      madrassaSession: editedMadrassaSession);
-                                } finally {
-                                  if (ctx.mounted) {
-                                    setS(() => isSaving = false);
-                                  }
-                                }
-                              },
-                    ),
-                  ]),
-                ),
-              ],
-            ),
-            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              GmwfPrimaryButton(
+                label: 'Save Changes',
+                icon: Icons.save_rounded,
+                busy: isSaving,
+                busyLabel: 'Saving...',
+                onPressed: () async {
+                  setS(() => isSaving = true);
+                  try {
+                    await _saveUser(ctx,
+                        editKey, data, passCtrl, isDoctor,
+                        pinController: pinController,
+                        dispensaryIds: editedDispensaryIds,
+                        campSchedule: editedSchedule,
+                        canRegisterMedicine: editedCanRegisterMed,
+                        editedBranchId: editedBranchId,
+                        madrassaTeachingType: editedTeachingType,
+                        madrassaSession: editedMadrassaSession);
+                  } finally {
+                    if (ctx.mounted) {
+                      setS(() => isSaving = false);
+                    }
+                  }
+                },
+              ),
+            ],
           );
         },
       ),
@@ -1631,79 +1516,29 @@ class _UserDetailScreenState extends State<UserDetailScreen>
       context: context,
       builder: (ctx) {
         final c = ctx.comfort;
-        return Dialog(
-          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-          clipBehavior: Clip.antiAlias,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 14),
-                  decoration: BoxDecoration(
-                    border: Border(bottom: BorderSide(color: c.border)),
-                  ),
-                  child: Row(children: [
-                    Container(
-                      width: 32,
-                      height: 32,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                          color: c.danger.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(8)),
-                      child: Icon(Icons.delete_forever_rounded,
-                          color: c.danger, size: 18),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text('Delete User?',
-                          style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w700,
-                              color: c.textPrimary)),
-                    ),
-                  ]),
-                ),
-                Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Text(
-                      'Are you sure you want to delete this user profile? This action is permanent.',
-                      style: TextStyle(
-                          fontSize: 13,
-                          color: c.textSecondary,
-                          height: 1.4)),
-                ),
-                Container(
-                  width: double.infinity,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                  decoration: BoxDecoration(
-                    border: Border(top: BorderSide(color: c.border)),
-                  ),
-                  child: Wrap(
-                    alignment: WrapAlignment.end,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 12,
-                    runSpacing: 8,
-                    children: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(ctx, false),
-                        child: const Text('Cancel'),
-                      ),
-                      FilledButton(
-                        onPressed: () => Navigator.pop(ctx, true),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: c.danger,
-                          foregroundColor: c.onBrand,
-                        ),
-                        child: const Text('Delete'),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+        return GmwfDialog(
+          icon: GIcons.delete,
+          tone: c.danger,
+          title: 'Delete User?',
+          maxWidth: 420,
+          onClose: () => Navigator.pop(ctx, false),
+          body: Text(
+              'Are you sure you want to delete this user profile? This action is permanent.',
+              style: TextStyle(
+                  fontSize: 13,
+                  color: c.textSecondary,
+                  height: 1.4)),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
             ),
-          ),
+            GmwfPrimaryButton(
+              label: 'Delete',
+              danger: true,
+              onPressed: () => Navigator.pop(ctx, true),
+            ),
+          ],
         );
       },
     );
@@ -1759,7 +1594,7 @@ class _UserDetailScreenState extends State<UserDetailScreen>
           for (final doc in snap.docs) {
             await doc.reference.set(deletePayload, SetOptions(merge: true)).catchError((_) {});
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'user_detail_screen#6'); }
       }
 
       if (targetEmail.isNotEmpty) {
@@ -1768,7 +1603,7 @@ class _UserDetailScreenState extends State<UserDetailScreen>
           for (final doc in snap.docs) {
             await doc.reference.set(deletePayload, SetOptions(merge: true)).catchError((_) {});
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'user_detail_screen#7'); }
       }
 
       if (targetUid.isNotEmpty) {
@@ -1777,7 +1612,7 @@ class _UserDetailScreenState extends State<UserDetailScreen>
           for (final doc in snap.docs) {
             await doc.reference.set(deletePayload, SetOptions(merge: true)).catchError((_) {});
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'user_detail_screen#8'); }
       }
 
       try {
@@ -1799,7 +1634,7 @@ class _UserDetailScreenState extends State<UserDetailScreen>
             await doc.reference.set(deletePayload, SetOptions(merge: true)).catchError((_) {});
           }
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'user_detail_screen#9'); }
 
       SyncService().triggerUpload(urgent: true);
 
@@ -1860,7 +1695,7 @@ class _UserDetailScreenState extends State<UserDetailScreen>
     if (!Hive.isBoxOpen('local_users')) {
       return Scaffold(
         backgroundColor: c.background,
-        body: Center(child: CircularProgressIndicator(color: c.brand)),
+        body: GmwfLoading(message: 'Loading the user…'),
       );
     }
 
@@ -1887,7 +1722,7 @@ class _UserDetailScreenState extends State<UserDetailScreen>
             }
 
             if (merged.isEmpty && _isLoadingRemote) {
-              return _pageShell(context, child: Center(child: CircularProgressIndicator(color: c.brand)));
+              return _pageShell(context, child: GmwfLoading(message: 'Loading the user…'));
             }
 
             if (merged.isEmpty) {
@@ -2203,7 +2038,7 @@ class _UserDetailScreenState extends State<UserDetailScreen>
               ? 'Allowed to create branches and camps'
               : 'No longer allowed to create branches and camps',
         );
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'user_detail_screen#10'); }
       if (mounted) {
         setState(() {});
         _snack(allow ? 'Allowed to create branches and camps.' : 'No longer allowed to create branches and camps.',
@@ -2275,7 +2110,10 @@ class _UserDetailScreenState extends State<UserDetailScreen>
         );
 
     final avatar = GestureDetector(
-      onTap: () => _showEnlargedPhotoDialog(context, displayName, photoUrl, photoRole, t),
+      // A real photo opens in the app's one photo viewer; no photo keeps the old card.
+      onTap: () => (photoUrl != null && photoUrl.trim().isNotEmpty)
+          ? GmwfPhotoViewer.show(context, source: photoUrl.trim(), title: displayName)
+          : _showEnlargedPhotoDialog(context, displayName, photoUrl, photoRole, t),
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
         child: Tooltip(
@@ -2916,11 +2754,14 @@ class _UserDetailScreenState extends State<UserDetailScreen>
                 Row(
                   children: [
                     Expanded(
-                      child: DropdownButtonFormField<String>(
+                      child: GmwfSelect<String>(
+                        label: 'Department',
+                        showLabel: false,
                         value: selectedDept,
-                        decoration: const InputDecoration(labelText: 'Department'),
-                        items: depts.map((d) => DropdownMenuItem(value: d, child: Text(d, style: const TextStyle(fontSize: 12)))).toList(),
-                        onChanged: (val) { if (val != null) setDState(() => selectedDept = val); },
+                        expand: true,
+                        height: 44,
+                        items: [for (final d in depts) GmwfSelectItem(d, d)],
+                        onChanged: (val) => setDState(() => selectedDept = val),
                       ),
                     ),
                     const SizedBox(width: 10),
@@ -3152,7 +2993,7 @@ class _UserDetailScreenState extends State<UserDetailScreen>
           if (sDoc.exists && sDoc.data() != null) {
             return Map<String, dynamic>.from(sDoc.data()!);
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'user_detail_screen#11'); }
         return null;
       }();
 
@@ -3459,7 +3300,7 @@ class _UserDetailScreenState extends State<UserDetailScreen>
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'user_detail_screen#12'); }
     // Fallback to Firestore if Hive has no entries
     if (result.isEmpty) {
       try {
@@ -3474,7 +3315,7 @@ class _UserDetailScreenState extends State<UserDetailScreen>
             result.add({'id': id, 'name': (doc.data()['name'] ?? id).toString()});
           }
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'user_detail_screen#13'); }
     }
     // Always include current widget branchId as a minimum option
     if (widget.branchId.isNotEmpty && widget.branchId != 'global' && !seen.contains(widget.branchId)) {
@@ -3527,19 +3368,11 @@ class _UserDetailScreenState extends State<UserDetailScreen>
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
-      child: DropdownButtonFormField<String>(
-        initialValue: value,
-        hint: Text(label, style: const TextStyle(fontSize: 13)),
-        isExpanded: true,
-        icon: const Icon(Icons.keyboard_arrow_down_rounded),
-        decoration: InputDecoration(
-          prefixIcon: Icon(icon, size: 20),
-        ),
-        items: effectiveItems
-            .map((e) => DropdownMenuItem(
-                value: e,
-                child: Text(e, style: const TextStyle(fontSize: 14))))
-            .toList(),
+      child: GmwfSelectField<String>(
+        label: label,
+        value: value,
+        icon: icon,
+        items: [for (final e in effectiveItems) GmwfSelectItem(e, e)],
         onChanged: onChanged,
         validator: (v) => v == null ? 'Select $label' : null,
       ),
@@ -3552,17 +3385,14 @@ class _UserDetailScreenState extends State<UserDetailScreen>
     required List<Map<String, dynamic>> roles,
     required Function(String?) onChanged,
   }) {
-    Widget roleBadge(String text, Color color) => Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-          decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(6)),
-          child: Text(text,
-              style: TextStyle(
-                  fontSize: 10.5,
-                  color: color,
-                  fontWeight: FontWeight.w600)),
-        );
+    // The old coloured badge of a role, now the small second line in the menu.
+    String? roleBadge(String type) => switch (type) {
+          'crown' => 'Authority',
+          'shield' => 'Server',
+          'madrassa' => 'Madrassa',
+          'hybrid' => 'Hybrid',
+          _ => null,
+        };
 
     final effectiveRoles = List<Map<String, dynamic>>.from(roles);
     if (value != null && value.isNotEmpty && !effectiveRoles.any((r) => r['value'].toString().toLowerCase() == value.toLowerCase())) {
@@ -3576,63 +3406,21 @@ class _UserDetailScreenState extends State<UserDetailScreen>
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
-      child: DropdownButtonFormField<String>(
+      child: GmwfSelectField<String>(
+        label: 'System role',
+        hint: 'Assign System Role',
+        icon: Icons.admin_panel_settings_outlined,
         value: value,
-        icon: const Icon(Icons.keyboard_arrow_down_rounded),
-        isExpanded: true,
-        decoration: const InputDecoration(
-          labelText: 'Assign System Role',
-          prefixIcon: Icon(Icons.admin_panel_settings_outlined, size: 20),
-          errorStyle: TextStyle(fontSize: 11),
-        ),
-        selectedItemBuilder: (context) => effectiveRoles.map((role) {
-          final c = context.comfort;
-          return Row(
-            children: [
-              Icon(role['icon'] as IconData, color: c.textSecondary, size: 18),
-              const SizedBox(width: 10),
-              Text(role['label'] as String,
-                  style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: c.textPrimary)),
-            ],
-          );
-        }).toList(),
-        items: effectiveRoles.map((role) {
-          final type = role['type'] as String;
-          final isCrown = type == 'crown';
-          final isShield = type == 'shield';
-          final isMadrassa = type == 'madrassa';
-          final isHybrid = type == 'hybrid';
-
-          return DropdownMenuItem<String>(
-            value: role['value'] as String,
-            child: Builder(
-              builder: (itemCtx) {
-                final c = itemCtx.comfort;
-                return Row(
-                  children: [
-                    Icon(role['icon'] as IconData,
-                        color: c.textSecondary, size: 18),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(role['label'] as String,
-                          style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w500,
-                              color: c.textPrimary)),
-                    ),
-                    if (isCrown) roleBadge('Authority', c.brand),
-                    if (isShield) roleBadge('Server', c.info),
-                    if (isMadrassa) roleBadge('Madrassa', c.info),
-                    if (isHybrid) roleBadge('Hybrid', c.textSecondary),
-                  ],
-                );
-              },
+        menuWidth: 340,
+        items: [
+          for (final role in effectiveRoles)
+            GmwfSelectItem(
+              role['value'] as String,
+              role['label'] as String,
+              icon: role['icon'] as IconData,
+              subtitle: roleBadge(role['type'] as String),
             ),
-          );
-        }).toList(),
+        ],
         onChanged: onChanged,
         validator: (v) => v == null ? 'Role is mandatory' : null,
       ),
@@ -3726,60 +3514,13 @@ class _UserDetailScreenState extends State<UserDetailScreen>
               };
           final currentOpt = statusOptions.firstWhere((o) => o['key'] == selectedStatus, orElse: () => statusOptions[0]);
           final currentTone = toneOf(currentOpt['key']);
-          return Dialog(
-            insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-            clipBehavior: Clip.antiAlias,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 480),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // Header
-                  Container(
-                    padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
-                    decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          width: 32,
-                          height: 32,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: currentTone.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Icon(currentOpt['icon'] as IconData, color: currentTone, size: 18),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Madrassa Guardian Status',
-                                style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                'Update enrolment status for @${data['username'] ?? 'Guardian'}',
-                                style: TextStyle(fontSize: 12, color: c.textSecondary),
-                              ),
-                            ],
-                          ),
-                        ),
-                        IconButton(
-                          onPressed: () => Navigator.pop(ctx, false),
-                          icon: Icon(Icons.close_rounded, color: c.textSecondary),
-                        ),
-                      ],
-                    ),
-                  ),
-                  // Body
-                  Flexible(
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.all(20),
-                      child: Column(
+          return GmwfDialog(
+            icon: currentOpt['icon'] as IconData,
+            tone: currentTone,
+            title: 'Madrassa Guardian Status',
+            subtitle: 'Update enrolment status for @${data['username'] ?? 'Guardian'}',
+            onClose: () => Navigator.pop(ctx, false),
+            body: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text('Select Student / Guardian Status', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.textSecondary)),
@@ -3828,33 +3569,16 @@ class _UserDetailScreenState extends State<UserDetailScreen>
                           ),
                         ],
                       ),
-                    ),
-                  ),
-                  // Footer
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                    decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
-                    child: Wrap(
-                      alignment: WrapAlignment.end,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 12,
-                      runSpacing: 8,
-                      children: [
-                        TextButton(
-                          onPressed: () => Navigator.pop(ctx, false),
-                          child: const Text('Cancel'),
-                        ),
-                        FilledButton(
-                          onPressed: () => Navigator.pop(ctx, true),
-                          child: const Text('Update Status'),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancel'),
               ),
-            ),
+              GmwfPrimaryButton(
+                label: 'Update Status',
+                onPressed: () => Navigator.pop(ctx, true),
+              ),
+            ],
           );
         },
       ),
@@ -4015,7 +3739,7 @@ class _UserDetailScreenState extends State<UserDetailScreen>
     try {
       final label = RoleThemeScope.dataOf(context).roleLabel.toLowerCase().trim();
       if (label.isNotEmpty && label != 'overview' && label != 'system') return label;
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'user_detail_screen#14'); }
 
     final currentUser = FirebaseAuth.instance.currentUser;
     if (currentUser != null) {
@@ -4043,7 +3767,7 @@ class _UserDetailScreenState extends State<UserDetailScreen>
           if (r2.isNotEmpty) return r2;
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'user_detail_screen#15'); }
 
     try {
       final currentUid = FirebaseAuth.instance.currentUser?.uid;
@@ -4054,7 +3778,7 @@ class _UserDetailScreenState extends State<UserDetailScreen>
           if (r.isNotEmpty) return r;
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'user_detail_screen#16'); }
 
     return 'admin';
   }
@@ -4171,7 +3895,7 @@ class _UserDetailScreenState extends State<UserDetailScreen>
             for (final doc in snap.docs) {
               await doc.reference.set(deletePayload, SetOptions(merge: true)).catchError((_) {});
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'user_detail_screen#17'); }
         }
 
         if (targetEmail.isNotEmpty) {
@@ -4180,7 +3904,7 @@ class _UserDetailScreenState extends State<UserDetailScreen>
             for (final doc in snap.docs) {
               await doc.reference.set(deletePayload, SetOptions(merge: true)).catchError((_) {});
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'user_detail_screen#18'); }
         }
 
         if (targetUid.isNotEmpty) {
@@ -4189,12 +3913,12 @@ class _UserDetailScreenState extends State<UserDetailScreen>
             for (final doc in snap.docs) {
               await doc.reference.set(deletePayload, SetOptions(merge: true)).catchError((_) {});
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'user_detail_screen#19'); }
         }
 
         try {
           SyncService().triggerUpload(urgent: true);
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'user_detail_screen#20'); }
       }
 
       _snack('Account deleted successfully.', success: true);
@@ -4256,14 +3980,14 @@ class _UserDetailScreenState extends State<UserDetailScreen>
                   const SizedBox(height: 14),
                   Text('Reason for Revoking Access', style: TextStyle(color: ctx.comfort.textSecondary, fontSize: 12, fontWeight: FontWeight.w600)),
                   const SizedBox(height: 6),
-                  DropdownButtonFormField<String>(
+                  GmwfSelect<String>(
+                    label: 'Reason',
+                    showLabel: false,
                     value: selectedPredefinedReason,
-                    style: TextStyle(color: ctx.comfort.textPrimary, fontSize: 13),
-                    decoration: const InputDecoration(),
-                    items: predefinedReasons.map((r) => DropdownMenuItem(value: r, child: Text(r))).toList(),
-                    onChanged: (val) {
-                      if (val != null) setS(() => selectedPredefinedReason = val);
-                    },
+                    expand: true,
+                    height: 44,
+                    items: [for (final r in predefinedReasons) GmwfSelectItem(r, r)],
+                    onChanged: (val) => setS(() => selectedPredefinedReason = val),
                   ),
                   const SizedBox(height: 10),
                   TextField(
@@ -4330,7 +4054,7 @@ class _UserDetailScreenState extends State<UserDetailScreen>
             reason: selectedPredefinedReason,
             detailedReason: detailedReason,
           ).timeout(const Duration(seconds: 4));
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'user_detail_screen#21'); }
       }
 
       final updates = <String, dynamic>{
@@ -4359,67 +4083,13 @@ class _UserDetailScreenState extends State<UserDetailScreen>
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setS) {
           final c = ctx.comfort;
-          return Dialog(
-            insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-            clipBehavior: Clip.antiAlias,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 480),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // Header
-                  Container(
-                    padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
-                    decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          width: 32,
-                          height: 32,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: c.success.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Icon(
-                            Icons.lock_open_rounded,
-                            color: c.success,
-                            size: 18,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Re-Enable App Access',
-                                style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                  color: c.textPrimary,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                'Restore access for @$userName',
-                                style: TextStyle(fontSize: 12, color: c.textSecondary),
-                              ),
-                            ],
-                          ),
-                        ),
-                        IconButton(
-                          onPressed: () => Navigator.pop(ctx, false),
-                          icon: Icon(Icons.close_rounded, color: c.textSecondary),
-                        ),
-                      ],
-                    ),
-                  ),
-                  // Body
-                  Flexible(
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.all(20),
-                      child: Column(
+          return GmwfDialog(
+            icon: Icons.lock_open_rounded,
+            tone: c.success,
+            title: 'Re-Enable App Access',
+            subtitle: 'Restore access for @$userName',
+            onClose: () => Navigator.pop(ctx, false),
+            body: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
@@ -4437,34 +4107,17 @@ class _UserDetailScreenState extends State<UserDetailScreen>
                           ),
                         ],
                       ),
-                    ),
-                  ),
-                  // Footer
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                    decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
-                    child: Wrap(
-                      alignment: WrapAlignment.end,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 12,
-                      runSpacing: 8,
-                      children: [
-                        TextButton(
-                          onPressed: () => Navigator.pop(ctx, false),
-                          child: const Text('Cancel'),
-                        ),
-                        FilledButton.icon(
-                          onPressed: () => Navigator.pop(ctx, true),
-                          icon: const Icon(Icons.lock_open_rounded, size: 18),
-                          label: const Text('Restore'),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancel'),
               ),
-            ),
+              GmwfPrimaryButton(
+                label: 'Restore',
+                icon: Icons.lock_open_rounded,
+                onPressed: () => Navigator.pop(ctx, true),
+              ),
+            ],
           );
         },
       ),
@@ -4561,7 +4214,7 @@ class _UserDetailScreenState extends State<UserDetailScreen>
         }
       }
       await box.flush();
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'user_detail_screen#22'); }
 
     // 2. Update linked employee in local_employees
     try {
@@ -4598,7 +4251,7 @@ class _UserDetailScreenState extends State<UserDetailScreen>
         }
         await empBox.flush();
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'user_detail_screen#23'); }
 
     // 3. Firestore updates across root and candidate branches
     final candidateBranches = <String>{};
@@ -4611,7 +4264,7 @@ class _UserDetailScreenState extends State<UserDetailScreen>
           candidateBranches.add(id);
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'user_detail_screen#24'); }
     candidateBranches.addAll(['karachi', 'khi', 'gujrat', 'grt', 'saddar', 'main']);
 
     final targetDocIds = <String>{};
@@ -4629,14 +4282,14 @@ class _UserDetailScreenState extends State<UserDetailScreen>
     for (final docId in targetDocIds) {
       try {
         await _firestore.collection('users').doc(docId).set(fsPayload, SetOptions(merge: true));
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'user_detail_screen#25'); }
     }
 
     for (final bId in candidateBranches) {
       for (final docId in targetDocIds) {
         try {
           await _firestore.collection('branches').doc(bId).collection('users').doc(docId).set(fsPayload, SetOptions(merge: true));
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'user_detail_screen#26'); }
       }
     }
 
@@ -4676,11 +4329,11 @@ class _UserDetailScreenState extends State<UserDetailScreen>
         'timestamp': nowIso,
         'reason': reason,
       });
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'user_detail_screen#27'); }
 
     try {
       SyncService().triggerUpload(urgent: true);
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'user_detail_screen#28'); }
 
     if (mounted) setState(() {});
     _snack(
@@ -4733,61 +4386,12 @@ class _UserDetailScreenState extends State<UserDetailScreen>
             .map((w) => '${w[0].toUpperCase()}${w.substring(1)}')
             .join(' ');
 
-        return Dialog(
-          insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-          clipBehavior: Clip.antiAlias,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 440),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // Header
-                Container(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
-                  decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        width: 32,
-                        height: 32,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: c.brand.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Icon(Icons.shield_outlined, color: c.brand, size: 18),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Profile Photo',
-                              style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              'Executive Identity & Avatar',
-                              style: TextStyle(color: c.textSecondary, fontSize: 12),
-                            ),
-                          ],
-                        ),
-                      ),
-                      IconButton(
-                        onPressed: () => Navigator.pop(ctx),
-                        icon: Icon(Icons.close_rounded, color: c.textSecondary),
-                      ),
-                    ],
-                  ),
-                ),
-
-                // Body
-                Flexible(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
+        return GmwfDialog(
+          icon: GIcons.shield,
+          title: 'Profile Photo',
+          subtitle: 'Executive Identity & Avatar',
+          maxWidth: 440,
+          body: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Container(
@@ -4879,11 +4483,6 @@ class _UserDetailScreenState extends State<UserDetailScreen>
                         ),
                       ],
                     ),
-                  ),
-                ),
-              ],
-            ),
-          ),
         );
       },
     );
@@ -4946,73 +4545,16 @@ class _UdDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.comfort;
-    final tint = tone ?? c.brand;
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      clipBehavior: Clip.antiAlias,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: maxWidth),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // Header
-            Container(
-              padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 12, 14),
-              decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    width: 32,
-                    height: 32,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: tint.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Icon(icon, color: tint, size: 18),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 5),
-                      child: Text(
-                        title,
-                        style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary),
-                      ),
-                    ),
-                  ),
-                  if (onClose != null)
-                    IconButton(
-                      onPressed: onClose,
-                      icon: Icon(GIcons.close, color: c.textSecondary),
-                    ),
-                ],
-              ),
-            ),
-            // Body
-            Flexible(
-              child: scroll
-                  ? SingleChildScrollView(padding: const EdgeInsets.all(20), child: body)
-                  : Padding(padding: const EdgeInsets.all(20), child: body),
-            ),
-            // Footer
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-              decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
-              child: Wrap(
-                alignment: WrapAlignment.end,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 12,
-                runSpacing: 8,
-                children: actions,
-              ),
-            ),
-          ],
-        ),
-      ),
+    return GmwfDialog(
+      icon: icon,
+      tone: tone,
+      title: title,
+      maxWidth: maxWidth,
+      scrollBody: scroll,
+      showClose: onClose != null,
+      onClose: onClose,
+      body: body,
+      actions: actions,
     );
   }
 }

@@ -1,3 +1,6 @@
+import 'package:gmwf/widgets/gmwf_loading.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -148,7 +151,7 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
 
   Widget _loading() => Scaffold(
         backgroundColor: context.comfort.background,
-        body: Center(child: CircularProgressIndicator(color: context.comfort.brand)),
+        body: GmwfLoading(message: context.isUrdu ? 'ماہانہ رپورٹ لوڈ ہو رہی ہے…' : 'Loading the monthly report…'),
       );
 
   Widget _error(String text) => Scaffold(
@@ -1374,22 +1377,11 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
                     final isDone = computedRemains <= 0.0;
                     final doneTone = isDone ? c.success : c.danger;
 
-                    return _urduSafe(AlertDialog(
-                      backgroundColor: c.surface,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                      titlePadding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
-                      contentPadding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-                      actionsPadding: const EdgeInsets.fromLTRB(20, 4, 20, 14),
-                      title: Row(
-                        children: [
-                          Icon(GIcons.edit, color: c.brand, size: 20),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text('${item['label']} - Deduct / Pay', style: GText.body1Bold(c.textPrimary)),
-                          ),
-                        ],
-                      ),
-                      content: SingleChildScrollView(
+                    return _urduSafe(GmwfDialog(
+                      icon: GIcons.edit,
+                      title: '${item['label']} - Deduct / Pay',
+                      onClose: () => Navigator.pop(sCtx),
+                      body: SizedBox(
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1430,18 +1422,16 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
                               decoration: compactField.copyWith(labelText: 'Concession / Discount (PKR)', prefixText: 'Rs. '),
                             ),
                             const SizedBox(height: 10),
-                            DropdownButtonFormField<String>(
-                              initialValue: mMethod,
-                              decoration: compactField.copyWith(labelText: 'Payment Method'),
+                            GmwfSelect<String>(
+                              label: 'Payment Method',
+                              value: mMethod,
                               items: const [
-                                DropdownMenuItem(value: 'Cash', child: Text('Cash')),
-                                DropdownMenuItem(value: 'Bank Transfer', child: Text('Bank Transfer')),
-                                DropdownMenuItem(value: 'JazzCash/EasyPaisa', child: Text('JazzCash / EasyPaisa')),
-                                DropdownMenuItem(value: 'Online', child: Text('Online / Card')),
+                                GmwfSelectItem<String>('Cash', 'Cash'),
+                                GmwfSelectItem<String>('Bank Transfer', 'Bank Transfer'),
+                                GmwfSelectItem<String>('JazzCash/EasyPaisa', 'JazzCash / EasyPaisa'),
+                                GmwfSelectItem<String>('Online', 'Online / Card'),
                               ],
-                              onChanged: (v) {
-                                if (v != null) setSState(() => mMethod = v);
-                              },
+                              onChanged: (v) => setSState(() => mMethod = v),
                             ),
                             const SizedBox(height: 10),
                             TextField(
@@ -1452,11 +1442,12 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
                         ),
                       ),
                       actions: [
-                        OutlinedButton(
+                        TextButton(
                           onPressed: () => Navigator.pop(sCtx),
                           child: const Text('Cancel'),
                         ),
-                        FilledButton(
+                        GmwfPrimaryButton(
+                          label: 'Save & Update Month',
                           onPressed: () async {
                             final y = item['year'] as int;
                             final m = item['month'] as int;
@@ -1497,7 +1488,6 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
                               Navigator.pop(sCtx);
                             }
                           },
-                          child: const Text('Save & Update Month'),
                         ),
                       ],
                     ));

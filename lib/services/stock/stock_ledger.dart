@@ -21,6 +21,7 @@
 //   pool, branchId, campId, dispensaryId, id, medicineId,
 //   base, rev, baseOps, quantityRaw (may be < 0) and quantity (never < 0, for display).
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -157,7 +158,7 @@ class StockLedger {
         final v = Hive.box('app_flags').get(wipeAtFlagKey(pool));
         stored = v is num ? v.toInt() : int.tryParse(v?.toString() ?? '');
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'stock_ledger#1'); }
     return wipeTimeOf(id, stored);
   }
 
@@ -278,7 +279,7 @@ class StockLedger {
   static void _wipeLog(String line) {
     try {
       SyncLog.write(line);
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'stock_ledger#2'); }
   }
 
   /// Hard-deletes EVERY local record, legacy key, movement, and quarantine entry for [poolKey]
@@ -380,7 +381,7 @@ class StockLedger {
         }
         if (qDrop.isNotEmpty) await qBox.deleteAll(qDrop);
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'stock_ledger#3'); }
 
     resetCache();
     for (final key in keptItemKeys) {
@@ -391,14 +392,14 @@ class StockLedger {
     }
     try {
       await LocalStorageService.setLastSyncedServerTimestamp('stock_v2_${p.replaceAll('/', '_')}', '');
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'stock_ledger#4'); }
     try {
       if (Hive.isBoxOpen('app_flags')) {
         final flags = Hive.box('app_flags');
         final flagKeys = flags.keys.where((k) => k.toString().startsWith('stock_disp|$p|')).toList();
         if (flagKeys.isNotEmpty) await flags.deleteAll(flagKeys);
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'stock_ledger#5'); }
     try {
       if (Hive.isBoxOpen('stock_drift_log')) {
         final drift = Hive.box('stock_drift_log');
@@ -411,7 +412,7 @@ class StockLedger {
         }
         if (driftKeys.isNotEmpty) await drift.deleteAll(driftKeys);
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'stock_ledger#6'); }
 
     return (itemsRemoved: itemKeysToDelete.length, movesRemoved: moveKeysToDelete.length);
   }
@@ -427,7 +428,7 @@ class StockLedger {
     try {
       final box = Hive.isBoxOpen(hqDeletedBoxName) ? Hive.box(hqDeletedBoxName) : await Hive.openBox(hqDeletedBoxName);
       await box.put(itemKey(poolKey.trim().toLowerCase(), medicineId.trim()), DateTime.now().toUtc().toIso8601String());
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'stock_ledger#7'); }
   }
 
   static bool wasHqDeleted(String poolKey, String medicineId) {
@@ -442,7 +443,7 @@ class StockLedger {
   static Future<void> openHqDeletes() async {
     try {
       if (!Hive.isBoxOpen(hqDeletedBoxName)) await Hive.openBox(hqDeletedBoxName);
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'stock_ledger#8'); }
   }
 
   /// Removes a single local batch record when Firestore reports `DocumentChangeType.removed`
@@ -456,7 +457,7 @@ class StockLedger {
       try {
         SyncLog.write('[stock] HQ delete removed $key holding '
             '${_num(cur['quantityRaw'] ?? cur['quantity'])} here');
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'stock_ledger#9'); }
     }
     await rememberHqDelete(poolKey, medicineId);
     await _itemsWrite().delete(key);
@@ -480,7 +481,7 @@ class StockLedger {
         try {
           SyncLog.write('[stock] HQ delete removed ${poolKey.trim().toLowerCase()}/${medicineId.trim()} '
               'that still held stock here');
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'stock_ledger#10'); }
       }
       await rememberHqDelete(poolKey, medicineId);
       return hardDeleteItem(poolKey, medicineId);
@@ -489,7 +490,7 @@ class StockLedger {
       try {
         SyncLog.write('[stock] kept ${poolKey.trim().toLowerCase()}/${medicineId.trim()} on remote delete: '
             'still holds stock here');
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'stock_ledger#11'); }
       return false;
     }
     return hardDeleteItem(poolKey, medicineId);

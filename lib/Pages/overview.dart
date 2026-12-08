@@ -45,6 +45,7 @@ class _OverviewScreenState extends State<OverviewScreen>
   String _activeTab = 'overall';
   int _refreshKey = 0; // incremented to force FutureBuilder re-fetch after cache clear
   bool _isRefreshing = false;
+  final _kpiStatsFuture = DashStatsFuture<BranchStats>();
 
   @override
   void initState() {
@@ -302,11 +303,18 @@ class _OverviewScreenState extends State<OverviewScreen>
       // (which share the same timeRange.name == 'custom') also triggers a refetch.
       final cKey = statsCacheKey(filter.branchId, filter);
       final cachedStats = statsCacheGet(cKey);
+      // One load per filter / Refresh; a rebuild reuses it while its stats are
+      // still the cached ones (see DashStatsFuture).
+      final statsFuture = _kpiStatsFuture.of(
+        '$_refreshKey|${ids.isEmpty}|$cKey',
+        () => fetchAllBranchesStats(ids, filter: filter),
+        () => ids.isEmpty ? const <Object?>[] : [statsCacheGet(statsCacheKey('all', filter))],
+      );
       return FutureBuilder<BranchStats>(
         key: ValueKey(
             '$_refreshKey|${filter.timeRange.name}|${filter.branchId}|${filter.customRange?.start}|${filter.customRange?.end}|${filter.patientType}|${filter.multiDayMedicineOnly}'),
         initialData: cachedStats,
-        future: fetchAllBranchesStats(ids, filter: filter),
+        future: statsFuture,
         builder: (context, snap) {
           if (!snap.hasData && cachedStats == null && snap.connectionState == ConnectionState.waiting) {
             return DashLoadingCard(t: RoleThemeScope.dataOf(context), height: 120);

@@ -12,6 +12,8 @@
 // the big cards. The host screen draws the page header. Data, rules and
 // storage are unchanged. Colours come from context.comfort only.
 
+import 'package:gmwf/widgets/gmwf_loading.dart';
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:flutter/services.dart';
@@ -27,6 +29,7 @@ import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:gmwf/design/components/app_toast.dart';
 import '../../widgets/erp/office_erp.dart';
 import '../../widgets/gmwf_empty_state.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
 import 'donations_shared.dart';
 
 TextStyle _tabular(TextStyle s) => s.copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
@@ -181,7 +184,7 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
         await DonationBoxStorage.downloadBoxes(widget.branchId);
         _boxes = DonationBoxStorage.getBoxes(widget.branchId);
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'donation_boxes_screen#1'); }
     if (!mounted) return;
     setState(() {
       _boxes = DonationBoxStorage.getBoxes(widget.branchId);
@@ -200,9 +203,7 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
     final c = context.comfort;
 
     if (_loading) {
-      return Center(
-        child: CircularProgressIndicator(color: c.brand),
-      );
+      return GmwfLoading(message: 'Loading donation boxes…');
     }
 
     final filteredBoxes = _filteredBoxes;
@@ -546,12 +547,11 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
       selectedKey: selected == null ? null : _personKey(selected),
       minWidth: 760,
       pageSizes: const [50, 100, 200],
-      empty: Center(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(Icons.person_search_rounded, size: 40, color: c.textMuted),
-          const SizedBox(height: Gsp.sp3),
-          Text('No person audit data available', style: GText.body2Bold(c.textSecondary)),
-        ]),
+      empty: const GmwfEmptyState(
+        illustration: GEmptyIllustrationKind.people,
+        title: 'No one to show yet',
+        message: 'People appear here once a box has been opened or collected.',
+        compact: true,
       ),
       onRowTap: (p) {
         if (wide) {
@@ -825,26 +825,16 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
       builder: (ctx) {
         final t = RoleThemeScope.dataOf(ctx);
         final c = ctx.comfort;
-        return Dialog(
-          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: SingleChildScrollView(
-                keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                physics: const ClampingScrollPhysics(),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _BoxDialogHeader(
+        return GmwfDialog(
                       icon: Icons.add_box_rounded,
                       tone: c.brand,
                       title: 'Register New Box',
                       subtitle: 'Assign box number and holder details',
-                    ),
-                    const SizedBox(height: 20),
+                maxWidth: 480,
+                body: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                     _DialogField(
                       label: 'Box Number * (Enter Manually)',
                       controller: numberCtrl,
@@ -907,11 +897,13 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
                       t: t,
                       maxLines: 2,
                     ),
-                    const SizedBox(height: 24),
-                    _BoxDialogActions(
-                      onCancel: () => Navigator.pop(ctx),
-                      primaryLabel: 'Register',
-                      onPrimary: () async {
+                  ],
+                ),
+                actions: [
+                    TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+                    GmwfPrimaryButton(
+                      label: 'Register',
+                      onPressed: () async {
                               final boxNum = numberCtrl.text.trim().toUpperCase();
                               if (boxNum.isEmpty) {
                                 AppToast.showSnackBar(ctx, 
@@ -955,10 +947,6 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
                             },
                     ),
                   ],
-                ),
-              ),
-            ),
-          ),
         );
       },
     );
@@ -990,26 +978,16 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
         return StatefulBuilder(
           builder: (ctx, setDialogState) {
             final c = ctx.comfort;
-            return Dialog(
-              insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 480),
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: SingleChildScrollView(
-                    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                    physics: const ClampingScrollPhysics(),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _BoxDialogHeader(
+            return GmwfDialog(
                           icon: Icons.edit_note_rounded,
                           tone: c.info,
                           title: 'Edit Box ${box.boxNumber}',
                           subtitle: 'Updates are tracked in the global audit trail',
-                        ),
-                        const SizedBox(height: 20),
+                    maxWidth: 480,
+                    body: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
                         _DialogField(
                           label: 'Box Number',
                           controller: numberCtrl,
@@ -1110,11 +1088,13 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
                           hint: 'e.g. Changed box holder phone number',
                           t: t,
                         ),
-                        const SizedBox(height: 24),
-                        _BoxDialogActions(
-                          onCancel: () => Navigator.pop(ctx),
-                          primaryLabel: 'Save Changes',
-                          onPrimary: () async {
+                      ],
+                    ),
+                    actions: [
+                        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+                        GmwfPrimaryButton(
+                          label: 'Save Changes',
+                          onPressed: () async {
                                   final cleanNum = numberCtrl.text.trim().toUpperCase();
                                   if (cleanNum.isEmpty) {
                                     AppToast.showSnackBar(ctx, 
@@ -1184,10 +1164,6 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
                                 },
                         ),
                       ],
-                    ),
-                  ),
-                ),
-              ),
             );
           },
         );
@@ -1209,23 +1185,16 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
         return StatefulBuilder(
           builder: (ctx, setDialogState) {
             final c = ctx.comfort;
-            return Dialog(
-              insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 420),
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _BoxDialogHeader(
+            return GmwfDialog(
                         icon: Icons.lock_open_rounded,
                         tone: c.success,
                         title: 'Open Box',
                         subtitle: box.boxNumber,
-                      ),
-                      const SizedBox(height: 20),
+                  maxWidth: 420,
+                  body: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                       // Date picker
                       Text('Date', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c.textSecondary)),
                       const SizedBox(height: 6),
@@ -1269,11 +1238,13 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
                       _DialogField(label: 'Physical / Paper Receipt # (Optional)', controller: receiptNoCtrl, hint: 'e.g. R-10492', t: t),
                       const SizedBox(height: 14),
                       _DialogField(label: 'Notes', controller: notesCtrl, hint: 'Optional', t: t),
-                      const SizedBox(height: 24),
-                      _BoxDialogActions(
-                        onCancel: () => Navigator.pop(ctx),
-                        primaryLabel: 'Record Opening',
-                        onPrimary: () async {
+                    ],
+                  ),
+                  actions: [
+                      TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+                      GmwfPrimaryButton(
+                        label: 'Record Opening',
+                        onPressed: () async {
                                 if (saving) return;
                                 if (selectedDate.isAfter(DateTime.now())) {
                                   AppToast.showSnackBar(ctx, 
@@ -1357,9 +1328,6 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
                               },
                       ),
                     ],
-                  ),
-                ),
-              ),
             );
           },
         );
@@ -1383,28 +1351,16 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
         return StatefulBuilder(
           builder: (ctx, setDialogState) {
             final c = ctx.comfort;
-            return Dialog(
-              insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 480),
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: SingleChildScrollView(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _BoxDialogHeader(
+            return GmwfDialog(
                           icon: Icons.report_problem_rounded,
                           tone: c.danger,
                           title: 'Report Box Incident',
                           subtitle: '${box.boxNumber} • ${box.holderName}',
-                          trailing: IconButton(
-                            onPressed: () => Navigator.pop(ctx),
-                            icon: Icon(Icons.close_rounded, color: c.textMuted),
-                          ),
-                        ),
-                        const SizedBox(height: 18),
+                    maxWidth: 480,
+                    body: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
                         Text('What happened to this box? *', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c.textSecondary)),
                         const SizedBox(height: 8),
                         Row(
@@ -1486,12 +1442,14 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
                             ],
                           ),
                         ),
-                        const SizedBox(height: 20),
-                        _BoxDialogActions(
-                          onCancel: () => Navigator.pop(ctx),
-                          primaryLabel: 'Confirm Report',
+                      ],
+                    ),
+                    actions: [
+                        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+                        GmwfPrimaryButton(
+                          label: 'Confirm Report',
                           danger: true,
-                          onPrimary: () async {
+                          onPressed: () async {
                                   final lossAmt = double.tryParse(lossCtrl.text.trim().replaceAll(',', ''));
                                   final updatedBox = await DonationBoxStorage.reportIncident(
                                     boxId: box.id,
@@ -1521,10 +1479,6 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
                                 },
                         ),
                       ],
-                    ),
-                  ),
-                ),
-              ),
             );
           },
         );
@@ -1545,28 +1499,16 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
       builder: (ctx) {
         final t = RoleThemeScope.dataOf(ctx);
         final c = ctx.comfort;
-        return Dialog(
-          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _BoxDialogHeader(
+        return GmwfDialog(
                       icon: Icons.sync_alt_rounded,
                       tone: c.brand,
                       title: 'Assign Replacement Box',
                       subtitle: 'Replaces ${compromisedBox.boxNumber} (${compromisedBox.status.toUpperCase()})',
-                      trailing: IconButton(
-                        onPressed: () => Navigator.pop(ctx),
-                        icon: Icon(Icons.close_rounded, color: c.textMuted),
-                      ),
-                    ),
-                    const SizedBox(height: 18),
+                maxWidth: 480,
+                body: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                     _BoxDialogNotice(
                       tone: c.info,
                       icon: Icons.info_outline_rounded,
@@ -1596,11 +1538,13 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
                     _DialogField(label: 'Full Address', controller: addressCtrl, hint: 'Shop / house address', t: t),
                     const SizedBox(height: 12),
                     _DialogField(label: 'Notes', controller: notesCtrl, hint: 'Optional remarks', t: t),
-                    const SizedBox(height: 20),
-                    _BoxDialogActions(
-                      onCancel: () => Navigator.pop(ctx),
-                      primaryLabel: 'Assign Box',
-                      onPrimary: () async {
+                  ],
+                ),
+                actions: [
+                    TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+                    GmwfPrimaryButton(
+                      label: 'Assign Box',
+                      onPressed: () async {
                               final newBoxNo = boxNumCtrl.text.trim().toUpperCase();
                               if (newBoxNo.isEmpty) {
                                 AppToast.showSnackBar(ctx, 
@@ -1642,10 +1586,6 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
                             },
                     ),
                   ],
-                ),
-              ),
-            ),
-          ),
         );
       },
     );
@@ -1932,32 +1872,13 @@ class _BoxDetailPanelState extends State<_BoxDetailPanel> {
             final openedCount = report.where((r) => r.wasOpened).length;
             final canNext = _reportYear < DateTime.now().year;
 
-            return Dialog(
-              insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-              clipBehavior: Clip.antiAlias,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: 500, maxHeight: MediaQuery.of(ctx).size.height * 0.8),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    // Header
-                    Container(
-                      padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
-                      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 32,
-                            height: 32,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(color: c.brandSoft, borderRadius: BorderRadius.circular(8)),
-                            child: Icon(Icons.analytics_rounded, color: c.brand, size: 18),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text('${widget.box.boxNumber} — $_reportYear Report', style: GText.h3(c.textPrimary)),
-                          ),
-                          // Year picker
+            // Shared dialog: the year picker sits beside Close in the header.
+            return GmwfDialog(
+                    icon: Icons.analytics_rounded,
+                    title: '${widget.box.boxNumber} — $_reportYear Report',
+                    maxWidth: 500,
+                    maxHeight: MediaQuery.of(ctx).size.height * 0.8,
+                    headerActions: [
                           IconButton(
                             tooltip: 'Previous year',
                             visualDensity: VisualDensity.compact,
@@ -1971,19 +1892,9 @@ class _BoxDetailPanelState extends State<_BoxDetailPanel> {
                             onPressed: canNext ? () => setDialogState(() => _reportYear++) : null,
                             icon: const Icon(GIcons.forward, size: 18),
                           ),
-                          IconButton(
-                            tooltip: 'Close',
-                            onPressed: () => Navigator.pop(ctx),
-                            icon: Icon(Icons.close_rounded, color: c.textSecondary),
-                          ),
-                        ],
-                      ),
-                    ),
+                    ],
                     // Report grid
-                    Flexible(
-                      child: SingleChildScrollView(
-                        padding: const EdgeInsets.all(20),
-                        child: Column(
+                    body: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             OfficeErpStatStrip([
@@ -2013,21 +1924,12 @@ class _BoxDetailPanelState extends State<_BoxDetailPanel> {
                               ]),
                             ),
                           ],
-                        ),
-                      ),
                     ),
-                    // Footer
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                      decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
-                      child: Wrap(
-                        alignment: WrapAlignment.end,
-                        spacing: 12,
-                        runSpacing: 8,
-                        children: [
+                    actions: [
                           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
-                          FilledButton.icon(
+                          GmwfPrimaryButton(
+                            icon: Icons.download_rounded,
+                            label: 'Download Excel',
                             onPressed: () async {
                               await DonationBoxStorage.exportBoxYearlyReport(widget.box, _reportYear);
                               if (ctx.mounted) {
@@ -2036,15 +1938,8 @@ class _BoxDetailPanelState extends State<_BoxDetailPanel> {
                                 );
                               }
                             },
-                            icon: const Icon(Icons.download_rounded, size: 18),
-                            label: const Text('Download Excel'),
                           ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+                    ],
             );
           },
         );
@@ -2056,55 +1951,6 @@ class _BoxDetailPanelState extends State<_BoxDetailPanel> {
 // ─────────────────────────────────────────────────────────────────────────────
 // HELPER WIDGETS
 // ─────────────────────────────────────────────────────────────────────────────
-
-/// Standard dialog title row: 32 px tinted icon square + title + subtitle.
-class _BoxDialogHeader extends StatelessWidget {
-  final IconData icon;
-  final Color tone;
-  final String title;
-  final String? subtitle;
-  final Widget? trailing;
-
-  const _BoxDialogHeader({
-    required this.icon,
-    required this.tone,
-    required this.title,
-    this.subtitle,
-    this.trailing,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.comfort;
-    return Row(
-      children: [
-        Container(
-          width: 32,
-          height: 32,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: tone.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Icon(icon, size: 18, color: tone),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(title,
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: c.textPrimary)),
-              if (subtitle != null)
-                Text(subtitle!, style: TextStyle(fontSize: 12, color: c.textSecondary)),
-            ],
-          ),
-        ),
-        if (trailing != null) trailing!,
-      ],
-    );
-  }
-}
 
 /// Soft tinted status panel used inside dialogs.
 class _BoxDialogNotice extends StatelessWidget {
@@ -2133,47 +1979,6 @@ class _BoxDialogNotice extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-/// Standard dialog action row: TextButton (cancel) + FilledButton (main).
-class _BoxDialogActions extends StatelessWidget {
-  final VoidCallback onCancel;
-  final String cancelLabel;
-  final String primaryLabel;
-  final VoidCallback? onPrimary;
-  final bool danger;
-  final bool busy;
-
-  const _BoxDialogActions({
-    required this.onCancel,
-    required this.primaryLabel,
-    required this.onPrimary,
-    this.cancelLabel = 'Cancel',
-    this.danger = false,
-    this.busy = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.comfort;
-    return Wrap(
-      alignment: WrapAlignment.end,
-      spacing: 8,
-      runSpacing: 8,
-      children: [
-        TextButton(onPressed: onCancel, child: Text(cancelLabel)),
-        FilledButton(
-          onPressed: onPrimary,
-          style: danger
-              ? FilledButton.styleFrom(backgroundColor: c.danger, foregroundColor: c.onBrand)
-              : null,
-          child: busy
-              ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-              : Text(primaryLabel),
-        ),
-      ],
     );
   }
 }

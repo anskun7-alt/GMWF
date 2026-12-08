@@ -17,6 +17,7 @@
 // * the clean-up uses the normal delete that keeps the medical history, after a copy of the
 //   record went to `local_patients_merged` (`removedBy: patient_cleanup_v1`).
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:hive/hive.dart';
 
 import 'local_storage_service.dart';
@@ -197,7 +198,7 @@ class PatientMerge {
       if (t == null && v != null) {
         try {
           t = (v as dynamic).toDate() as DateTime?;
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'patient_merge#1'); }
       }
       if (t != null) return t.toUtc();
     }

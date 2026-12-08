@@ -13,6 +13,7 @@
 //   MadrassaUrduAwareText a name that switches to Noori Nastaliq for Urdu
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 
 abstract final class MadrassaErp {
@@ -486,24 +487,15 @@ class MadrassaErpFilter<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: width,
-      height: 38,
-      child: DropdownButtonFormField<T>(
-        key: ValueKey('$label-$value-${options.length}'),
-        initialValue: options.containsKey(value) ? value : options.keys.first,
-        isExpanded: true,
-        isDense: true,
-        style: GText.body2(context.comfort.textPrimary),
-        decoration: InputDecoration(
-          isDense: true,
-          labelText: label,
-          contentPadding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: 6),
-        ),
-        items: [for (final e in options.entries) DropdownMenuItem(value: e.key, child: Text(e.value, overflow: TextOverflow.ellipsis))],
-        onChanged: (v) {
-          if (v != null) onChanged(v);
-        },
+    // At least [width] wide (the old fixed slot); wider when "Label: value" needs it.
+    return ConstrainedBox(
+      constraints: BoxConstraints(minWidth: width),
+      child: GmwfSelect<T>(
+        label: label,
+        value: options.containsKey(value) ? value : options.keys.first,
+        height: 38,
+        items: [for (final e in options.entries) GmwfSelectItem<T>(e.key, e.value)],
+        onChanged: onChanged,
       ),
     );
   }

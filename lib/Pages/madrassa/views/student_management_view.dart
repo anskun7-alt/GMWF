@@ -1,3 +1,6 @@
+import 'package:gmwf/widgets/gmwf_loading.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:image_picker/image_picker.dart';
@@ -133,19 +136,6 @@ class _StudentManagementViewState extends ConsumerState<StudentManagementView> {
         );
       });
 
-  ShapeBorder _dialogShape(BuildContext context) =>
-      RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: context.comfort.border));
-
-  static final ButtonStyle _compactOutlined =
-      OutlinedButton.styleFrom(visualDensity: VisualDensity.compact, minimumSize: const Size(0, 36));
-
-  ButtonStyle _compactFilled(BuildContext context, [Color? tone]) => FilledButton.styleFrom(
-        visualDensity: VisualDensity.compact,
-        minimumSize: const Size(0, 36),
-        backgroundColor: tone,
-        foregroundColor: tone == null ? null : context.comfort.onBrand,
-      );
-
   Future<void> _importStudentsFile() async {
     try {
       final result = await FilePicker.platform.pickFiles(
@@ -200,28 +190,22 @@ class _StudentManagementViewState extends ConsumerState<StudentManagementView> {
         context: context,
         builder: (ctx) {
           final c = ctx.comfort;
-          return _urduSafe(AlertDialog(
-            backgroundColor: c.surface,
-            surfaceTintColor: Colors.transparent,
-            shape: _dialogShape(ctx),
-            title: Text(
-              context.isUrdu ? 'طلباء درآمد کریں' : 'Import Students',
-              style: context.urduStyle(style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: c.textPrimary)),
-            ),
-            content: Text(
+          return _urduSafe(GmwfDialog(
+            icon: Icons.upload_file_rounded,
+            title: context.isUrdu ? 'طلباء درآمد کریں' : 'Import Students',
+            onClose: () => Navigator.pop(ctx, false),
+            body: Text(
               'Found ${studentsToImport.length} student records in the file. Would you like to import them to local cache and sync with Firestore?',
               style: TextStyle(fontSize: 13, color: c.textSecondary),
             ),
             actions: [
-              OutlinedButton(
-                style: _compactOutlined,
+              TextButton(
                 onPressed: () => Navigator.pop(ctx, false),
                 child: Text(context.l.cancel, style: context.urduStyle()),
               ),
-              FilledButton(
-                style: _compactFilled(ctx),
+              GmwfPrimaryButton(
+                label: context.isUrdu ? 'درآمد کریں' : 'Import',
                 onPressed: () => Navigator.pop(ctx, true),
-                child: Text(context.isUrdu ? 'درآمد کریں' : 'Import', style: context.urduStyle()),
               ),
             ],
           ));
@@ -281,7 +265,7 @@ class _StudentManagementViewState extends ConsumerState<StudentManagementView> {
           } catch (_) {
             try {
               parsedJoinDate = DateFormat('yyyy-MM-dd').parse(rawJoinDate.toString());
-            } catch (_) {}
+            } catch (e, st) { logQuiet(e, st, 'student_management_view#1'); }
           }
         }
 
@@ -523,7 +507,7 @@ class _StudentManagementViewState extends ConsumerState<StudentManagementView> {
       try {
         final parsed = DateTime.parse(joinField);
         joinTimestamp = Timestamp.fromDate(parsed);
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'student_management_view#2'); }
     }
     final joinDate = joinTimestamp?.toDate();
     final daysSinceJoin = (joinDate != null) ? DateTime.now().difference(joinDate).inDays : 0;
@@ -602,28 +586,13 @@ class _StudentManagementViewState extends ConsumerState<StudentManagementView> {
       context: context,
       builder: (ctx) {
         final c = ctx.comfort;
-        return _urduSafe(AlertDialog(
-          backgroundColor: c.surface,
-          surfaceTintColor: Colors.transparent,
-          shape: _dialogShape(ctx),
-          title: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(color: c.danger.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
-                child: Icon(Icons.delete_forever, color: c.danger, size: 18),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  ctx.isUrdu ? 'طالب علم ڈیلیٹ کریں؟' : 'Delete Student?',
-                  style: ctx.urduStyle(style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: c.textPrimary)),
-                ),
-              ),
-            ],
-          ),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
+        return _urduSafe(GmwfDialog(
+          icon: Icons.delete_forever,
+          tone: c.danger,
+          title: ctx.isUrdu ? 'طالب علم ڈیلیٹ کریں؟' : 'Delete Student?',
+          maxWidth: 460,
+          onClose: () => Navigator.pop(ctx, false),
+          body: SizedBox(
             child: Text(
               ctx.isUrdu
                   ? 'کیا آپ واقعی $studentName کو مستقل طور پر ڈیلیٹ کرنا چاہتے ہیں؟ یہ عمل واپس نہیں لیا جا سکتا۔'
@@ -632,15 +601,14 @@ class _StudentManagementViewState extends ConsumerState<StudentManagementView> {
             ),
           ),
           actions: [
-            OutlinedButton(
-              style: _compactOutlined,
+            TextButton(
               onPressed: () => Navigator.pop(ctx, false),
               child: Text(ctx.isUrdu ? 'منسوخ کریں' : 'Cancel'),
             ),
-            FilledButton(
-              style: _compactFilled(ctx, c.danger),
+            GmwfPrimaryButton(
+              label: ctx.isUrdu ? 'ڈیلیٹ کریں' : 'Delete',
+              danger: true,
               onPressed: () => Navigator.pop(ctx, true),
-              child: Text(ctx.isUrdu ? 'ڈیلیٹ کریں' : 'Delete'),
             ),
           ],
         ));
@@ -1100,7 +1068,7 @@ class _StudentManagementViewState extends ConsumerState<StudentManagementView> {
                 child: Padding(
                   padding: EdgeInsetsDirectional.fromSTEB(pad, Gsp.sp2, pad, narrow ? 0 : Gsp.sp3),
                   child: studentsAsync.when(
-                    loading: () => const Center(child: CircularProgressIndicator()),
+                    loading: () => GmwfLoading(message: context.isUrdu ? 'طلبہ کی فہرست لوڈ ہو رہی ہے…' : 'Loading students…'),
                     error: (e, st) => Center(child: Text('Error loading students: $e', style: TextStyle(color: c.danger))),
                     data: (studentsList) {
                       final filteredStudents = _filterAndSort(studentsList);
@@ -2187,13 +2155,13 @@ class _StudentManagementViewState extends ConsumerState<StudentManagementView> {
       builder: (ctx) => StatefulBuilder(
         builder: (context, setDs) {
           final c = context.comfort;
-          return _urduSafe(AlertDialog(
-            backgroundColor: c.surface,
-            surfaceTintColor: Colors.transparent,
-            shape: _dialogShape(context),
-            title: Text('Reject Rejoin Request', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: c.textPrimary)),
-            content: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
+          return _urduSafe(GmwfDialog(
+            icon: Icons.person_off_rounded,
+            tone: c.danger,
+            title: 'Reject Rejoin Request',
+            maxWidth: 460,
+            onClose: () => Navigator.pop(ctx, false),
+            body: SizedBox(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -2239,8 +2207,10 @@ class _StudentManagementViewState extends ConsumerState<StudentManagementView> {
               ),
             ),
             actions: [
-              OutlinedButton(style: _compactOutlined, onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-              FilledButton(
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+              GmwfPrimaryButton(
+                label: 'Reject',
+                danger: true,
                 onPressed: () {
                   if (reasonCtrl.text.trim().isEmpty) {
                     setDs(() {
@@ -2250,8 +2220,6 @@ class _StudentManagementViewState extends ConsumerState<StudentManagementView> {
                   }
                   Navigator.pop(ctx, true);
                 },
-                style: _compactFilled(context, c.danger),
-                child: const Text('Reject'),
               ),
             ],
           ));

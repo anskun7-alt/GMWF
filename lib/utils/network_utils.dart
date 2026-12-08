@@ -4,6 +4,7 @@
 // non-standard private subnet a router might assign.
 // Cross-platform: Windows, Mac, Linux, ChromeOS, Android, iOS
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 
@@ -147,7 +148,7 @@ Future<List<String>> getAllLanIps({bool forceRefresh = false}) async {
           final testSocket = await RawDatagramSocket.bind(InternetAddress(ip), 0);
           testSocket.close();
           results.add(ip);
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'network_utils#1'); }
       }
     }
     _cachedIps = results;
@@ -224,7 +225,7 @@ Future<String?> getPrimaryLanIp() async {
       if (!_shouldExcludeIp(ip)) {
         return ip;
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'network_utils#2'); }
 
     return null;
   } catch (e) {

@@ -16,6 +16,7 @@
 // Repaired and recovered patients are uploaded through the normal patient path, and each
 // change is written to the patient audit log. A summary is kept in `app_flags`.
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -195,7 +196,7 @@ class PatientRepair {
           performedByRole: 'system',
           reason: reason,
         );
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'patient_repair#1'); }
       if (b.isNotEmpty) {
         try {
           await upload(b, key, Map<String, dynamic>.from(p));

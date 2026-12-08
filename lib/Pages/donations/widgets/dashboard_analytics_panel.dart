@@ -13,6 +13,7 @@ import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:intl/intl.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:gmwf/widgets/erp/office_erp.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
 import '../../../models/donation_models.dart';
 import '../donations_shared.dart';
 
@@ -46,20 +47,13 @@ class _AnalyticsInsightsDialogState extends State<AnalyticsInsightsDialog> {
   Widget build(BuildContext context) {
     final c = context.comfort;
     if (widget.currentDonations.isEmpty) {
-      return Dialog(
-        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-        clipBehavior: Clip.antiAlias,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            _DialogHeader(branchName: widget.branchName, title: 'No Data'),
-            Padding(
-              padding: const EdgeInsets.all(20),
-              child: Text('There are no donations to analyze in the current selection.', style: GText.body2(c.textSecondary)),
-            ),
-            _DialogFooter(child: TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))),
-          ]),
-        ),
+      return GmwfDialog(
+        icon: Icons.insights_rounded,
+        title: 'No Data',
+        subtitle: widget.branchName.toUpperCase(),
+        maxWidth: 420,
+        body: Text('There are no donations to analyze in the current selection.', style: GText.body2(c.textSecondary)),
+        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
       );
     }
 
@@ -327,19 +321,15 @@ class _AnalyticsInsightsDialogState extends State<AnalyticsInsightsDialog> {
       child: _DonorRankingList(sortedDonors: sortedDonors),
     );
 
-    return Dialog(
-      clipBehavior: Clip.antiAlias,
-      insetPadding: EdgeInsets.symmetric(horizontal: isMobile ? 12 : 24, vertical: isMobile ? 16 : 32),
-      child: SizedBox(
-        width: 1100,
-        height: MediaQuery.of(context).size.height * 0.94,
-        child: Column(
-          children: [
-            _DialogHeader(branchName: widget.branchName),
-            Expanded(
-              child: SingleChildScrollView(
-                padding: EdgeInsets.all(isMobile ? Gsp.sp4 : Gsp.sp5),
-                child: Column(
+    return GmwfDialog(
+      icon: Icons.insights_rounded,
+      title: 'Intelligence Dashboard',
+      subtitle: widget.branchName.toUpperCase(),
+      maxWidth: 1100,
+      maxHeight: MediaQuery.of(context).size.height * 0.94,
+      fillHeight: true,
+      bodyPadding: EdgeInsets.all(isMobile ? Gsp.sp4 : Gsp.sp5),
+      body: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     kpis,
@@ -375,68 +365,6 @@ class _AnalyticsInsightsDialogState extends State<AnalyticsInsightsDialog> {
                       ),
                   ],
                 ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _DialogHeader extends StatelessWidget {
-  final String branchName;
-  final String title;
-  const _DialogHeader({required this.branchName, this.title = 'Intelligence Dashboard'});
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.comfort;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
-      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
-      child: Row(
-        children: [
-          Container(
-            width: 32,
-            height: 32,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(color: c.brandSoft, borderRadius: BorderRadius.circular(8)),
-            child: Icon(Icons.insights_rounded, color: c.brand, size: 18),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, overflow: TextOverflow.ellipsis, style: GText.h3(c.textPrimary)),
-                const SizedBox(height: 2),
-                Text(branchName.toUpperCase(), overflow: TextOverflow.ellipsis, style: GText.caption(c.textSecondary)),
-              ],
-            ),
-          ),
-          IconButton(
-            onPressed: () => Navigator.pop(context),
-            tooltip: 'Close',
-            icon: Icon(Icons.close_rounded, color: c.textSecondary),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _DialogFooter extends StatelessWidget {
-  final Widget child;
-  const _DialogFooter({required this.child});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-      decoration: BoxDecoration(border: Border(top: BorderSide(color: context.comfort.border))),
-      child: Align(alignment: AlignmentDirectional.centerEnd, child: child),
     );
   }
 }

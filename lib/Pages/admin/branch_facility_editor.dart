@@ -5,6 +5,7 @@
 // detail in a tooltip, saved state in the footer. Office ERP kit + theme tokens
 // (context.comfort, GIcons). Settings and what they do are unchanged.
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'dart:convert';
@@ -670,7 +671,7 @@ class _BranchFacilityEditorDialogState
           'data': docData,
           'timestamp': DateTime.now().toIso8601String(),
         });
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'branch_facility_editor#1'); }
 
       if (mounted) {
         Navigator.of(context).pop(true);

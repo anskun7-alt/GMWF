@@ -1,8 +1,11 @@
 // lib/pages/notification_screen.dart
 
+import 'package:gmwf/widgets/gmwf_loading.dart';
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/pages/office/shared_widgets.dart' show OfficeDayFirstDateField;
 import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:gmwf/widgets/erp/office_erp.dart';
@@ -323,18 +326,26 @@ class _NotificationScreenState extends State<NotificationScreen> {
                 ),
               ),
               const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                initialValue: _selectedReceiverRole,
-                hint: const Text('Target Audience / Role'),
-                items: const [
-                  DropdownMenuItem(value: 'all', child: Text('All Users & Roles')),
-                  DropdownMenuItem(value: 'cashier', child: Text('Cashiers / Finance')),
-                  DropdownMenuItem(value: 'doctor', child: Text('Doctors')),
-                  DropdownMenuItem(value: 'receptionist', child: Text('Receptionists')),
-                  DropdownMenuItem(value: 'dispenser', child: Text('Dispensary Staff')),
-                  DropdownMenuItem(value: 'supervisor', child: Text('Supervisors & Admins')),
-                ],
-                onChanged: (val) => setState(() => _selectedReceiverRole = val),
+              // The dialog is not rebuilt by the screen's setState, so the field
+              // redraws itself after a pick.
+              StatefulBuilder(
+                builder: (_, redraw) => GmwfSelectField<String>(
+                  label: 'Send to',
+                  hint: 'Target Audience / Role',
+                  value: _selectedReceiverRole,
+                  items: const [
+                    GmwfSelectItem('all', 'All Users & Roles'),
+                    GmwfSelectItem('cashier', 'Cashiers / Finance'),
+                    GmwfSelectItem('doctor', 'Doctors'),
+                    GmwfSelectItem('receptionist', 'Receptionists'),
+                    GmwfSelectItem('dispenser', 'Dispensary Staff'),
+                    GmwfSelectItem('supervisor', 'Supervisors & Admins'),
+                  ],
+                  onChanged: (val) {
+                    setState(() => _selectedReceiverRole = val);
+                    redraw(() {});
+                  },
+                ),
               ),
               const SizedBox(height: 12),
               TextField(
@@ -653,7 +664,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
       future: _notificationsBoxReady,
       builder: (context, snapshot) {
         if (!Hive.isBoxOpen(LocalStorageService.notificationsBox)) {
-          return Center(child: CircularProgressIndicator(color: c.brand));
+          return GmwfLoading(message: 'Loading notifications…');
         }
 
         final box = Hive.box(LocalStorageService.notificationsBox);
@@ -1092,7 +1103,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
             'restoredAt': FieldValue.serverTimestamp(),
           }, SetOptions(merge: true)).timeout(const Duration(seconds: 3));
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'notification_screen#1'); }
     }
 
     // 3. Mark notification as handled
@@ -1104,7 +1115,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
           ..['seen'] = true;
         await nBox.put(notifId, LocalStorageService.sanitize(updatedNotif));
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'notification_screen#2'); }
 
     // 4. Send confirmation notification back to user
     try {
@@ -1123,7 +1134,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
       if (Hive.isBoxOpen(LocalStorageService.notificationsBox)) {
         await Hive.box(LocalStorageService.notificationsBox).put(clientNotifId, notif);
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'notification_screen#3'); }
 
     if (mounted) {
       setState(() {});

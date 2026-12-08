@@ -1,3 +1,5 @@
+import 'package:gmwf/pages/office/duty/my_tasks_panel.dart';
+import 'package:gmwf/widgets/gmwf_logout.dart';
 import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -8,6 +10,7 @@ import 'package:gmwf/services/photo_thumb_cache.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 import 'package:hive_flutter/hive_flutter.dart';
+import 'package:gmwf/pages/dispensary/widgets/medicine_icon_badge.dart' show MedicineTypeIcon;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../theme/app_theme.dart';
@@ -414,20 +417,8 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
       );
     }
-    final info = await AutoUpdateService.checkForUpdates();
-    if (context.mounted) {
-      if (info != null && info.hasUpdate) {
-        UpdateDialogWidget.showUpdateDialogIfNeeded(context, manualCheck: true);
-      } else {
-        AppToast.showSnackBar(
-          context,
-          SnackBar(
-            content: Text('Your GMWF Platform is up to date (v${AutoUpdateService.currentVersion})!'),
-            backgroundColor: c.success,
-          ),
-        );
-      }
-    }
+    // One check; the updater answers ("up to date", or it starts the download).
+    await UpdateDialogWidget.showUpdateDialogIfNeeded(context, manualCheck: true);
   }
 
   // ── Profile fields right in the Account card (user, 2026-12-03: "instead of an
@@ -1026,28 +1017,30 @@ class _SettingsPageState extends State<SettingsPage> {
                     ),
                   ),
                   _row(
-                    label: context.tr('logout'),
+                    label: 'My tasks',
+                    help: 'Tick your tasks for today. Approved tasks decide your yearly increment.',
+                    icon: GIcons.checklist,
+                    control: OutlinedButton.icon(
+                      onPressed: () => MyTasks.show(context, userData: widget.userData),
+                      icon: const Icon(GIcons.checklist, size: 16),
+                      label: const Text('Open my tasks'),
+                    ),
+                  ),
+                  _row(
+                    label: 'Log out',
                     help: 'Log out of your current session',
                     icon: GIcons.logout,
                     tone: c.danger,
-                    control: OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: c.danger,
-                        side: BorderSide(color: c.danger.withValues(alpha: 0.35)),
-                      ),
+                    control: GmwfLogoutButton(
+                      compact: true,
                       onPressed: () async {
-                        final confirmed = await showLogoutDialog(
-                          context,
-                          subtitle: 'Are you sure you want to sign out of your account?',
-                        );
+                        final confirmed = await confirmLogout(context);
                         if (confirmed != true || !context.mounted) return;
                         await AuthService().signOut();
                         if (context.mounted) {
                           Navigator.pushNamedAndRemoveUntil(context, '/login', (_) => false);
                         }
                       },
-                      icon: const Icon(GIcons.logout, size: 16),
-                      label: Text(context.tr('logout')),
                     ),
                   ),
                 ]),
@@ -1091,6 +1084,21 @@ class _SettingsPageState extends State<SettingsPage> {
                       value: isDarkMode,
                       onChanged: (v) async {
                         await UserThemeService.setDarkMode(v, explicitUserKey: userPrefKey);
+                        if (mounted) setState(() {});
+                      },
+                    ),
+                  ),
+                  // Same per-PC choice as the desks' Appearance window.
+                  _row(
+                    label: 'Medicine icons',
+                    help: 'New = drawn icons. Classic = the older icons.',
+                    icon: GIcons.medicine,
+                    control: _segmented<String>(
+                      (box.get(MedicineTypeIcon.styleKey, defaultValue: 'new') ?? 'new').toString(),
+                      const {'new': 'New', 'classic': 'Classic'},
+                      (style) async {
+                        await box.put(MedicineTypeIcon.styleKey, style);
+                        UserThemeService.notifyThemeChanged();
                         if (mounted) setState(() {});
                       },
                     ),

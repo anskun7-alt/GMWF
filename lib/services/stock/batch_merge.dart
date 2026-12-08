@@ -14,6 +14,7 @@
 //   • "Ask to remove" (a batch with no expiry): always a `delete_medicine` request with a
 //     required reason; nobody deletes directly from there.
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -102,7 +103,7 @@ class BatchMerge {
     }
     try {
       unawaited(SyncService().triggerUpload().catchError((Object _) {}));
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'batch_merge#1'); }
     if (!notifySupervisors) return;
     try {
       unawaited(CloudMessagingService()

@@ -3,6 +3,8 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:async';
+import 'dart:isolate';
+import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -20,8 +22,16 @@ class UpdateInfo {
   final String minRequiredVersion;
   final String downloadUrl;
   final String releaseNotes;
+  /// True only when the update may not be put off (set in `app_config/version`, or this
+  /// version is below the minimum allowed one).
   final bool forceUpdate;
   final bool hasUpdate;
+
+  /// Size of the installer in bytes, when the release page says it.
+  final int? assetSize;
+
+  /// SHA-256 of the installer (hex), when the release page says it. Checked after download.
+  final String? sha256;
 
   UpdateInfo({
     required this.latestVersion,
@@ -30,7 +40,22 @@ class UpdateInfo {
     required this.releaseNotes,
     required this.forceUpdate,
     required this.hasUpdate,
+    this.assetSize,
+    this.sha256,
   });
+}
+
+/// Outcome of one download try. [retryable] = trying again later can help (network,
+/// server busy); the part already downloaded is kept and continued.
+class UpdateDownloadResult {
+  final File? file;
+  final String? error;
+  final bool retryable;
+  const UpdateDownloadResult.ok(File this.file)
+      : error = null,
+        retryable = false;
+  const UpdateDownloadResult.failed(String this.error, {this.retryable = true}) : file = null;
+  bool get ok => file != null;
 }
 
 class AutoUpdateService {
@@ -175,8 +200,8 @@ class AutoUpdateService {
                 latestVersion: rawVer,
                 minRequiredVersion: installedVer,
                 downloadUrl: downloadUrl,
-                releaseNotes: 'Performance improvements, stability updates, and feature enhancements.',
-                forceUpdate: true,
+                releaseNotes: '',
+                forceUpdate: false,
                 hasUpdate: downloadUrl.isNotEmpty,
               );
             }
@@ -203,7 +228,7 @@ class AutoUpdateService {
       final data = doc.data()!;
       final latestVersion = (data['latestVersion'] ?? installedVer).toString();
       final minRequiredVersion = (data['minRequiredVersion'] ?? installedVer).toString();
-      final releaseNotes = (data['releaseNotes'] ?? 'Bug fixes and performance improvements.').toString();
+      final releaseNotes = (data['releaseNotes'] ?? '').toString();
       final forceUpdateFlag = data['forceUpdate'] as bool? ?? false;
 
       // Check platform-specific download URLs first, fallback to generic downloadUrl
@@ -229,7 +254,8 @@ class AutoUpdateService {
 
       final isHigher = compareVersions(installedVer, latestVersion) > 0;
       final isMinRequiredHigher = compareVersions(installedVer, minRequiredVersion) > 0;
-      final forceUpdate = (isHigher && downloadUrl.isNotEmpty) || forceUpdateFlag || isMinRequiredHigher;
+      // Required only when HQ says so, or this version is below the minimum allowed one.
+      final forceUpdate = forceUpdateFlag || isMinRequiredHigher;
 
       return UpdateInfo(
         latestVersion: latestVersion,
@@ -266,9 +292,10 @@ class AutoUpdateService {
         final data = jsonDecode(response.body);
         final rawTag = (data['tag_name'] ?? '').toString();
         final tag = rawTag.replaceAll('v', '');
-        final notes = (data['body'] ?? 'Performance improvements and security updates.').toString();
+        final notes = (data['body'] ?? '').toString();
 
         String downloadUrl = '';
+        Map<String, dynamic>? chosenAsset;
         final assets = data['assets'] as List?;
         if (assets != null && assets.isNotEmpty) {
           if (defaultTargetPlatform == TargetPlatform.android) {
@@ -321,6 +348,7 @@ class AutoUpdateService {
               selectedApk ??= apkAssets.first;
 
               downloadUrl = (selectedApk?['browser_download_url'] ?? selectedApk?['url'] ?? '').toString();
+              chosenAsset = selectedApk;
             }
           } else if (defaultTargetPlatform == TargetPlatform.windows) {
             final exeAssets = assets.where(
@@ -338,6 +366,7 @@ class AutoUpdateService {
               );
 
               downloadUrl = (selectedExe?['browser_download_url'] ?? selectedExe?['url'] ?? '').toString();
+              chosenAsset = selectedExe;
             }
           } else if (defaultTargetPlatform == TargetPlatform.macOS) {
             final macAsset = assets.firstWhere(
@@ -347,6 +376,7 @@ class AutoUpdateService {
             );
             if (macAsset != null) {
               downloadUrl = (macAsset['browser_download_url'] ?? macAsset['url'] ?? '').toString();
+              chosenAsset = Map<String, dynamic>.from(macAsset as Map);
             }
           }
         }
@@ -366,13 +396,26 @@ class AutoUpdateService {
         final isHigher = compareVersions(installedVer, tag) > 0;
         final hasUpdate = isHigher;
 
+        // Size and checksum of the chosen file, when the release page gives them and the
+        // link is really that file (not the made-up fallback link above).
+        int? assetSize;
+        String? sha256;
+        if (chosenAsset != null && downloadUrl == (chosenAsset['browser_download_url'] ?? chosenAsset['url'] ?? '').toString()) {
+          final s = chosenAsset['size'];
+          if (s is int && s > 0) assetSize = s;
+          final digest = (chosenAsset['digest'] ?? '').toString().toLowerCase();
+          if (digest.startsWith('sha256:') && digest.length == 7 + 64) sha256 = digest.substring(7);
+        }
+
         return UpdateInfo(
           latestVersion: tag,
           minRequiredVersion: installedVer,
           downloadUrl: downloadUrl,
           releaseNotes: notes,
-          forceUpdate: hasUpdate,
+          forceUpdate: false,
           hasUpdate: hasUpdate,
+          assetSize: assetSize,
+          sha256: sha256,
         );
       }
     } catch (e) {
@@ -395,128 +438,10 @@ class AutoUpdateService {
     return false;
   }
 
-  /// Downloads binary asset directly using HttpClient (handles HTTP 302/301 redirects and streams to file).
-  static Future<File?> _downloadFileWithHttpClient(
-    String url,
-    String targetFilePath, {
-    required Function(double progress, String statusMessage) onProgress,
-  }) async {
-    try {
-      final httpClient = HttpClient();
-      httpClient.connectionTimeout = const Duration(seconds: 20);
-      httpClient.userAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
+  // ── Update files ──────────────────────────────────────────────────────────
 
-      String currentUrl = url;
-      HttpClientResponse? response;
-      int redirects = 0;
-
-      while (redirects < 8) {
-        final uri = Uri.parse(currentUrl);
-        final request = await httpClient.getUrl(uri);
-        request.headers.set('User-Agent', 'GMWF-App/1.0 (Windows; Android)');
-        request.headers.set('Accept', '*/*');
-        request.followRedirects = true;
-
-        response = await request.close();
-
-        if (response.statusCode >= 300 && response.statusCode < 400) {
-          final location = response.headers.value('location');
-          if (location != null && location.isNotEmpty) {
-            currentUrl = Uri.parse(currentUrl).resolve(location).toString();
-            redirects++;
-            debugPrint('[AutoUpdateService] Following redirect ($redirects) to: $currentUrl');
-            continue;
-          }
-        }
-        break;
-      }
-
-      if (response == null) {
-        onProgress(0.0, 'Download Failed: Server did not respond. Check network connection.');
-        httpClient.close();
-        return null;
-      }
-
-      if (response.statusCode != 200) {
-        String msg;
-        if (response.statusCode == 404) {
-          msg = 'Download Failed (HTTP 404): Update binary file not found on GitHub release server.';
-        } else if (response.statusCode == 403) {
-          msg = 'Download Failed (HTTP 403): GitHub API access forbidden or rate limit reached.';
-        } else if (response.statusCode >= 500) {
-          msg = 'Download Failed (HTTP ${response.statusCode}): Release server is temporarily unavailable.';
-        } else {
-          msg = 'Download Failed: Server returned status HTTP ${response.statusCode}.';
-        }
-        onProgress(0.0, msg);
-        httpClient.close();
-        return null;
-      }
-
-      final contentLength = response.contentLength;
-      int receivedBytes = 0;
-      final file = File(targetFilePath);
-      if (await file.exists()) {
-        try {
-          await file.delete();
-        } catch (_) {}
-      }
-      final sink = file.openWrite();
-
-      await response.forEach((chunk) {
-        receivedBytes += chunk.length;
-        sink.add(chunk);
-
-        if (contentLength > 0) {
-          final progress = (receivedBytes / contentLength).clamp(0.0, 1.0);
-          final percent = (progress * 100).toInt();
-          final mbReceived = (receivedBytes / (1024 * 1024)).toStringAsFixed(1);
-          final mbTotal = (contentLength / (1024 * 1024)).toStringAsFixed(1);
-          onProgress(progress, 'Downloading update... $percent% ($mbReceived MB / $mbTotal MB)');
-        } else {
-          final mbReceived = (receivedBytes / (1024 * 1024)).toStringAsFixed(1);
-          onProgress(0.5, 'Downloading update... $mbReceived MB');
-        }
-      });
-
-      await sink.flush();
-      await sink.close();
-      httpClient.close();
-
-      // Integrity Check: Reject empty, tiny HTML error responses, or truncated downloads
-      final fileSize = await file.length();
-      if (fileSize < 1024 * 500) {
-        onProgress(0.0, 'Download Failed: File size is invalid ($fileSize bytes). Please try again or download via browser.');
-        try {
-          await file.delete();
-        } catch (_) {}
-        return null;
-      }
-      if (contentLength > 0 && receivedBytes < contentLength) {
-        onProgress(0.0, 'Download Incomplete: Received $receivedBytes of $contentLength bytes. Please retry or download via browser.');
-        try {
-          await file.delete();
-        } catch (_) {}
-        return null;
-      }
-
-      return file;
-    } on SocketException catch (e) {
-      onProgress(0.0, 'Network Connection Error: Unable to reach update server (${e.message}). Please check internet or firewall.');
-    } on HandshakeException catch (e) {
-      onProgress(0.0, 'SSL Security Error: Handshake failed (${e.message}). Check device date & time settings.');
-    } on TimeoutException {
-      onProgress(0.0, 'Connection Timeout: Update server took too long to respond. Network connection is unstable.');
-    } on FileSystemException catch (e) {
-      onProgress(0.0, 'Storage Error: Could not write update file (${e.message}). Ensure sufficient free disk space.');
-    } catch (e) {
-      onProgress(0.0, 'Download Failed: Unexpected error ($e)');
-    }
-    return null;
-  }
-
-  /// Path to the last successfully downloaded APK, so users can locate it manually.
-  static String? lastDownloadedApkPath;
+  /// Smallest size a real installer can have; anything smaller is an error page.
+  static const int minInstallerBytes = 500 * 1024;
 
   /// Returns the app's cache or external cache directory for Android,
   /// avoiding Scoped Storage permission denials on Android 10+ while maintaining 100% FileProvider compatibility.
@@ -539,227 +464,302 @@ class AutoUpdateService {
     return tempDir.path;
   }
 
-  static String? _lastNativeInstallError;
+  /// Where update files are kept. Windows / macOS: `<app data>\updates`, which a temp
+  /// clean-up does not touch, so a half-finished download continues after a restart.
+  /// Android: the app's external cache (the package installer can read it).
+  static Future<Directory> updatesDir() async {
+    final Directory dir;
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      dir = Directory(await _getAndroidDownloadDir());
+    } else {
+      dir = Directory(path.join((await getApplicationSupportDirectory()).path, 'updates'));
+    }
+    if (!await dir.exists()) await dir.create(recursive: true);
+    return dir;
+  }
+
+  static String installerFileName(String version) {
+    final v = version.replaceAll(RegExp(r'[^0-9A-Za-z._-]'), '');
+    if (defaultTargetPlatform == TargetPlatform.android) return 'GMWF-$v.apk';
+    if (defaultTargetPlatform == TargetPlatform.macOS) return 'GMWF-$v.dmg';
+    return 'GMWF-$v-setup.exe';
+  }
+
+  static Future<String> installerPathFor(String version) async =>
+      path.join((await updatesDir()).path, installerFileName(version));
+
+  /// Deletes installers and half downloads of other versions (and the files older
+  /// builds left in the temp folder). [keepVersion] null = delete all of them.
+  static Future<void> cleanOldInstallers({String? keepVersion}) async {
+    if (kIsWeb) return;
+    final keep = keepVersion == null ? null : installerFileName(keepVersion).toLowerCase();
+    try {
+      final dir = await updatesDir();
+      await for (final e in dir.list()) {
+        if (e is! File) continue;
+        final name = path.basename(e.path).toLowerCase();
+        final ours = (name.startsWith('gmwf-') || name.startsWith('gmwf_update')) &&
+            (name.endsWith('.exe') || name.endsWith('.apk') || name.endsWith('.dmg') || name.endsWith('.part'));
+        if (!ours) continue;
+        if (keep != null && (name == keep || name == '$keep.part')) continue;
+        try {
+          await e.delete();
+        } catch (_) {}
+      }
+    } catch (_) {}
+    try {
+      final temp = await getTemporaryDirectory();
+      for (final old in const ['GMWF_Setup_Update.exe', 'gmwf_update_installer.exe', 'GMWF_Update.dmg']) {
+        final f = File(path.join(temp.path, old));
+        if (await f.exists()) await f.delete();
+      }
+    } catch (_) {}
+  }
+
+  // ── Download (continues where it stopped) ─────────────────────────────────
+
+  static Future<HttpClientResponse> _openFollowingRedirects(HttpClient client, String url, {int? rangeFrom}) async {
+    var current = Uri.parse(url);
+    for (var hop = 0; hop < 8; hop++) {
+      final req = await client.getUrl(current);
+      // Redirects are followed by hand so the Range header is sent on every hop.
+      req.followRedirects = false;
+      req.headers.set(HttpHeaders.userAgentHeader, 'GMWF-App/1.0');
+      req.headers.set(HttpHeaders.acceptHeader, '*/*');
+      req.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
+      if (rangeFrom != null && rangeFrom > 0) req.headers.set(HttpHeaders.rangeHeader, 'bytes=$rangeFrom-');
+      final res = await req.close().timeout(const Duration(seconds: 30));
+      if (res.statusCode >= 300 && res.statusCode < 400) {
+        final loc = res.headers.value(HttpHeaders.locationHeader);
+        await res.drain<void>();
+        if (loc == null || loc.isEmpty) throw const HttpException('Redirect without a target');
+        current = current.resolve(loc);
+        continue;
+      }
+      return res;
+    }
+    throw const HttpException('Too many redirects');
+  }
+
+  static String _httpProblem(int status) {
+    if (status == 404) return 'The update file is not on the server yet.';
+    if (status == 403 || status == 429) return 'The update server is busy. It will be tried again.';
+    if (status >= 500) return 'The update server has a problem right now. It will be tried again.';
+    return 'The update server answered with an error ($status).';
+  }
+
+  static Future<String> _sha256OfFile(String filePath) async {
+    final digest = await crypto.sha256.bind(File(filePath).openRead()).first;
+    return digest.toString();
+  }
+
+  /// Downloads [url] to [targetPath]. The bytes go to `<targetPath>.part` first; when
+  /// that file already holds a part of the download, only the rest is asked for (HTTP
+  /// Range), so a dropped connection or a closed app never starts the ~200 MB again.
+  /// The finished file is checked (size, and SHA-256 when [sha256Hex] is known) before
+  /// it gets its final name: a file at [targetPath] is always a complete installer.
+  ///
+  /// [onProgress] is called at most four times a second with bytes received / total
+  /// (total 0 = not known).
+  static Future<UpdateDownloadResult> downloadResumable(
+    String url,
+    String targetPath, {
+    int? expectedSize,
+    String? sha256Hex,
+    required void Function(int received, int total) onProgress,
+    bool Function()? isCancelled,
+    Duration stallTimeout = const Duration(seconds: 45),
+  }) async {
+    final target = File(targetPath);
+    final partPath = '$targetPath.part';
+    final part = File(partPath);
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 20);
+    RandomAccessFile? out;
+    try {
+      // Already downloaded earlier?
+      if (await target.exists()) {
+        final len = await target.length();
+        if (len >= minInstallerBytes && (expectedSize == null || len == expectedSize)) {
+          onProgress(len, len);
+          return UpdateDownloadResult.ok(target);
+        }
+        await target.delete();
+      }
+
+      var have = await part.exists() ? await part.length() : 0;
+      if (expectedSize != null && have > expectedSize) {
+        await part.delete();
+        have = 0;
+      }
+      var total = expectedSize ?? 0;
+
+      final alreadyWhole = expectedSize != null && have > 0 && have == expectedSize;
+      if (!alreadyWhole) {
+        var res = await _openFollowingRedirects(client, url, rangeFrom: have > 0 ? have : null);
+        if (res.statusCode == 416 && have > 0) {
+          // The kept part does not fit this file: start again from the beginning.
+          await res.drain<void>();
+          await part.delete();
+          have = 0;
+          res = await _openFollowingRedirects(client, url);
+        }
+
+        if (res.statusCode == 206) {
+          final m = RegExp(r'bytes\s+(\d+)-(\d+)/(\d+|\*)')
+              .firstMatch(res.headers.value(HttpHeaders.contentRangeHeader) ?? '');
+          if (int.tryParse(m?.group(1) ?? '') != have) {
+            await part.delete();
+            return const UpdateDownloadResult.failed('The download could not be continued. It starts again.');
+          }
+          final t = int.tryParse(m?.group(3) ?? '');
+          if (t != null && t > 0) total = t;
+        } else if (res.statusCode == 200) {
+          have = 0; // the server sent the whole file
+          if (res.contentLength > 0) total = res.contentLength;
+        } else {
+          return UpdateDownloadResult.failed(_httpProblem(res.statusCode), retryable: res.statusCode != 404);
+        }
+
+        out = await part.open(mode: have > 0 ? FileMode.append : FileMode.write);
+        var received = have;
+        var lastTick = DateTime.now();
+        onProgress(received, total);
+        await for (final chunk in res.timeout(stallTimeout)) {
+          if (isCancelled?.call() ?? false) {
+            return const UpdateDownloadResult.failed('The download was stopped.');
+          }
+          await out.writeFrom(chunk);
+          received += chunk.length;
+          final now = DateTime.now();
+          if (now.difference(lastTick).inMilliseconds >= 250) {
+            lastTick = now;
+            onProgress(received, total);
+          }
+        }
+        await out.close();
+        out = null;
+        have = received;
+        onProgress(have, total);
+      }
+
+      if (total > 0 && have < total) {
+        return const UpdateDownloadResult.failed('The connection dropped. The download continues from where it stopped.');
+      }
+      if (have < minInstallerBytes || (total > 0 && have > total)) {
+        await part.delete();
+        return const UpdateDownloadResult.failed('The downloaded file is not a valid installer. It is downloaded again.');
+      }
+      if (sha256Hex != null && sha256Hex.isNotEmpty) {
+        final got = await Isolate.run(() => _sha256OfFile(partPath));
+        if (got.toLowerCase() != sha256Hex.toLowerCase()) {
+          await part.delete();
+          return const UpdateDownloadResult.failed('The file was damaged on the way. It is downloaded again.');
+        }
+      }
+      await part.rename(target.path);
+      return UpdateDownloadResult.ok(target);
+    } on SocketException {
+      return const UpdateDownloadResult.failed('No internet, or the update server cannot be reached.');
+    } on HandshakeException {
+      return const UpdateDownloadResult.failed('The secure connection failed. Check the date and time of this device.');
+    } on TimeoutException {
+      return const UpdateDownloadResult.failed('The connection is too slow or stopped.');
+    } on HttpException {
+      return const UpdateDownloadResult.failed('The connection dropped. The download continues from where it stopped.');
+    } on FileSystemException {
+      return const UpdateDownloadResult.failed('The update file could not be saved. Check the free disk space.');
+    } catch (e) {
+      debugPrint('[AutoUpdateService] download error: $e');
+      return const UpdateDownloadResult.failed('The download stopped unexpectedly.');
+    } finally {
+      try {
+        await out?.close();
+      } catch (_) {}
+      client.close(force: true);
+    }
+  }
+
+  // ── Install ───────────────────────────────────────────────────────────────
+
+  /// Arguments for the Windows installer (Inno Setup). Attended: no wizard pages, only
+  /// the installer's progress window; it closes GMWF, installs and opens GMWF again.
+  /// Unattended (server PC): no window at all.
+  static List<String> windowsInstallerArgs({required bool unattended}) => unattended
+      ? const ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-']
+      : const ['/SILENT', '/NORESTART', '/SP-'];
 
   /// Attempts to install an APK using Android's native ACTION_INSTALL_PACKAGE intent
-  /// via a platform MethodChannel. This ensures proper FLAG_GRANT_READ_URI_PERMISSION
-  /// is set, which is required on Android 7+ (API 24+) for content:// URIs.
-  /// Returns true if the install intent was launched successfully.
-  static Future<bool> _installApkViaIntent(String filePath) async {
-    _lastNativeInstallError = null;
+  /// via a platform MethodChannel (sets FLAG_GRANT_READ_URI_PERMISSION, needed on Android 7+).
+  /// Returns null when the system installer opened, else the reason ('' = channel missing).
+  static Future<String?> _installApkViaIntent(String filePath) async {
     try {
       const channel = MethodChannel('com.gmwf.app/install');
       final result = await channel.invokeMethod<bool>('installApk', {'filePath': filePath});
-      return result == true;
+      return result == true ? null : '';
     } on PlatformException catch (e) {
       debugPrint('[AutoUpdateService] Native install intent error: ${e.code} - ${e.message}');
-      _lastNativeInstallError = e.message ?? e.code;
-      return false;
+      return e.message ?? e.code;
     } on MissingPluginException {
-      debugPrint('[AutoUpdateService] Native install channel not available, falling back to OpenFilex');
-      return false;
+      return '';
     } catch (e) {
-      debugPrint('[AutoUpdateService] Native install intent failed: $e');
-      _lastNativeInstallError = e.toString();
-      return false;
+      return e.toString();
     }
   }
 
-  /// Direct in-app stream download with progress callback and silent installer launch.
-  static Future<bool> downloadAndInstallUpdate(
-    String downloadUrl, {
-    required Function(double progress, String statusMessage) onProgress,
-  }) async {
-    if (kIsWeb) {
-      onProgress(1.0, 'Updates are not applicable for web version.');
-      return false;
-    }
-
-    String effectiveUrl = downloadUrl;
-
-    // Resolve URL if it's pointing to HTML release tag or empty
-    if (effectiveUrl.isEmpty || effectiveUrl.endsWith('/releases/latest') || effectiveUrl.contains('/releases/tag/')) {
-      final info = await checkForUpdates();
-      if (info != null && info.downloadUrl.isNotEmpty && !info.downloadUrl.contains('/releases/tag/')) {
-        effectiveUrl = info.downloadUrl;
-      }
-    }
-
-    onProgress(0.01, 'Connecting to update server...');
-
-    String fileName = 'GMWF_Setup_Update.exe';
-    if (defaultTargetPlatform == TargetPlatform.android) {
-      fileName = 'GMWF_Update.apk';
-    } else if (defaultTargetPlatform == TargetPlatform.macOS) {
-      fileName = 'GMWF_Update.dmg';
-    }
-
-    // On Android, save to public Downloads folder so users can find the APK
-    // and the system package installer can access it reliably.
-    String targetDir;
-    if (defaultTargetPlatform == TargetPlatform.android) {
-      targetDir = await _getAndroidDownloadDir();
-    } else {
-      final tempDir = await getTemporaryDirectory();
-      targetDir = tempDir.path;
-    }
-
-    String filePath = path.join(targetDir, fileName);
-
-    // Safeguard: If previous installer is still locked by OS or antivirus, use timestamped file
-    try {
-      final existing = File(filePath);
-      if (await existing.exists()) {
-        await existing.delete();
-      }
-    } catch (_) {
-      final ts = DateTime.now().millisecondsSinceEpoch;
-      final ext = path.extension(fileName);
-      final base = path.basenameWithoutExtension(fileName);
-      filePath = path.join(targetDir, '${base}_$ts$ext');
-    }
-
-    final downloadedFile = await _downloadFileWithHttpClient(
-      effectiveUrl,
-      filePath,
-      onProgress: onProgress,
-    );
-
-    if (downloadedFile == null || !await downloadedFile.exists()) {
-      return false;
-    }
-
-    // Store the path so the UI can show it to the user
-    lastDownloadedApkPath = filePath;
-
-    onProgress(1.0, 'Installing update... Please wait.');
-    await Future.delayed(const Duration(milliseconds: 800));
-
+  /// Starts the downloaded installer. Returns null when it started, else a plain
+  /// sentence saying why not (shown to the user).
+  static Future<String?> launchInstaller(String filePath, {bool unattended = false}) async {
+    if (kIsWeb) return 'Updates are not used in the browser.';
+    if (!await File(filePath).exists()) return 'The update file is missing. It is downloaded again.';
     try {
       if (defaultTargetPlatform == TargetPlatform.windows) {
-        debugPrint('[AutoUpdateService] Launching Windows installer: $filePath');
-        bool processStarted = false;
-        String winErr = '';
+        final args = windowsInstallerArgs(unattended: unattended);
         try {
-          // Launch detached so setup window appears and requests UAC elevation without locking the app
-          await Process.start(
-            filePath,
-            ['/sp-'],
-            mode: ProcessStartMode.detached,
-          );
-          processStarted = true;
+          await Process.start(filePath, args, mode: ProcessStartMode.detached);
+          return null;
         } catch (e) {
-          winErr = e.toString();
-          debugPrint('[AutoUpdateService] Process.start failed ($e), attempting OpenFilex launch...');
-          final result = await OpenFilex.open(filePath);
-          processStarted = result.type == ResultType.done;
-          if (!processStarted) winErr = result.message;
+          // GMWF is not running as administrator: ask Windows for permission (the
+          // "Do you want to allow this app to make changes?" question).
+          debugPrint('[AutoUpdateService] direct start failed ($e); asking Windows for permission');
         }
-
-        if (processStarted) {
-          onProgress(1.0, 'Installer launched! Please complete the setup window to finish updating.');
-          return true;
-        } else {
-          onProgress(0.0, 'Windows Installation Failed: $winErr. Please run the setup manually.');
-          return false;
+        try {
+          final quoted = filePath.replaceAll("'", "''");
+          final argList = args.map((a) => "'$a'").join(',');
+          final r = await Process.run('powershell.exe', [
+            '-NoProfile',
+            '-NonInteractive',
+            '-WindowStyle',
+            'Hidden',
+            '-Command',
+            "Start-Process -FilePath '$quoted' -ArgumentList $argList -Verb RunAs",
+          ]).timeout(const Duration(minutes: 3));
+          if (r.exitCode == 0) return null;
+          return 'Windows did not get permission to install. Press "Install now" again and choose Yes when Windows asks.';
+        } on TimeoutException {
+          return 'Windows is still waiting for permission. Choose Yes in the Windows question, or press "Install now" again.';
+        } catch (e) {
+          debugPrint('[AutoUpdateService] elevated start failed ($e); opening the installer normally');
         }
-      } else if (defaultTargetPlatform == TargetPlatform.android) {
-        debugPrint('[AutoUpdateService] Launching Android Package Installer for: $filePath');
-        onProgress(1.0, 'Launching Package Installer...');
-
-        // Strategy 1: Try native intent with proper FLAG_GRANT_READ_URI_PERMISSION
-        bool installed = await _installApkViaIntent(filePath);
-
-        // Strategy 2: Fallback to OpenFilex
-        if (!installed) {
-          debugPrint('[AutoUpdateService] Native intent unavailable, trying OpenFilex...');
-          final result = await OpenFilex.open(filePath, type: "application/vnd.android.package-archive");
-          debugPrint('[AutoUpdateService] OpenFilex result: ${result.type} - ${result.message}');
-          installed = result.type == ResultType.done;
-
-          if (!installed) {
-            if (result.type == ResultType.permissionDenied) {
-              onProgress(0.0, 'Permission Denied: Please enable "Install Unknown Apps" for GMWF in Android Settings.\n\nAPK saved to: $filePath');
-              try {
-                final uri = Uri.parse(effectiveUrl);
-                await launchUrl(uri, mode: LaunchMode.externalApplication);
-              } catch (_) {}
-              return false;
-            } else if (result.type == ResultType.fileNotFound) {
-              onProgress(0.0, 'File Error: Downloaded APK not found at $filePath.');
-              return false;
-            } else {
-              // Strategy 3: Try launching the file URI directly as a last resort
-              debugPrint('[AutoUpdateService] OpenFilex failed (${result.message}), trying url_launcher...');
-              try {
-                final fileUri = Uri.file(filePath);
-                installed = await launchUrl(fileUri, mode: LaunchMode.externalApplication);
-              } catch (e) {
-                debugPrint('[AutoUpdateService] url_launcher file URI failed: $e');
-              }
-            }
-          }
-        }
-
-        if (installed) {
-          onProgress(1.0, 'Package installer opened. Please complete the installation on your screen.');
-          return true;
-        } else {
-          final errorReason = _lastNativeInstallError ?? 'Could not launch package installer automatically.';
-          onProgress(0.0, '$errorReason\n\nIf updating from a previous test/debug build, Android requires uninstalling the old version first due to signature protection.\n\nAPK saved to: $filePath');
-          return false;
-        }
-      } else {
         final result = await OpenFilex.open(filePath);
-        if (result.type != ResultType.done) {
-          onProgress(0.0, 'Installation Failed: ${result.message}');
-          return false;
-        }
-        return true;
+        return result.type == ResultType.done ? null : 'The installer could not be opened (${result.message}).';
       }
+
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        final native = await _installApkViaIntent(filePath);
+        if (native == null) return null;
+        final result = await OpenFilex.open(filePath, type: 'application/vnd.android.package-archive');
+        if (result.type == ResultType.done) return null;
+        if (result.type == ResultType.permissionDenied) {
+          return 'Android does not allow GMWF to install apps yet. Open Settings › Apps › GMWF › "Install unknown apps", switch it on, then press Install again.';
+        }
+        return native.isNotEmpty ? native : 'The Android installer could not be opened (${result.message}).';
+      }
+
+      final result = await OpenFilex.open(filePath);
+      return result.type == ResultType.done ? null : 'The installer could not be opened (${result.message}).';
     } catch (e) {
-      debugPrint('[AutoUpdateService] Installation trigger error: $e');
-      onProgress(0.0, 'Installation Error: $e\n\nAPK saved to: $filePath');
-      return false;
+      debugPrint('[AutoUpdateService] launchInstaller error: $e');
+      return 'The installer could not be started.';
     }
-  }
-
-  /// Downloads and executes silent installer for headless server instances.
-  static Future<bool> performSilentHeadlessUpdate(String downloadUrl) async {
-    if (kIsWeb) return false;
-    try {
-      debugPrint('[AutoUpdateService] Starting silent headless update from: $downloadUrl');
-      final tempDir = await getTemporaryDirectory();
-      final filePath = path.join(tempDir.path, 'gmwf_update_installer.exe');
-
-      String effectiveUrl = downloadUrl;
-      if (effectiveUrl.isEmpty || effectiveUrl.contains('/releases/tag/') || effectiveUrl.endsWith('/releases/latest')) {
-        final info = await checkForUpdates();
-        if (info != null && info.downloadUrl.isNotEmpty) {
-          effectiveUrl = info.downloadUrl;
-        }
-      }
-
-      final downloadedFile = await _downloadFileWithHttpClient(
-        effectiveUrl,
-        filePath,
-        onProgress: (progress, statusMessage) {
-          debugPrint('[SilentHeadlessUpdate] $statusMessage');
-        },
-      );
-
-      if (downloadedFile != null && await downloadedFile.exists()) {
-        debugPrint('[AutoUpdateService] Silent installer downloaded to: $filePath');
-        if (defaultTargetPlatform == TargetPlatform.windows) {
-          debugPrint('[AutoUpdateService] Executing Inno Setup silent install flags...');
-          await Process.start(filePath, ['/verysilent', '/suppressmsgboxes', '/norestart', '/sp-']);
-          return true;
-        }
-      }
-    } catch (e) {
-      debugPrint('[AutoUpdateService] Silent headless update failed: $e');
-    }
-    return false;
   }
 }
-

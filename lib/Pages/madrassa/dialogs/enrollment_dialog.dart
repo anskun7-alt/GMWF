@@ -1,6 +1,9 @@
 // Imports
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:flutter/material.dart';
@@ -68,7 +71,7 @@ void showAddStudentDialog(
         }
       }
     }
-  } catch (_) {}
+  } catch (e, st) { logQuiet(e, st, 'enrollment_dialog#1'); }
 
   if (teacherBranch == null && Hive.isBoxOpen(LocalStorageService.usersBox)) {
     try {
@@ -86,7 +89,7 @@ void showAddStudentDialog(
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'enrollment_dialog#2'); }
   }
 
   effectiveBranch = MadrassaLocalStorage.normalizeBranch(effectiveBranch);
@@ -447,30 +450,13 @@ void showAddStudentDialog(
             visualDensity: VisualDensity.compact,
             textTheme: theme.textTheme.apply(fontFamilyFallback: const ['Noori']),
           ),
-          child: AlertDialog(
-          backgroundColor: c.surface,
-          surfaceTintColor: Colors.transparent,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: c.border)),
-          titlePadding: const EdgeInsetsDirectional.fromSTEB(18, 16, 18, 8),
-          contentPadding: const EdgeInsetsDirectional.fromSTEB(18, 4, 18, 4),
-          actionsPadding: const EdgeInsetsDirectional.fromSTEB(18, 8, 18, 14),
-          title: Row(children: [
-            Container(
-              padding: const EdgeInsets.all(6),
-              decoration: BoxDecoration(color: c.brand.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
-              child: Icon(isEdit ? Icons.edit_rounded : Icons.person_add_rounded, size: 18, color: c.brand),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                isEdit ? 'Edit Student Details' : context.l.enrollNewStudent,
-                style: context.urduStyle(style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: c.textPrimary)),
-              ),
-            ),
-          ]),
-          content: SizedBox(
-            width: 520,
-            child: SingleChildScrollView(
+          child: GmwfDialog(
+          icon: isEdit ? Icons.edit_rounded : Icons.person_add_rounded,
+          title: isEdit ? 'Edit Student Details' : context.l.enrollNewStudent,
+          maxWidth: 560,
+          onClose: () => Navigator.pop(ctx),
+          body: SizedBox(
+            child: SizedBox(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -577,33 +563,26 @@ void showAddStudentDialog(
                         context,
                         context.isUrdu ? 'برانچ' : 'Branch',
                         isHQManager
-                            ? DropdownButtonFormField<String>(
-                                value: availableBranches.any((b) => b['id'] == selectedBranch)
-                                    ? selectedBranch
-                                    : (availableBranches.isNotEmpty ? availableBranches.first['id'] : selectedBranch),
-                                isExpanded: true,
-                                decoration: InputDecoration(
-                                  isDense: true,
-                                  filled: true,
-                                  fillColor: c.surface,
-                                  contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: c.border)),
-                                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: c.border)),
+                            ? Align(
+                                alignment: AlignmentDirectional.centerStart,
+                                child: GmwfSelect<String>(
+                                  label: context.isUrdu ? 'برانچ' : 'Branch',
+                                  showLabel: false,
+                                  value: availableBranches.any((b) => b['id'] == selectedBranch)
+                                      ? selectedBranch
+                                      : (availableBranches.isNotEmpty ? availableBranches.first['id'] as String : selectedBranch),
+                                  items: [
+                                    for (final b in availableBranches)
+                                      GmwfSelectItem<String>(b['id'] as String, b['name'] as String),
+                                  ],
+                                  onChanged: (val) {
+                                    setDs(() {
+                                      selectedBranch = val;
+                                      // The suggested roll number follows the branch.
+                                      if (rollAuto) rollCtrl.text = MadrassaRollNumbers.next(branchRolls(val));
+                                    });
+                                  },
                                 ),
-                                items: availableBranches
-                                    .map((b) => DropdownMenuItem<String>(
-                                          value: b['id'] as String,
-                                          child: Text(b['name'] as String, style: TextStyle(fontSize: 13, color: c.textPrimary)),
-                                        ))
-                                    .toList(),
-                                onChanged: (val) {
-                                  if (val == null) return;
-                                  setDs(() {
-                                    selectedBranch = val;
-                                    // The suggested roll number follows the branch.
-                                    if (rollAuto) rollCtrl.text = MadrassaRollNumbers.next(branchRolls(val));
-                                  });
-                                },
                               )
                             : Row(children: [
                                 Icon(Icons.location_on_rounded, size: 16, color: c.brand),
@@ -773,34 +752,15 @@ void showAddStudentDialog(
                                     ],
                                   ),
                                 ),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                                  decoration: BoxDecoration(
-                                    border: Border.all(color: context.comfort.brand.withValues(alpha: 0.4)),
-                                    borderRadius: BorderRadius.circular(8),
-                                    color: context.comfort.surface,
-                                  ),
-                                  child: DropdownButtonHideUnderline(
-                                    child: DropdownButton<String>(
-                                      value: selectedQaidaLesson,
-                                      isDense: true,
-                                      items: [
-                                        for (int i = 1; i <= 21; i++)
-                                          DropdownMenuItem<String>(
-                                            value: '$i',
-                                            child: Text(
-                                              context.isUrdu ? 'سبق $i (تختی $i)' : 'Lesson $i',
-                                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                                            ),
-                                          ),
-                                      ],
-                                      onChanged: (val) {
-                                        if (val != null) {
-                                          setDs(() => selectedQaidaLesson = val);
-                                        }
-                                      },
-                                    ),
-                                  ),
+                                GmwfSelect<String>(
+                                  label: context.isUrdu ? 'سبق' : 'Lesson',
+                                  showLabel: false,
+                                  value: selectedQaidaLesson,
+                                  items: [
+                                    for (int i = 1; i <= 21; i++)
+                                      GmwfSelectItem<String>('$i', context.isUrdu ? 'سبق $i (تختی $i)' : 'Lesson $i'),
+                                  ],
+                                  onChanged: (val) => setDs(() => selectedQaidaLesson = val),
                                 ),
                               ],
                             ),
@@ -1182,13 +1142,14 @@ void showAddStudentDialog(
           ),
           ),
           actions: [
-            OutlinedButton(
-              style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact, minimumSize: const Size(0, 36)),
+            TextButton(
               onPressed: () => Navigator.pop(ctx),
               child: Text(context.l.cancel, style: context.urduStyle()),
             ),
-            FilledButton(
-              onPressed: isSaving ? null : () async {
+            GmwfPrimaryButton(
+              label: isEdit ? context.l.save : context.l.enrollAndLink,
+              busy: isSaving,
+              onPressed: () async {
                 final nav = Navigator.of(ctx);
                 bool isValid = true;
                 if (nameCtrl.text.trim().isEmpty) {
@@ -1308,9 +1269,12 @@ void showAddStudentDialog(
                   if (same.isNotEmpty) {
                     final goOn = await showDialog<bool>(
                       context: ctx,
-                      builder: (dctx) => AlertDialog(
-                        title: Text(context.t('This student may already be enrolled')),
-                        content: Column(
+                      builder: (dctx) => GmwfDialog(
+                        icon: Icons.warning_amber_rounded,
+                        tone: dctx.comfort.warning,
+                        title: context.t('This student may already be enrolled'),
+                        onClose: () => Navigator.pop(dctx, false),
+                        body: Column(
                           mainAxisSize: MainAxisSize.min,
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -1330,13 +1294,13 @@ void showAddStudentDialog(
                           ],
                         ),
                         actions: [
-                          OutlinedButton(
+                          TextButton(
                             onPressed: () => Navigator.pop(dctx, false),
                             child: Text(context.l.cancel),
                           ),
-                          FilledButton(
+                          GmwfPrimaryButton(
+                            label: context.t('Enrol anyway'),
                             onPressed: () => Navigator.pop(dctx, true),
-                            child: Text(context.t('Enrol anyway')),
                           ),
                         ],
                       ),
@@ -1380,7 +1344,7 @@ void showAddStudentDialog(
                           data: gUpdates,
                           branchId: effectiveBranch,
                         ));
-                      } catch (_) {}
+                      } catch (e, st) { logQuiet(e, st, 'enrollment_dialog#3'); }
 
                       await LocalStorageService.enqueueSync({
                         'type': 'save_user',
@@ -1415,7 +1379,7 @@ void showAddStudentDialog(
                           data: gUpdates,
                           branchId: effectiveBranch,
                         ));
-                      } catch (_) {}
+                      } catch (e, st) { logQuiet(e, st, 'enrollment_dialog#4'); }
 
                       await LocalStorageService.enqueueSync({
                         'type': 'save_user',
@@ -1492,7 +1456,7 @@ void showAddStudentDialog(
                           data: gUpdates,
                           branchId: effectiveBranch,
                         ));
-                      } catch (_) {}
+                      } catch (e, st) { logQuiet(e, st, 'enrollment_dialog#5'); }
 
                       await LocalStorageService.enqueueSync({
                         'type': 'save_user',
@@ -1644,7 +1608,7 @@ void showAddStudentDialog(
                                 data: map,
                                 branchId: selectedBranch,
                               ));
-                            } catch (_) {}
+                            } catch (e, st) { logQuiet(e, st, 'enrollment_dialog#6'); }
 
                             await LocalStorageService.enqueueSync({
                               'type': 'save_user',
@@ -1710,17 +1674,6 @@ void showAddStudentDialog(
                   );
                 }
               },
-              style: FilledButton.styleFrom(
-                visualDensity: VisualDensity.compact,
-                minimumSize: const Size(0, 36),
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-              ),
-              child: isSaving
-                  ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: context.comfort.onBrand))
-                  : Text(
-                      isEdit ? context.l.save : context.l.enrollAndLink,
-                      style: context.urduStyle(style: TextStyle(color: context.comfort.onBrand)),
-                    ),
             ),
           ],
           ),

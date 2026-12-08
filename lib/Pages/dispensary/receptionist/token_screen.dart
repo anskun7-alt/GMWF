@@ -946,24 +946,41 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
       final formatted = '${patientIdOrCnic.substring(0, 5)}-${patientIdOrCnic.substring(5, 12)}-${patientIdOrCnic.substring(12)}';
       match = box.get(formatted);
     }
+    // Found under its own record id = this exact person was asked for (just registered, or
+    // "Use this patient" on the register form).
+    var exactPerson = match != null;
     if (match == null) {
+      final wantPlain = patientIdOrCnic.replaceAll('-', '');
       for (final v in box.values) {
         if (v is Map) {
           final pid = (v['patientId'] ?? v['id'])?.toString();
           final pCnic = (v['cnic'] ?? v['patientCnic'])?.toString();
-          if (pid == patientIdOrCnic || pCnic == patientIdOrCnic ||
-              (pid != null && pid.replaceAll('-', '') == patientIdOrCnic.replaceAll('-', '')) ||
-              (pCnic != null && pCnic.replaceAll('-', '') == patientIdOrCnic.replaceAll('-', ''))) {
+          final idHit = pid != null && (pid == patientIdOrCnic || pid.replaceAll('-', '') == wantPlain);
+          if (idHit || pCnic == patientIdOrCnic || (pCnic != null && pCnic.replaceAll('-', '') == wantPlain)) {
             match = v;
+            exactPerson = idHit;
             break;
           }
         }
       }
     }
-    // A family (shared CNIC) with more than one account: list them and let the receptionist
-    // pick — never auto-select one of them.
     final familyResults = LocalStorageService.searchPatientsByCnicOrGuardian(
         searchInput, branchId: widget.branchId);
+    // The exact person on a shared CNIC: open them for vitals straight away, with the
+    // family still listed (user, 2026-12-07: "Use this patient" must select the patient).
+    if (exactPerson && match is Map && familyResults.length > 1) {
+      if (!mounted) return;
+      final pMap = Map<String, dynamic>.from(match);
+      setState(() {
+        _patientsList = _deduplicateAndHealPatientList(familyResults);
+        _errorMessage = null;
+      });
+      await _selectPatient(pMap);
+      _searchDebounceTimer?.cancel();
+      return;
+    }
+    // A family (shared CNIC) with more than one account and no exact person asked for:
+    // list them and let the receptionist pick — never auto-select one of them.
     if (familyResults.length > 1) {
       if (mounted) {
         setState(() {

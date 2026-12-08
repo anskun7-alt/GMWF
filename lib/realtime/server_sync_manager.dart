@@ -36,6 +36,7 @@
 //       _downloadPrescriptions()   — fetches all CNIC-keyed prescriptions
 //       _downloadTodayDispensary() — fetches today's dispensary records
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/utils/ui_stall_monitor.dart';
 import 'package:gmwf/services/network_health_service.dart';
 import 'dart:async';
@@ -1135,7 +1136,7 @@ class ServerSyncManager {
         merged['syncStatus'] = 'synced';
         box.put(localId, LocalStorageService.sanitize(merged));
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'server_sync_manager#1'); }
 
     _enqueue({
       'type': 'save_employee',
@@ -1156,7 +1157,7 @@ class ServerSyncManager {
       if (Hive.isBoxOpen(LocalStorageService.employeesBox)) {
         Hive.box(LocalStorageService.employeesBox).delete(localId);
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'server_sync_manager#2'); }
 
     _enqueue({
       'type': 'delete_employee',
@@ -1194,7 +1195,7 @@ class ServerSyncManager {
           'data': rec,
           if (data['staleBranchIds'] is List) 'staleBranchIds': data['staleBranchIds'],
         });
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'server_sync_manager#3'); }
     }());
   }
 
@@ -1815,7 +1816,7 @@ class ServerSyncManager {
               .collection('dispensary').doc(dateKey)
               .collection(dateKey).doc(upperSerial)
               .set(cleanData, SetOptions(merge: true));
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'server_sync_manager#4'); }
 
         if (serial != upperSerial) {
           try {
@@ -1824,7 +1825,7 @@ class ServerSyncManager {
                 .collection('serials').doc(campDocKey)
                 .collection(queueType).doc(serial.toLowerCase())
                 .delete();
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'server_sync_manager#5'); }
         }
 
         final num = int.tryParse(upperSerial.split('-').last);
@@ -1891,13 +1892,13 @@ class ServerSyncManager {
                 .collection('prescriptions').doc(patientKey)
                 .collection('prescriptions').doc(upperSerial)
                 .set(prescriptionPayload, SetOptions(merge: true));
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'server_sync_manager#6'); }
           try {
             await _db.collection('branches').doc(branchId)
                 .collection('patients').doc(patientKey)
                 .collection('prescriptions').doc(upperSerial)
                 .set(prescriptionPayload, SetOptions(merge: true));
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'server_sync_manager#7'); }
         }
 
         if (cnic.isNotEmpty && cnic != patientKey) {
@@ -1906,13 +1907,13 @@ class ServerSyncManager {
                 .collection('prescriptions').doc(cnic)
                 .collection('prescriptions').doc(upperSerial)
                 .set(prescriptionPayload, SetOptions(merge: true));
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'server_sync_manager#8'); }
           try {
             await _db.collection('branches').doc(branchId)
                 .collection('patients').doc(cnic)
                 .collection('prescriptions').doc(upperSerial)
                 .set(prescriptionPayload, SetOptions(merge: true));
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'server_sync_manager#9'); }
         }
 
         // Direct write to dispensary daily records
@@ -1921,7 +1922,7 @@ class ServerSyncManager {
               .collection('dispensary').doc(dateKey)
               .collection(dateKey).doc(upperSerial)
               .set(Map<String, dynamic>.from(cleanData)..addAll(updateMap), SetOptions(merge: true));
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'server_sync_manager#10'); }
 
         _handlePrescriptionRestriction(cleanData, op);
         break;
@@ -1963,7 +1964,7 @@ class ServerSyncManager {
               .collection('dispensary').doc(dateKey)
               .collection(dateKey).doc(upperSerial)
               .set(cleanData, SetOptions(merge: true));
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'server_sync_manager#11'); }
         break;
 
       case 'save_dispensary_record':
@@ -2010,7 +2011,7 @@ class ServerSyncManager {
               .collection('dispensary').doc(dateKey)
               .collection(dateKey).doc(upperSerial)
               .set(Map<String, dynamic>.from(cleanData)..addAll(statusPatch), SetOptions(merge: true));
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'server_sync_manager#12'); }
         break;
 
       case 'save_patient':
@@ -2612,7 +2613,7 @@ class ServerSyncManager {
               }
             }
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'server_sync_manager#13'); }
 
         LocalStorageService.saveLocalInventoryItem(d);
       }

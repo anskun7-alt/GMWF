@@ -1,3 +1,4 @@
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:io';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:file_picker/file_picker.dart';
@@ -489,7 +490,7 @@ class MadrassaReportHelper {
           padding: const pw.EdgeInsets.only(top: 6),
           decoration: const pw.BoxDecoration(border: pw.Border(top: pw.BorderSide(color: GmwfPdfColors.border, width: 0.5))),
           child: pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
-            pw.Text('Gulzar Madina Welfare  ·  Madrassa monthly report', style: fonts.style(7, color: GmwfPdfColors.muted)),
+            pw.Text('Gulzar Madina Welfare Foundation  ·  Madrassa monthly report', style: fonts.style(7, color: GmwfPdfColors.muted)),
             pw.Text('Printed ${DateFormat('dd-MM-yyyy, h:mm a').format(now)}  ·  Page ${context.pageNumber} of ${context.pagesCount}',
                 style: fonts.style(7, color: GmwfPdfColors.muted)),
           ]),
@@ -749,7 +750,7 @@ class MadrassaReportHelper {
       if (raw is Timestamp) return raw.toDate();
       if (raw is DateTime) return raw;
       if (raw is String && raw.isNotEmpty) return DateTime.tryParse(raw);
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'madrassa_report_helper#1'); }
     return null;
   }
 
@@ -1060,7 +1061,7 @@ class MadrassaReportHelper {
           padding: const pw.EdgeInsets.only(top: 6),
           decoration: const pw.BoxDecoration(border: pw.Border(top: pw.BorderSide(color: GmwfPdfColors.border, width: 0.5))),
           child: pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
-            pw.Text('Gulzar Madina Welfare  ·  Madrassa student report', style: fonts.style(7, color: GmwfPdfColors.muted)),
+            pw.Text('Gulzar Madina Welfare Foundation  ·  Madrassa student report', style: fonts.style(7, color: GmwfPdfColors.muted)),
             pw.Text('Printed ${DateFormat('dd-MM-yyyy, h:mm a').format(now)}  ·  Page ${context.pageNumber} of ${context.pagesCount}',
                 style: fonts.style(7, color: GmwfPdfColors.muted)),
           ]),
@@ -1729,7 +1730,7 @@ class MadrassaReportHelper {
                 await File(testPath).writeAsBytes(bytes);
                 finalFilePath = testPath;
               }
-            } catch (_) {}
+            } catch (e, st) { logQuiet(e, st, 'madrassa_report_helper#2'); }
           }
           
           if (finalFilePath == null) {
@@ -1908,7 +1909,7 @@ class MadrassaReportHelper {
       try {
         final amiriData = await rootBundle.load('assets/fonts/Amiri-Regular.ttf');
         _amiriFont = pw.Font.ttf(amiriData);
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'madrassa_report_helper#3'); }
     }
 
     final pdf = pw.Document(
@@ -1922,7 +1923,7 @@ class MadrassaReportHelper {
     try {
       final logoData = await rootBundle.load('assets/logo/gmwf-1.webp');
       logoImage = pw.MemoryImage(logoData.buffer.asUint8List());
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'madrassa_report_helper#4'); }
 
     final teacherId = (teacher['id'] ?? teacher['uid'] ?? teacher['username'] ?? '').toString().trim();
     final teacherName = _extractTeacherName(teacher);
@@ -2478,7 +2479,7 @@ class MadrassaReportHelper {
       try {
         final amiriData = await rootBundle.load('assets/fonts/Amiri-Regular.ttf');
         _amiriFont = pw.Font.ttf(amiriData);
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'madrassa_report_helper#5'); }
     }
 
     final pdf = pw.Document(
@@ -2492,7 +2493,7 @@ class MadrassaReportHelper {
     try {
       final logoData = await rootBundle.load('assets/logo/gmwf-1.webp');
       logoImage = pw.MemoryImage(logoData.buffer.asUint8List());
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'madrassa_report_helper#6'); }
 
     final monthName = DateFormat('MMMM yyyy').format(DateTime(year, month));
     final daysInMonth = DateTime(year, month + 1, 0).day;

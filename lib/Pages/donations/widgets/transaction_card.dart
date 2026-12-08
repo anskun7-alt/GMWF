@@ -10,10 +10,11 @@
 // lifetime total. Colours come from context.comfort only.
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/sync_state_chip.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:gmwf/widgets/erp/office_erp.dart';
-import 'package:gmwf/widgets/gmwf_dialog.dart' show GmwfIconTile;
+import 'package:gmwf/widgets/gmwf_dialog.dart' show GmwfDialog, GmwfIconTile, GmwfPrimaryButton;
 import 'package:gmwf/widgets/gmwf_menu_button.dart';
 import 'package:intl/intl.dart';
 import '../../../models/donation_models.dart';
@@ -315,6 +316,12 @@ class _DonationDetailPanelState extends State<DonationDetailPanel> {
         OfficeErpChip(d.isGoods ? 'Goods' : 'Cash', color: d.isGoods ? c.info : c.brand),
         donationStatusChip(context, d),
         if (d.isEdited) const EditedBadge(),
+        // Where this donation is. A copy listed from the cloud (it has a cloud id)
+        // is never called "waiting": only a record made on this PC is.
+        if (d.syncStatus == 'synced')
+          const SyncStateChip(state: SyncState.uploaded)
+        else if (d.syncStatus == 'pending' && (d.firestoreId ?? '').toString().isEmpty)
+          SyncStateChip.forRecord(const {'syncStatus': 'pending'}),
       ],
       actions: [
         FilledButton.icon(
@@ -461,64 +468,23 @@ class _DeleteDonationDialogState extends State<_DeleteDonationDialog> {
   @override
   Widget build(BuildContext context) {
     final c = context.comfort;
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      clipBehavior: Clip.antiAlias,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 440),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Container(
-            padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
-            decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
-            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Container(
-                width: 32,
-                height: 32,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(color: c.dangerBg, borderRadius: BorderRadius.circular(8)),
-                child: Icon(Icons.delete_forever_rounded, color: c.danger, size: 18),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('Delete Donation?', style: GText.h3(c.textPrimary)),
-                  const SizedBox(height: 2),
-                  Text('This will permanently remove the donation record. This action cannot be undone.',
-                      style: GText.caption(c.textSecondary)),
-                ]),
-              ),
-              IconButton(
-                tooltip: 'Close',
-                onPressed: () => Navigator.pop(context),
-                icon: Icon(Icons.close_rounded, color: c.textSecondary),
-              ),
-            ]),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(20),
-            child: TextField(
-              controller: _reason,
-              autofocus: true,
-              maxLines: 2,
-              style: GText.body2(c.textPrimary),
-              decoration: const InputDecoration(labelText: 'Reason for Deletion', hintText: 'Enter reason here...'),
-            ),
-          ),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-            decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
-            child: Wrap(alignment: WrapAlignment.end, spacing: 12, runSpacing: 8, children: [
-              TextButton(onPressed: () => Navigator.pop(context), child: const Text('CANCEL')),
-              FilledButton(
-                style: FilledButton.styleFrom(backgroundColor: c.danger, foregroundColor: GColor.onAccent(c.danger)),
-                onPressed: _submit,
-                child: const Text('DELETE'),
-              ),
-            ]),
-          ),
-        ]),
+    return GmwfDialog(
+      icon: Icons.delete_forever_rounded,
+      tone: c.danger,
+      title: 'Delete Donation?',
+      subtitle: 'This will permanently remove the donation record. This action cannot be undone.',
+      maxWidth: 440,
+      body: TextField(
+        controller: _reason,
+        autofocus: true,
+        maxLines: 2,
+        style: GText.body2(c.textPrimary),
+        decoration: const InputDecoration(labelText: 'Reason for Deletion', hintText: 'Enter reason here...'),
       ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        GmwfPrimaryButton(label: 'Delete', danger: true, onPressed: _submit),
+      ],
     );
   }
 }

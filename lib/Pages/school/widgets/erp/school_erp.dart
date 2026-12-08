@@ -17,6 +17,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 
 /// Desktop density used across the ERP screens.
 abstract final class SchoolErp {
@@ -25,6 +26,10 @@ abstract final class SchoolErp {
   static const double pagePad = Gsp.sp5;
   static const double panelWidth = 400;
   static const BorderRadius radius = BorderRadius.all(Radius.circular(8));
+
+  /// Below this width (phones) the toolbar and the table change shape, the same
+  /// way the Office kit does (2026-12-08).
+  static const double phoneWidth = 600;
 
   /// True when there is room for a table plus a side panel.
   static bool wide(BuildContext context) => MediaQuery.sizeOf(context).width >= 1100;
@@ -411,6 +416,25 @@ class SchoolErpToolbar extends StatelessWidget {
                 ),
               ),
             );
+      // Phones: the search box, then ONE line of filters and buttons that scrolls
+      // sideways, so the list below keeps the screen.
+      if (box.maxWidth < SchoolErp.phoneWidth) {
+        final line = [...filters, ...trailing];
+        return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          ?searchBox,
+          if (searchBox != null && line.isNotEmpty) const SizedBox(height: Gsp.sp2),
+          if (line.isNotEmpty)
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(children: [
+                for (final (i, w) in line.indexed) ...[
+                  if (i > 0) const SizedBox(width: Gsp.sp2),
+                  w,
+                ],
+              ]),
+            ),
+        ]);
+      }
       return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Expanded(
           child: Wrap(spacing: Gsp.sp2, runSpacing: Gsp.sp2, crossAxisAlignment: WrapCrossAlignment.center, children: [
@@ -440,25 +464,13 @@ class SchoolErpFilter<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: width,
+    // The app's one dropdown ("Class: All ▾"); as wide as its words.
+    return GmwfSelect<T>(
+      label: label,
+      value: options.containsKey(value) ? value : options.keys.first,
       height: 38,
-      child: DropdownButtonFormField<T>(
-        key: ValueKey('$label-$value'),
-        initialValue: options.containsKey(value) ? value : options.keys.first,
-        isExpanded: true,
-        isDense: true,
-        style: GText.body2(context.comfort.textPrimary),
-        decoration: InputDecoration(
-          isDense: true,
-          labelText: label,
-          contentPadding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: 6),
-        ),
-        items: [for (final e in options.entries) DropdownMenuItem(value: e.key, child: Text(e.value, overflow: TextOverflow.ellipsis))],
-        onChanged: (v) {
-          if (v != null) onChanged(v);
-        },
-      ),
+      items: [for (final e in options.entries) GmwfSelectItem<T>(e.key, e.value)],
+      onChanged: onChanged,
     );
   }
 }
@@ -658,16 +670,14 @@ class _SchoolErpTableState<T> extends State<SchoolErpTable<T>> {
         padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3),
         decoration: BoxDecoration(color: c.surface, border: Border(top: BorderSide(color: c.border))),
         child: Row(children: [
-          Text('Rows per page', style: GText.caption(c.textMuted)),
-          const SizedBox(width: Gsp.sp2),
-          DropdownButton<int>(
+          GmwfSelect<int>(
+            label: box.maxWidth < 380 ? 'Rows' : 'Rows per page',
             value: _pageSize,
-            isDense: true,
-            underline: const SizedBox.shrink(),
-            style: GText.caption(c.textPrimary),
-            items: [for (final s in widget.pageSizes) DropdownMenuItem(value: s, child: Text('$s'))],
+            height: 30,
+            menuWidth: 160,
+            items: [for (final s in widget.pageSizes) GmwfSelectItem<int>(s, '$s')],
             onChanged: (v) => setState(() {
-              _pageSize = v ?? _pageSize;
+              _pageSize = v;
               _page = 0;
             }),
           ),
@@ -687,6 +697,60 @@ class _SchoolErpTableState<T> extends State<SchoolErpTable<T>> {
           ),
         ]),
       );
+
+      // Phones: a compact list instead of a squeezed grid. The first column is
+      // the title, the next four show two per line under a small heading. Grids
+      // that ask for a minimum width (tick sheets) keep scrolling sideways.
+      if (box.maxWidth < SchoolErp.phoneWidth && widget.minWidth == 0 && widget.columns.isNotEmpty) {
+        final cols = widget.columns;
+        final facts = [for (var i = 1; i < cols.length && i <= 4; i++) i];
+        final list = ListView.builder(
+          itemCount: pageRows.length,
+          itemBuilder: (context, r) {
+            final row = pageRows[r];
+            final selected = widget.rowKey(row) == widget.selectedKey;
+            final tint = widget.rowColor?.call(row);
+            return Material(
+              color: selected ? c.brandSoft : tint ?? c.surface,
+              child: InkWell(
+                onTap: widget.onRowTap == null ? null : () => widget.onRowTap!(row),
+                child: Container(
+                  decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
+                  padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),
+                  child: LayoutBuilder(builder: (context, inner) {
+                    final half = (inner.maxWidth - Gsp.sp3) / 2;
+                    return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      cols.first.cell(row),
+                      if (facts.isNotEmpty) ...[
+                        const SizedBox(height: Gsp.sp1 + 2),
+                        Wrap(spacing: Gsp.sp3, runSpacing: Gsp.sp1 + 2, children: [
+                          for (final i in facts)
+                            SizedBox(
+                              width: half,
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  if (cols[i].label.isNotEmpty)
+                                    Text(cols[i].label.toUpperCase(),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: GText.overline(c.textMuted).copyWith(fontSize: 9)),
+                                  Align(alignment: AlignmentDirectional.centerStart, child: cols[i].cell(row)),
+                                ],
+                              ),
+                            ),
+                        ]),
+                      ],
+                    ]);
+                  }),
+                ),
+              ),
+            );
+          },
+        );
+        return Column(children: [Expanded(child: list), footer]);
+      }
 
       // Only the grid scrolls sideways; the paging footer always stays in view.
       final grid = Column(children: [header, Expanded(child: body)]);

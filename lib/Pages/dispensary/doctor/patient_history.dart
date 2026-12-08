@@ -1,5 +1,7 @@
 // lib/pages/dispensary/doctor/patient_history.dart
 
+import 'package:gmwf/widgets/gmwf_loading.dart';
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:gmwf_ui/gmwf_ui.dart' show GEmptyIllustration, GEmptyIllustrationKind;
@@ -653,10 +655,10 @@ class _PatientHistoryPanelState extends State<PatientHistoryPanel> {
                 if (Hive.isBoxOpen(LocalStorageService.prescriptionsBox)) {
                   await LocalStorageService.saveLocalPrescription(data);
                 }
-              } catch (_) {}
+              } catch (e, st) { logQuiet(e, st, 'patient_history#1'); }
             }
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'patient_history#2'); }
       });
 
       await Future.wait(prescFutures);
@@ -1248,7 +1250,7 @@ class _PatientHistoryPageState extends State<PatientHistoryPage> {
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'patient_history#3'); }
 
     final enriched    = _PatientIdentity.fromMap({...widget.patientData, ...?fsPatient}, null);
     final searchIds   = enriched.searchIds;
@@ -1531,7 +1533,7 @@ class _PatientHistoryPageState extends State<PatientHistoryPage> {
                 if (Hive.isBoxOpen(LocalStorageService.reportsCacheBox)) {
                   Hive.box(LocalStorageService.reportsCacheBox).put('legacy_${id}_${entry.serial}', data);
                 }
-              } catch (_) {}
+              } catch (e, st) { logQuiet(e, st, 'patient_history#4'); }
             }
           }
         } catch (e) { debugPrint('[PatientHistoryPage] $id error: $e'); }
@@ -2122,7 +2124,7 @@ class _PatientHistoryPageState extends State<PatientHistoryPage> {
         ],
       ),
       body: _isLoading
-          ? Center(child: CircularProgressIndicator(color: brand))
+          ? GmwfLoading(message: 'Loading patient history…')
           : _entries.isEmpty
               ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
                   const GEmptyIllustration(
@@ -2641,7 +2643,7 @@ class _HistoryCardState extends State<_HistoryCard> {
         final dark = Hive.box('app_settings').get('is_dark_mode');
         if (dark != null) return dark == true;
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'patient_history#5'); }
     return Theme.of(context).brightness == Brightness.dark;
   }
 
@@ -3295,7 +3297,7 @@ class _HistoryEntry {
     final rawTs = data['createdAt'] ?? data['completedAt'] ?? data['dispensedAt'];
     if (rawTs is Timestamp)       { date = rawTs.toDate(); }
     else if (rawTs is String && rawTs.isNotEmpty) {
-      try { date = DateTime.parse(rawTs); } catch (_) {}
+      try { date = DateTime.parse(rawTs); } catch (e, st) { logQuiet(e, st, 'patient_history#6'); }
     }
     if (date.year == 2000) {
       final dk = data['dateKey']?.toString() ?? data['date']?.toString() ?? '';
@@ -3304,7 +3306,7 @@ class _HistoryEntry {
           date = DateTime(2000 + int.parse(dk.substring(4, 6)),
                           int.parse(dk.substring(2, 4)),
                           int.parse(dk.substring(0, 2)));
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'patient_history#7'); }
       }
     }
     if (date.year == 2000) {
@@ -3315,7 +3317,7 @@ class _HistoryEntry {
                           int.parse(ds.substring(2, 4)),
                           int.parse(ds.substring(0, 2)));
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'patient_history#8'); }
     }
 
     final unwrapped = PatientHistoryPanel.unwrapPrescriptionData(data);
@@ -3379,7 +3381,7 @@ class _HistoryEntry {
           try {
             final decoded = jsonDecode(trimmed);
             if (decoded is List) list = decoded;
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'patient_history#9'); }
         }
       }
       if (list is! List) return;
@@ -3395,7 +3397,7 @@ class _HistoryEntry {
                 addSingleMedMap(Map<String, dynamic>.from(decoded));
                 continue;
               }
-            } catch (_) {}
+            } catch (e, st) { logQuiet(e, st, 'patient_history#10'); }
           }
           if (meds.any((existing) => existing.name.toLowerCase() == trimmed.toLowerCase())) continue;
           meds.add(_MedEntry(
@@ -3596,7 +3598,7 @@ class _HistoryEntry {
             if (extractedDoctor.isEmpty) extractedDoctor = (urcRaw['doctorName'] ?? urcRaw['prescribedBy'] ?? '').toString().trim();
           }
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'patient_history#11'); }
     }
 
     final labs = <String>[];
@@ -3608,7 +3610,7 @@ class _HistoryEntry {
           try {
             final decoded = jsonDecode(trimmed);
             if (decoded is List) list = decoded;
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'patient_history#12'); }
         }
       }
       if (list is! List) return;
@@ -3680,7 +3682,7 @@ class _HistoryEntry {
             }
           }
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'patient_history#13'); }
     }
 
     final isVitalsOnly = data['isVitalsOnly'] == true ||

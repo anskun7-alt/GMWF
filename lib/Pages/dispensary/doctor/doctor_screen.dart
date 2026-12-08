@@ -1,3 +1,5 @@
+import 'package:gmwf/widgets/gmwf_loading.dart';
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'dart:async';
@@ -196,7 +198,7 @@ class _DoctorScreenState extends State<DoctorScreen>
             }
           }
         }
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'doctor_screen#1'); }
     }
 
     // 3. Fall back to widget parameter
@@ -684,7 +686,7 @@ class _DoctorScreenState extends State<DoctorScreen>
   Future<void> _logout() async {
     final confirm = await showLogoutDialog(context);
     if (confirm != true || !mounted) return;
-    try { _connectionSub?.cancel(); _connSub?.cancel(); _realtimeSub?.cancel(); } catch (_) {}
+    try { _connectionSub?.cancel(); _connSub?.cancel(); _realtimeSub?.cancel(); } catch (e, st) { logQuiet(e, st, 'doctor_screen#2'); }
     ConnectionManager().stop().catchError((_) {});
     await AuthService().signOut();
     if (mounted) Navigator.pushNamedAndRemoveUntil(context, '/login', (r) => false);
@@ -787,7 +789,7 @@ class _DoctorScreenState extends State<DoctorScreen>
                 branchId: widget.branchId,
                 data: updated,
               ));
-            } catch (_) {}
+            } catch (e, st) { logQuiet(e, st, 'doctor_screen#3'); }
           }
         }
       }
@@ -846,7 +848,7 @@ class _DoctorScreenState extends State<DoctorScreen>
           if (Hive.isBoxOpen('issued_token_keys')) {
             await Hive.box('issued_token_keys').delete(idempotencyKey);
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'doctor_screen#4'); }
       }
 
       // 1. Save locally in Hive (< 5ms)
@@ -874,7 +876,7 @@ class _DoctorScreenState extends State<DoctorScreen>
             'data': patient,
           });
           unawaited(SyncService().triggerUpload());
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'doctor_screen#5'); }
 
         // Background non-blocking Firestore sync (never freeze UI)
         final queueType = resolveQueueType(patient['queueType']?.toString() ?? patient['status']?.toString());
@@ -1051,16 +1053,21 @@ class _DoctorScreenState extends State<DoctorScreen>
   }
 
   Future<void> _openTemplatesManagerDialog() async {
+    // Loaded when the window opens and again after a template is deleted
+    // (not on every rebuild of the window).
+    Future<List<Map<String, dynamic>>> loadTemplates() => PrescriptionTemplateService.loadTemplates(
+          widget.branchId,
+          doctorId: widget.doctorId,
+        );
+    Future<List<Map<String, dynamic>>>? templatesFuture;
     showDialog(
       context: context,
       builder: (dialogCtx) {
         return StatefulBuilder(
           builder: (context, setDialogState) {
+            final templatesLoad = templatesFuture ??= loadTemplates();
             return FutureBuilder<List<Map<String, dynamic>>>(
-              future: PrescriptionTemplateService.loadTemplates(
-                widget.branchId,
-                doctorId: widget.doctorId,
-              ),
+              future: templatesLoad,
               builder: (context, snapshot) {
                 final templates = snapshot.data ?? [];
                 final isLoading = snapshot.connectionState == ConnectionState.waiting;
@@ -1083,7 +1090,7 @@ class _DoctorScreenState extends State<DoctorScreen>
                         if (isLoading)
                           Padding(
                             padding: const EdgeInsets.symmetric(vertical: 40),
-                            child: Center(child: CircularProgressIndicator(color: context.comfort.brand)),
+                            child: GmwfLoading(message: 'Opening the doctor desk…'),
                           )
                         else if (templates.isEmpty)
                           Padding(
@@ -1225,7 +1232,7 @@ class _DoctorScreenState extends State<DoctorScreen>
                                                   tpl['id']?.toString() ?? '',
                                                   doctorId: widget.doctorId,
                                                 );
-                                                setDialogState(() {});
+                                                setDialogState(() => templatesFuture = null);
                                               }
                                             },
                                           ),

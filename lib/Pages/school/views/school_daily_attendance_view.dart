@@ -10,6 +10,7 @@
 // Replaces the old attendance list, whose leave toggle wrote straight to
 // Firestore and whose unmarked days counted as absent.
 
+import 'package:gmwf/widgets/gmwf_loading.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -71,7 +72,7 @@ class _SchoolDailyAttendanceViewState extends State<SchoolDailyAttendanceView> {
     return FutureBuilder<void>(
       future: _ready,
       builder: (context, snap) {
-        if (snap.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
+        if (snap.connectionState != ConnectionState.done) return const GmwfLoading(message: 'Loading the daily log…');
         final boxes = {...SchoolDailyService.watchedBoxes, SchoolCollection.calendar.box}
             .where(Hive.isBoxOpen)
             .map((b) => DebouncedBoxListenable.shared(Hive.box(b)))

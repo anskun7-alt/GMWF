@@ -1,3 +1,4 @@
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'system_metrics_native_stub.dart' if (dart.library.ffi) 'system_metrics_native_ffi.dart';
@@ -86,7 +87,7 @@ class SystemMetricsService {
       double appRamMb = 0;
       try {
         appRamMb = io.ProcessInfo.currentRss / (1024 * 1024);
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'system_metrics_service#1'); }
 
       final prev = _currentSnapshot;
       var cpuKnown = prev.cpuKnown, ramKnown = prev.ramKnown, diskKnown = prev.diskKnown;

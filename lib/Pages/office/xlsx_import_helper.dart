@@ -1,5 +1,6 @@
 // lib/pages/office/xlsx_import_helper.dart
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:excel/excel.dart' hide Border, BorderStyle;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -415,18 +416,18 @@ class XlsxImportHelper {
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'xlsx_import_helper#1'); }
     try {
       final date = DateFormat('d-MMM').parse(h);
       final year = DateTime.now().year;
       final mStr = date.month.toString().padLeft(2, '0');
       final dStr = date.day.toString().padLeft(2, '0');
       return '$year-$mStr-$dStr';
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'xlsx_import_helper#2'); }
     try {
       final date = DateFormat('yyyy-MM-dd').parse(h);
       return DateFormat('yyyy-MM-dd').format(date);
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'xlsx_import_helper#3'); }
     return null;
   }
 

@@ -1,4 +1,5 @@
 // lib/services/offline_auth_service.dart
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -74,7 +75,7 @@ class OfflineAuthService {
             await _secure.delete(key: _dataKey(rawKey));
             return canonicalUid;
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'offline_auth_service#1'); }
       }
     }
 
@@ -623,7 +624,7 @@ class OfflineAuthService {
         final box = Hive.isBoxOpen('local_users') ? Hive.box('local_users') : await Hive.openBox('local_users');
         await box.delete('offline_pw__$key');
         await box.delete('offline_pw__$canonicalUid');
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'offline_auth_service#2'); }
 
       final prefs = await SharedPreferences.getInstance();
       final lastUser = prefs.getString(_keyLastUsername);

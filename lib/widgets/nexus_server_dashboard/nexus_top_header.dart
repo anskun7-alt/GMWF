@@ -1,3 +1,4 @@
+import 'package:gmwf/widgets/gmwf_logout.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'nexus_colors.dart';
@@ -298,34 +299,7 @@ class NexusTopHeader extends StatelessWidget {
                 const SizedBox(width: 8),
                 Tooltip(
                   message: 'Log out (stops the server)',
-                  child: InkWell(
-                    onTap: onLogout,
-                    borderRadius: BorderRadius.circular(8),
-                    child: Container(
-                      height: 34,
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      decoration: BoxDecoration(
-                        color: NexusColors.errorMuted,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: NexusColors.errorBorder),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.logout_rounded, size: 14, color: NexusColors.error),
-                          const SizedBox(width: 5),
-                          Text(
-                            'Logout',
-                            style: GoogleFonts.inter(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
-                              color: NexusColors.error,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
+                  child: GmwfLogoutButton(compact: true, onPressed: onLogout),
                 ),
               ],
             ],

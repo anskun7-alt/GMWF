@@ -3,7 +3,10 @@
 // Fee dialogs (Phase 4): take payment, reverse payment, close month,
 // adjustment, concession, fee settings. gmwf_ui, School indigo.
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:flutter/services.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
@@ -31,49 +34,25 @@ class _FeeDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.comfort;
-    return Dialog(
-      insetPadding: const EdgeInsets.all(Gsp.sp4),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: width, maxHeight: MediaQuery.sizeOf(context).height * 0.9),
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Gsp.sp5, Gsp.sp5, Gsp.sp3, Gsp.sp3),
-            child: Row(children: [
-              GModuleTile(icon: icon, size: 38),
-              const SizedBox(width: Gsp.sp3),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(title, style: GText.h3(c.textPrimary)),
-                  if (subtitle != null) Text(subtitle!, style: GText.body2(c.textSecondary)),
-                ]),
-              ),
-              IconButton(tooltip: 'Close', icon: const Icon(GIcons.close), onPressed: () => Navigator.of(context).pop()),
-            ]),
+    // Shared app dialog shell: every fee dialog goes through here.
+    return GmwfDialog(
+      icon: icon,
+      title: title,
+      subtitle: subtitle,
+      maxWidth: width,
+      maxHeight: MediaQuery.sizeOf(context).height * 0.9,
+      actions: actions,
+      body: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (error != null) ...[
+          Container(
+            padding: const EdgeInsets.all(Gsp.sp3),
+            decoration: BoxDecoration(color: c.dangerBg, borderRadius: Gr.input),
+            child: Text(error!, style: GText.body2(c.danger)),
           ),
-          const Divider(height: 1),
-          Flexible(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(Gsp.sp5),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                if (error != null) ...[
-                  Container(
-                    padding: const EdgeInsets.all(Gsp.sp3),
-                    decoration: BoxDecoration(color: c.dangerBg, borderRadius: Gr.input),
-                    child: Text(error!, style: GText.body2(c.danger)),
-                  ),
-                  const SizedBox(height: Gsp.sp4),
-                ],
-                child,
-              ]),
-            ),
-          ),
-          const Divider(height: 1),
-          Padding(
-            padding: const EdgeInsets.all(Gsp.sp4),
-            child: Wrap(alignment: WrapAlignment.end, spacing: Gsp.sp2, runSpacing: Gsp.sp2, children: actions),
-          ),
-        ]),
-      ),
+          const SizedBox(height: Gsp.sp4),
+        ],
+        child,
+      ]),
     );
   }
 }
@@ -131,7 +110,7 @@ Future<SchoolFeePayment?> showTakePaymentDialog(
                         try {
                           await SchoolFeePdf.printBytes('Receipt-${p.receiptNo}',
                               await SchoolFeePdf.receipt(student: student, payment: p, account: acc, branchName: branchName));
-                        } catch (_) {}
+                        } catch (e, st) { logQuiet(e, st, 'fee_dialogs#1'); }
                       }
                       if (ctx.mounted) Navigator.pop(ctx, p);
                     } catch (e) {
@@ -470,24 +449,27 @@ Future<bool> showConcessionDialog(
           const SizedBox(height: Gsp.sp3),
           TextField(controller: reason, decoration: const InputDecoration(labelText: 'Reason *', hintText: 'e.g. Orphan, welfare committee decision')),
           const SizedBox(height: Gsp.sp3),
-          DropdownButtonFormField<String>(
-            initialValue: until,
-            decoration: const InputDecoration(labelText: 'Ends after'),
+          GmwfSelect<String>(
+            label: 'Ends after',
+            value: until,
+            expand: true,
+            height: 44,
+            searchAfter: 20,
             items: [
-              const DropdownMenuItem(value: '', child: Text('No end date')),
+              const GmwfSelectItem('', 'No end date'),
               for (var i = 0; i < 12; i++)
                 () {
                   final start = DateTime.parse('${existing?.month ?? fromMonth}-01');
                   final ym = SchoolDailyRules.ym(DateTime(start.year, start.month + i));
-                  return DropdownMenuItem(value: ym, child: Text(SchoolFeeRules.monthName(ym)));
+                  return GmwfSelectItem(ym, SchoolFeeRules.monthName(ym));
                 }(),
               if (until.isNotEmpty && !List.generate(12, (i) {
                 final start = DateTime.parse('${existing?.month ?? fromMonth}-01');
                 return SchoolDailyRules.ym(DateTime(start.year, start.month + i));
               }).contains(until))
-                DropdownMenuItem(value: until, child: Text(SchoolFeeRules.monthName(until))),
+                GmwfSelectItem(until, SchoolFeeRules.monthName(until)),
             ],
-            onChanged: (v) => setS(() => until = v ?? ''),
+            onChanged: (v) => setS(() => until = v),
           ),
         ]),
       );

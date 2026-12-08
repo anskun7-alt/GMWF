@@ -9,6 +9,7 @@
 // Why: the Gujrat LAN server queue held 2,357 save_entry items (jalalpurjattan 540, karachi 292)
 // because the periodic sweep queued every local token of any branch that had no upload proof.
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/branch_records.dart';
 import 'dart:async';
 
@@ -68,7 +69,7 @@ class BranchScope {
           if (v != null) return v;
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'branch_scope#1'); }
     return null;
   }
 
@@ -100,7 +101,7 @@ class BranchScope {
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'branch_scope#2'); }
     return out;
   }
 

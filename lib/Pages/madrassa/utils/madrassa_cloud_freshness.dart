@@ -1,3 +1,4 @@
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 import 'dart:io' show SocketException;
 
@@ -52,7 +53,7 @@ class MadrassaCloudFreshness {
         if (at != null) _lastOk[b] = at;
         return at;
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'madrassa_cloud_freshness#1'); }
     return null;
   }
 
@@ -74,7 +75,7 @@ class MadrassaCloudFreshness {
       _persistedAt[b] = when;
       try {
         if (Hive.isBoxOpen('app_flags')) Hive.box('app_flags').put(_flagKey(b), when.toIso8601String());
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'madrassa_cloud_freshness#2'); }
     }
     if (hadProblem || prev == null || when.difference(prev) >= const Duration(seconds: 30)) {
       revision.value++;

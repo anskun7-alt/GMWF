@@ -1,6 +1,7 @@
 // lib/pages/download_screen.dart — Enhanced with Date Range & Visualizations
 // Note: excel package aliased as 'xl' to avoid Border conflict with Flutter
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/branch_lock.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf/services/branch_scope.dart';
@@ -12,6 +13,7 @@ import 'package:excel/excel.dart' as xl;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:gmwf/widgets/erp/office_erp.dart';
@@ -261,7 +263,7 @@ class _DownloadScreenState extends State<DownloadScreen>
         return date.isAfter(start.subtract(const Duration(seconds: 1))) &&
             date.isBefore(end.add(const Duration(seconds: 1)));
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'download_screen#1'); }
     return true;
   }
 
@@ -470,7 +472,7 @@ class _DownloadScreenState extends State<DownloadScreen>
                 allPatients.add(sanitized); patients++;
               }
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'download_screen#2'); }
         }
 
         // B. Tokens: Local Hive entries first (instant, 0 reads)
@@ -510,11 +512,11 @@ class _DownloadScreenState extends State<DownloadScreen>
                       d['serial'] = doc.id; d['date'] = key; d['queueType'] = type; d['branchId'] = bid;
                       allTokens.add(_sanitizeForJson(d)); tokens++;
                     }
-                  } catch (_) {}
+                  } catch (e, st) { logQuiet(e, st, 'download_screen#3'); }
                 }));
               }));
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'download_screen#4'); }
         }
 
         // C. Prescriptions: Local Hive first
@@ -558,7 +560,7 @@ class _DownloadScreenState extends State<DownloadScreen>
                 }
               }
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'download_screen#5'); }
         }
 
         // D. Inventory: Local Hive stockBox first
@@ -585,7 +587,7 @@ class _DownloadScreenState extends State<DownloadScreen>
               final data = doc.data(); data['itemId'] = doc.id; data['branchId'] = bid;
               allDispensary.add(_sanitizeForJson(data)); dispensary++;
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'download_screen#6'); }
         }
       }
 
@@ -619,10 +621,10 @@ class _DownloadScreenState extends State<DownloadScreen>
                     final d = doc.data(); d['id'] = doc.id; d['date'] = key; d['branchId'] = bid;
                     allFood.add(_sanitizeForJson(d)); food++;
                   }
-                } catch (_) {}
+                } catch (e, st) { logQuiet(e, st, 'download_screen#7'); }
               }));
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'download_screen#8'); }
         }
 
         // Food Stock Inventory: Local Hive first
@@ -636,7 +638,7 @@ class _DownloadScreenState extends State<DownloadScreen>
               final d = doc.data(); d['id'] = doc.id; d['branchId'] = bid;
               allFoodStock.add(_sanitizeForJson(d)); foodStock++;
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'download_screen#9'); }
         }
 
         // Food Stock Deduction Logs: Local Hive first
@@ -656,7 +658,7 @@ class _DownloadScreenState extends State<DownloadScreen>
                 allFoodLogs.add(_sanitizeForJson(d)); foodLogs++;
               }
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'download_screen#10'); }
         }
       }
 
@@ -673,7 +675,7 @@ class _DownloadScreenState extends State<DownloadScreen>
               final data = doc.data(); data['studentId'] = doc.id; data['branchId'] = bid;
               allMadrassaStudents.add(_sanitizeForJson(data)); madrassaS++;
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'download_screen#11'); }
         }
 
         // Daily Logs: Local Hive first
@@ -700,10 +702,10 @@ class _DownloadScreenState extends State<DownloadScreen>
                     final d = doc.data() as Map<String, dynamic>; d['date'] = doc.id; d['branchId'] = bid;
                     allMadrassaLogs.add(_sanitizeForJson(d)); madrassaL++;
                   }
-                } catch (_) {}
+                } catch (e, st) { logQuiet(e, st, 'download_screen#12'); }
               }));
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'download_screen#13'); }
         }
       }
 
@@ -720,7 +722,7 @@ class _DownloadScreenState extends State<DownloadScreen>
               final d = doc.data(); d['id'] = doc.id; d['branchId'] = bid;
               allSchoolStudents.add(_sanitizeForJson(d)); schoolS++;
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'download_screen#14'); }
         }
 
         // Teachers: Local first
@@ -734,7 +736,7 @@ class _DownloadScreenState extends State<DownloadScreen>
               final d = doc.data(); d['id'] = doc.id; d['branchId'] = bid;
               allSchoolTeachers.add(_sanitizeForJson(d)); schoolT++;
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'download_screen#15'); }
         }
 
         // Attendance Logs: Local first
@@ -754,7 +756,7 @@ class _DownloadScreenState extends State<DownloadScreen>
                 allSchoolLogs.add(_sanitizeForJson(d)); schoolLogs++;
               }
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'download_screen#16'); }
         }
 
         // Books: Local first
@@ -767,7 +769,7 @@ class _DownloadScreenState extends State<DownloadScreen>
               final d = doc.data(); d['id'] = doc.id; d['branchId'] = bid;
               allSchoolBooks.add(_sanitizeForJson(d)); schoolBooks++;
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'download_screen#17'); }
         }
 
         // Book Loans: Local first
@@ -780,7 +782,7 @@ class _DownloadScreenState extends State<DownloadScreen>
               final d = doc.data(); d['id'] = doc.id; d['branchId'] = bid;
               allSchoolBookLoans.add(_sanitizeForJson(d)); schoolLoans++;
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'download_screen#18'); }
         }
 
         // Grades: Local first
@@ -793,7 +795,7 @@ class _DownloadScreenState extends State<DownloadScreen>
               final d = doc.data(); d['id'] = doc.id; d['branchId'] = bid;
               allSchoolGrades.add(_sanitizeForJson(d)); schoolGrades++;
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'download_screen#19'); }
         }
 
         // Audit Logs: Local first
@@ -814,7 +816,7 @@ class _DownloadScreenState extends State<DownloadScreen>
                 allSchoolAudit.add(_sanitizeForJson(d)); schoolAudit++;
               }
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'download_screen#20'); }
         }
       }
 
@@ -843,7 +845,7 @@ class _DownloadScreenState extends State<DownloadScreen>
               final d = doc.data() as Map<String, dynamic>; d['id'] = doc.id; d['branchId'] = bid;
               allDonations.add(_sanitizeForJson(d)); donations++;
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'download_screen#21'); }
         }
 
         // Credit Ledger: Local first
@@ -865,7 +867,7 @@ class _DownloadScreenState extends State<DownloadScreen>
               final d = doc.data() as Map<String, dynamic>; d['id'] = doc.id; d['branchId'] = bid;
               allCredits.add(_sanitizeForJson(d)); credits++;
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'download_screen#22'); }
         }
       }
 
@@ -881,7 +883,7 @@ class _DownloadScreenState extends State<DownloadScreen>
               final d = doc.data(); d['id'] = doc.id; d['branchId'] = bid;
               allOfficeBoyTasks.add(_sanitizeForJson(d)); obTasks++;
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'download_screen#23'); }
         }
 
         final localObLogs = _getHiveData('office_boy_logs', bid);
@@ -894,7 +896,7 @@ class _DownloadScreenState extends State<DownloadScreen>
               final d = doc.data(); d['id'] = doc.id; d['branchId'] = bid;
               allOfficeBoyLogs.add(_sanitizeForJson(d)); obLogs++;
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'download_screen#24'); }
         }
       }
 
@@ -910,7 +912,7 @@ class _DownloadScreenState extends State<DownloadScreen>
               final d = doc.data(); d['id'] = doc.id; d['branchId'] = bid;
               allFinanceLoans.add(_sanitizeForJson(d)); financeLoans++;
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'download_screen#25'); }
         }
 
         final localExp = _getHiveData(LocalStorageService.expensesBox, bid);
@@ -929,7 +931,7 @@ class _DownloadScreenState extends State<DownloadScreen>
                 allExpenses.add(_sanitizeForJson(d)); expenses++;
               }
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'download_screen#26'); }
         }
       }
 
@@ -970,7 +972,7 @@ class _DownloadScreenState extends State<DownloadScreen>
               };
             }
           }
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'download_screen#27'); }
 
         for (final emp in seenEmpMap.values) {
           allEmployees.add(_sanitizeForJson(emp));
@@ -993,7 +995,7 @@ class _DownloadScreenState extends State<DownloadScreen>
                 allSalaryHistory.add(_sanitizeForJson(d)); salaryHistory++;
               }
             }
-          } catch (_) {}
+          } catch (e, st) { logQuiet(e, st, 'download_screen#28'); }
         }
         salaryHistory = allSalaryHistory.length;
       }
@@ -1187,13 +1189,13 @@ class _DownloadScreenState extends State<DownloadScreen>
           type: FileType.custom,
           allowedExtensions: ['json'],
         );
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'download_screen#29'); }
 
       if (savePath != null && savePath.isNotEmpty) {
         try {
           final file = File(savePath);
           await file.writeAsBytes(jsonBytes, flush: true);
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'download_screen#30'); }
       } else if (kIsWeb) {
         // Web: saveFile with bytes starts the download and returns null; there
         // is no temp directory, so getTempFilePath would throw "JSON failed".
@@ -1313,13 +1315,13 @@ class _DownloadScreenState extends State<DownloadScreen>
           type: FileType.custom,
           allowedExtensions: ['xlsx'],
         );
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'download_screen#31'); }
 
       if (savePath != null && savePath.isNotEmpty) {
         try {
           final file = File(savePath);
           await file.writeAsBytes(excelBytes, flush: true);
-        } catch (_) {}
+        } catch (e, st) { logQuiet(e, st, 'download_screen#32'); }
       } else {
         savePath = await FileActionHelper.getTempFilePath(fileName, excelBytes);
       }
@@ -1552,27 +1554,25 @@ class _DownloadScreenState extends State<DownloadScreen>
       'Branch',
       child: _isLoadingBranches
           ? const LinearProgressIndicator()
-          : DropdownButtonFormField<String>(
-              initialValue: _selectedBranch,
-              isExpanded: true,
-              decoration: _inputDecor('Select Branch', Icons.business_outlined),
-              items: _availableBranches
-                  .map((e) => DropdownMenuItem(
-                      value: e['id'],
-                      child: Row(children: [
-                        Icon(
-                            e['id'] == 'all'
-                                ? Icons.hub_outlined
-                                : Icons.location_on_outlined,
-                            size: 16,
-                            color: c.textMuted),
-                        const SizedBox(width: Gsp.sp2),
-                        Flexible(child: Text(e['name'] ?? '', overflow: TextOverflow.ellipsis, style: GText.body2(c.textPrimary))),
-                      ])))
-                  .toList(),
-              onChanged: isBusy
-                  ? null
-                  : (v) => setState(() => _selectedBranch = v),
+          : GmwfSelect<String?>(
+              label: 'Branch',
+              showLabel: false,
+              hint: 'Select Branch',
+              icon: Icons.business_outlined,
+              value: _selectedBranch,
+              expand: true,
+              height: 44,
+              menuWidth: 320,
+              enabled: !isBusy,
+              items: [
+                for (final e in _availableBranches)
+                  GmwfSelectItem<String?>(
+                    e['id'],
+                    e['name'] ?? '',
+                    icon: e['id'] == 'all' ? Icons.hub_outlined : Icons.location_on_outlined,
+                  ),
+              ],
+              onChanged: (v) => setState(() => _selectedBranch = v),
             ),
     );
   }
@@ -2199,9 +2199,4 @@ class _DownloadScreenState extends State<DownloadScreen>
     );
   }
 
-  InputDecoration _inputDecor(String label, IconData icon) => InputDecoration(
-        isDense: true,
-        labelText: label,
-        prefixIcon: Icon(icon, size: 18),
-      );
 }

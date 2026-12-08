@@ -1,7 +1,9 @@
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:gmwf/widgets/erp/office_erp.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
 import '../home/home_module_host.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:intl/intl.dart';
@@ -248,7 +250,7 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
           reason: 'Batch conflict resolution',
         );
         count++;
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'data_cleanup_screen#1'); }
     }
 
     if (mounted) {
@@ -278,7 +280,7 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
           branchId: item['branchId']?.toString(),
         );
         count++;
-      } catch (_) {}
+      } catch (e, st) { logQuiet(e, st, 'data_cleanup_screen#2'); }
     }
 
     if (mounted) {
@@ -1892,7 +1894,7 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
           } else if (created is String && created.isNotEmpty) {
             try {
               dateKey = DateFormat('ddMMyy').format(DateTime.parse(created));
-            } catch (_) {}
+            } catch (e, st) { logQuiet(e, st, 'data_cleanup_screen#3'); }
           }
         }
         if (dateKey.isEmpty) {
@@ -2697,7 +2699,7 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
       if (raw is String && raw.isNotEmpty) {
         return DateFormat(fmt).format(DateTime.parse(raw));
       }
-    } catch (_) {}
+    } catch (e, st) { logQuiet(e, st, 'data_cleanup_screen#4'); }
     return 'N/A';
   }
 
@@ -4076,128 +4078,15 @@ class _CleanupDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.comfort;
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      clipBehavior: Clip.antiAlias,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: maxWidth),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Header
-            Container(
-              padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 12, 14),
-              decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    width: 32,
-                    height: 32,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: tone.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Icon(icon, color: tone, size: 18),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 4),
-                      child: Text(
-                        title,
-                        style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary),
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Close',
-                    onPressed: () => Navigator.pop(context),
-                    icon: Icon(GIcons.close, color: c.textSecondary),
-                  ),
-                ],
-              ),
-            ),
-
-            // Body
-            Flexible(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(20),
-                child: DefaultTextStyle.merge(
-                  style: GText.body2(c.textPrimary).copyWith(height: 1.45),
-                  child: body,
-                ),
-              ),
-            ),
-
-            // Footer
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-              decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
-              child: Wrap(
-                alignment: WrapAlignment.end,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 12,
-                runSpacing: 8,
-                children: actions,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Header of the two preview dialogs (same shell as [_CleanupDialog]).
-class _PreviewDialogHeader extends StatelessWidget {
-  const _PreviewDialogHeader({required this.icon, required this.tone, required this.title, required this.subtitle});
-  final IconData icon;
-  final Color tone;
-  final String title;
-  final String subtitle;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.comfort;
-    return Container(
-      padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 12, 14),
-      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 32,
-            height: 32,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: tone.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Icon(icon, color: tone, size: 18),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary),
-                ),
-                const SizedBox(height: 2),
-                Text(subtitle, style: GText.caption(c.textSecondary)),
-              ],
-            ),
-          ),
-          IconButton(
-            tooltip: 'Close',
-            icon: Icon(GIcons.close, color: c.textSecondary),
-            onPressed: () => Navigator.pop(context),
-          ),
-        ],
+    return GmwfDialog(
+      icon: icon,
+      tone: tone,
+      title: title,
+      maxWidth: maxWidth,
+      actions: actions,
+      body: DefaultTextStyle.merge(
+        style: GText.body2(c.textPrimary).copyWith(height: 1.45),
+        child: body,
       ),
     );
   }
@@ -4313,30 +4202,19 @@ Widget _previewControls(
   );
 }
 
-/// Footer of both previews: Cancel + the apply button (disabled at 0 selected).
-Widget _previewFooter(BuildContext context, {required String applyLabel, required VoidCallback? onApply}) {
-  final c = context.comfort;
-  return Container(
-    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-    decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
-    child: Wrap(
-      alignment: WrapAlignment.end,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: 12,
-      runSpacing: 8,
-      children: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text("Cancel"),
-        ),
-        FilledButton.icon(
-          onPressed: onApply,
-          icon: const Icon(GIcons.checkCircle, size: 18),
-          label: Text(applyLabel),
-        ),
-      ],
+/// Footer buttons of both previews: Cancel + the apply button (disabled at 0 selected).
+List<Widget> _previewActions(BuildContext context, {required String applyLabel, required VoidCallback? onApply}) {
+  return [
+    TextButton(
+      onPressed: () => Navigator.pop(context),
+      child: const Text("Cancel"),
     ),
-  );
+    GmwfPrimaryButton(
+      onPressed: onApply,
+      icon: GIcons.checkCircle,
+      label: applyLabel,
+    ),
+  ];
 }
 
 // ─── Diagnostic Preview Model & Interactive Review Modal ──────────────────────
@@ -4415,27 +4293,24 @@ class _PatientRepairPreviewModalState extends State<_PatientRepairPreviewModal> 
     final filtered = _filteredItems;
     final c = context.comfort;
 
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      clipBehavior: Clip.antiAlias,
-      child: SizedBox(
-        width: 850,
-        height: 650,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _PreviewDialogHeader(
-              icon: Icons.fact_check_rounded,
-              tone: c.brand,
-              title: "Patient ID & Schema Repair Preview",
-              subtitle: "Review proposed individual IDs and schema updates before applying changes.",
-            ),
-
-            // Body
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-                child: Column(
+    return GmwfDialog(
+      icon: Icons.fact_check_rounded,
+      tone: c.brand,
+      title: "Patient ID & Schema Repair Preview",
+      subtitle: "Review proposed individual IDs and schema updates before applying changes.",
+      maxWidth: 850,
+      maxHeight: 650,
+      fillHeight: true,
+      scrollBody: false,
+      bodyPadding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+      actions: _previewActions(
+        context,
+        applyLabel: "Apply Fixes to Selected ($_selectedCount)",
+        onApply: _selectedCount == 0
+            ? null
+            : () => widget.onApplyFixes(_items.where((i) => i.isSelected).toList()),
+      ),
+      body: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     _previewControls(
@@ -4538,19 +4413,6 @@ class _PatientRepairPreviewModalState extends State<_PatientRepairPreviewModal> 
                     ),
                   ],
                 ),
-              ),
-            ),
-
-            _previewFooter(
-              context,
-              applyLabel: "Apply Fixes to Selected ($_selectedCount)",
-              onApply: _selectedCount == 0
-                  ? null
-                  : () => widget.onApplyFixes(_items.where((i) => i.isSelected).toList()),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }
@@ -4633,27 +4495,24 @@ class _SerialsDispensaryPreviewModalState extends State<_SerialsDispensaryPrevie
     final filtered = _filteredItems;
     final c = context.comfort;
 
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      clipBehavior: Clip.antiAlias,
-      child: SizedBox(
-        width: 850,
-        height: 650,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _PreviewDialogHeader(
-              icon: Icons.compare_arrows_rounded,
-              tone: c.info,
-              title: "Serials ↔ Dispensary Reconciliation Preview",
-              subtitle: "Review clinical data merges and legacy dispensary document cleanup before applying.",
-            ),
-
-            // Body
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-                child: Column(
+    return GmwfDialog(
+      icon: Icons.compare_arrows_rounded,
+      tone: c.info,
+      title: "Serials ↔ Dispensary Reconciliation Preview",
+      subtitle: "Review clinical data merges and legacy dispensary document cleanup before applying.",
+      maxWidth: 850,
+      maxHeight: 650,
+      fillHeight: true,
+      scrollBody: false,
+      bodyPadding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+      actions: _previewActions(
+        context,
+        applyLabel: "Apply Reconciliation to Selected ($_selectedCount)",
+        onApply: _selectedCount == 0
+            ? null
+            : () => widget.onApplyFixes(_items.where((i) => i.isSelected).toList()),
+      ),
+      body: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     _previewControls(
@@ -4750,19 +4609,6 @@ class _SerialsDispensaryPreviewModalState extends State<_SerialsDispensaryPrevie
                     ),
                   ],
                 ),
-              ),
-            ),
-
-            _previewFooter(
-              context,
-              applyLabel: "Apply Reconciliation to Selected ($_selectedCount)",
-              onApply: _selectedCount == 0
-                  ? null
-                  : () => widget.onApplyFixes(_items.where((i) => i.isSelected).toList()),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }
