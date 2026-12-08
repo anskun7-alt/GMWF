@@ -22,6 +22,7 @@ import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:gmwf/widgets/erp/office_erp.dart';
 import 'package:gmwf/pages/home/home_module_host.dart';
+import 'package:gmwf/pages/office/duty/my_tasks_panel.dart' show MyTasksButton;
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:flutter/services.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -420,6 +421,8 @@ class _RamadanWelfareScreenState extends State<RamadanWelfareScreen> {
                     icon: const Icon(GIcons.back, size: 16),
                     label: const Text('Back'),
                   ),
+                // Standalone welfare login: My tasks here (the shell has its own Tasks).
+                if (!hosted) const MyTasksButton(),
               ],
               tabs: OfficeErpTabs(
                 labels: const ['Hybrid Data Entry', 'Beneficiary Vault', '1,000 Lucky Draw'],

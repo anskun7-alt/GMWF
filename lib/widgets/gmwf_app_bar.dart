@@ -12,6 +12,7 @@ import '../design/components/app_toast.dart';
 import '../design/tokens/breakpoints.dart';
 import '../design/tokens/comfort_colors.dart';
 import '../services/dispensary_preferences_service.dart';
+import '../services/local_storage_service.dart';
 import '../pages/dispensary/widgets/pharmacy_pane_layout_dialog.dart';
 import 'desk_connection_pill.dart';
 import 'appearance_dialog.dart';
@@ -477,6 +478,17 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
     return GmwfLogoutButton(compact: true, busy: isLoggingOut, onPressed: onLogout);
   }
 
+  /// The person whose tasks the ⋮ menu opens: [userId] when the desk gives it,
+  /// else the signed-in user. Empty when nobody is signed in.
+  Map<String, dynamic> _tasksUserData() {
+    if ((userId ?? '').trim().isNotEmpty) return MyTasks.userDataForId(userId);
+    final active = LocalStorageService.getActiveUserData();
+    final id = (active['uid'] ?? active['id'] ?? active['email'] ?? '').toString().trim();
+    if (id.isEmpty) return const {};
+    final stored = MyTasks.userDataForId(id);
+    return stored.length > 1 ? stored : {...active, 'uid': active['uid'] ?? id};
+  }
+
   /// A small grey group label inside the ⋮ menu.
   PopupMenuItem<String> _menuHeader(String text, bool isDark) => PopupMenuItem<String>(
         enabled: false,
@@ -571,7 +583,7 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
             await AppearanceDialog.show(context, userKey: userId);
             break;
           case 'my_tasks':
-            await MyTasks.showForUserId(context, userId);
+            await MyTasks.show(context, userData: _tasksUserData());
             break;
           case 'logout':
             onLogout?.call();
@@ -761,11 +773,14 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
             ),
           ),
         if (deskActions.isNotEmpty) const PopupMenuDivider(height: 8),
-        if ((userId ?? '').isNotEmpty) ...[
+        // My tasks on every desk (user, 2026-12-08: the Dispenser, Doctor and
+        // Receptionist desks pass no userId, so their users had no My tasks):
+        // falls back to the signed-in user.
+        if (_tasksUserData().isNotEmpty) ...[
           _menuHeader('My work', isDark),
           PopupMenuItem<String>(
             value: 'my_tasks',
-            child: MyTasksMenuRow(userData: MyTasks.userDataForId(userId)),
+            child: MyTasksMenuRow(userData: _tasksUserData()),
           ),
           const PopupMenuDivider(height: 8),
         ],
