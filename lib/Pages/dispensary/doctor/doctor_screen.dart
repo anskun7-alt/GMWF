@@ -1482,7 +1482,7 @@ class _DoctorScreenState extends State<DoctorScreen>
     final tc = context.comfort;
     final actions = [
       ..._deskActions(),
-      GmwfMenuAction(id: 'settings', label: 'User settings', icon: Icons.manage_accounts_outlined, onTap: _openUserSettings),
+      GmwfMenuAction(id: 'settings', label: 'Account', icon: Icons.manage_accounts_outlined, onTap: _openUserSettings),
     ];
     final menuBtn = Container(
       width: 36,

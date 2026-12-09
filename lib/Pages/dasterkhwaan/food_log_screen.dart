@@ -183,9 +183,8 @@ class _DasterkhwaanFoodLogScreenState extends State<DasterkhwaanFoodLogScreen> {
       subtitle: 'Branch: ${widget.branchId.toUpperCase()} • ${_displayDateFmt.format(_selectedDate)}',
       icon: Icons.restaurant_menu_rounded,
       breadcrumbs: const ['Dasterkhwaan'],
+      onBack: !hosted && Navigator.of(context).canPop() ? () => Navigator.maybePop(context) : null,
       actions: [
-        if (!hosted && Navigator.of(context).canPop())
-          OutlinedButton.icon(onPressed: () => Navigator.maybePop(context), icon: const Icon(GIcons.back, size: 16), label: const Text('Back')),
         Tooltip(
           message: 'Select Date',
           child: OutlinedButton.icon(

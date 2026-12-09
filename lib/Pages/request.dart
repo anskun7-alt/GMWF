@@ -512,13 +512,8 @@ class _RequestPageState extends State<RequestPage>
       title: 'Requests & Approvals',
       subtitle: 'Review pending medicine, token reversal, and patient edit requests',
       icon: Icons.rule_rounded,
+      onBack: !hosted && Navigator.of(context).canPop() ? () => Navigator.of(context).maybePop() : null,
       actions: [
-        if (!hosted && Navigator.of(context).canPop())
-          OutlinedButton.icon(
-            onPressed: () => Navigator.of(context).maybePop(),
-            icon: const Icon(GIcons.back, size: 16),
-            label: const Text('Back'),
-          ),
       ],
       tabs: tabs,
       child: TabBarView(

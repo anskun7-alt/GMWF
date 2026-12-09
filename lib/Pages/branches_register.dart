@@ -666,14 +666,7 @@ class _BranchesRegisterState extends State<BranchesRegister>
                 subtitle: 'Set branch name and included operational departments • HQ Manager will be auto-notified',
                 icon: Icons.add_business_rounded,
                 breadcrumbs: const ['Administration', 'Branches'],
-                actions: [
-                  if (!hosted)
-                    OutlinedButton.icon(
-                      onPressed: () => Navigator.pop(context),
-                      icon: const Icon(GIcons.back, size: 16),
-                      label: const Text('Back'),
-                    ),
-                ],
+                onBack: hosted ? null : () => Navigator.pop(context),
                 scroll: true,
                 child: Center(
                   child: ConstrainedBox(

@@ -2286,8 +2286,8 @@ class _SidebarActions extends StatelessWidget {
             onTap: () => state._confirmAndTriggerForceGlobalSync(context),
           ),
         _ActionTile(
-          icon: Icons.settings_outlined,
-          label: 'Settings',
+          icon: Icons.person_rounded,
+          label: 'Account',
           accentColor: context.comfort.info,
           t: t,
           dark: dark,
@@ -2980,9 +2980,9 @@ class _MobileLayout extends StatelessWidget {
             onPressed: () => state._confirmAndTriggerForceGlobalSync(context),
           ),
         IconButton(
-          tooltip: 'Settings',
+          tooltip: 'Account',
           icon: Icon(
-            Icons.settings_outlined,
+            Icons.person_rounded,
             color: t.textSecondary,
             size: 20,
           ),
@@ -5653,8 +5653,8 @@ class _HqCollapsibleRail extends StatelessWidget {
                   onTap: () => state._openHqUtility(_HqUtilityView.notifications),
                 ),
                 _HqRailAction(
-                  icon: Icons.settings_outlined,
-                  label: 'Settings',
+                  icon: Icons.person_rounded,
+                  label: 'Account',
                   color: context.comfort.info,
                   collapsed: collapsed,
                   selected: state._hqUtilityView == _HqUtilityView.settings,

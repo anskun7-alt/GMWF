@@ -1791,13 +1791,8 @@ class _UserDetailScreenState extends State<UserDetailScreen>
       subtitle: handle.isNotEmpty ? '@$handle' : null,
       icon: GIcons.profile,
       breadcrumbs: const ['Administration', 'Users'],
+      onBack: standalone ? () => Navigator.maybePop(context) : null,
       actions: [
-        if (standalone)
-          OutlinedButton.icon(
-            onPressed: () => Navigator.maybePop(context),
-            icon: const Icon(GIcons.back, size: 16),
-            label: const Text('Back'),
-          ),
         if (data != null && t != null) ..._headerActions(data, t),
       ],
       child: child,

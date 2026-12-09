@@ -414,13 +414,8 @@ class _RamadanWelfareScreenState extends State<RamadanWelfareScreen> {
                   }),
                 ),
               ],
+              onBack: !hosted && Navigator.of(context).canPop() ? () => Navigator.maybePop(context) : null,
               actions: [
-                if (!hosted && Navigator.of(context).canPop())
-                  OutlinedButton.icon(
-                    onPressed: () => Navigator.maybePop(context),
-                    icon: const Icon(GIcons.back, size: 16),
-                    label: const Text('Back'),
-                  ),
                 // Standalone welfare login: My tasks here (the shell has its own Tasks).
                 if (!hosted) const MyTasksButton(),
               ],

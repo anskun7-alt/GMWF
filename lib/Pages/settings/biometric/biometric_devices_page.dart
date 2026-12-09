@@ -207,14 +207,9 @@ class _BiometricDevicesPageState extends State<BiometricDevicesPage> {
           title: 'Biometric devices',
           subtitle: 'ZKTeco fingerprint readers · read by the branch PC on port 4370',
           icon: GIcons.fingerprint,
-          breadcrumbs: const ['Settings', 'Attendance'],
+          breadcrumbs: const ['Account', 'Attendance'],
+          onBack: widget.onBack ?? (Navigator.of(context).canPop() ? () => Navigator.of(context).maybePop() : null),
           actions: [
-            if (widget.onBack != null || (Navigator.of(context).canPop() && widget.onBack == null))
-              IconButton(
-                tooltip: 'Back',
-                icon: const Icon(GIcons.back),
-                onPressed: widget.onBack ?? () => Navigator.of(context).maybePop(),
-              ),
             OutlinedButton.icon(
               onPressed: () async {
                 await ZkTecoNetworkService.syncAllDevices();

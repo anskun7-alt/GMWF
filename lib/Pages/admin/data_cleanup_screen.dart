@@ -2882,14 +2882,7 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
       title: "Data Integrity & Cleanup",
       icon: Icons.cleaning_services_rounded,
       breadcrumbs: const ['Admin'],
-      actions: [
-        if (!hosted && Navigator.of(context).canPop())
-          OutlinedButton.icon(
-            onPressed: () => Navigator.maybePop(context),
-            icon: const Icon(GIcons.back, size: 16),
-            label: const Text('Back'),
-          ),
-      ],
+      onBack: !hosted && Navigator.of(context).canPop() ? () => Navigator.maybePop(context) : null,
       tabs: OfficeErpTabs(
         labels: const [
           "Child & Parent Conflicts",

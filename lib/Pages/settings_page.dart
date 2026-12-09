@@ -1522,7 +1522,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 children: [
                   statStrip,
                   const SizedBox(height: Gsp.sp4),
-                  _group(context.tr('settings'), [
+                  _group(activeLanguage == 'ur' ? 'اکاؤنٹ' : 'Account', [
                     for (final s in sections)
                       InkWell(
                         onTap: () => setState(() {
@@ -1548,7 +1548,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   TextButton.icon(
                     onPressed: () => setState(() => _narrowOpen = false),
                     icon: const Icon(GIcons.back, size: 16),
-                    label: Text(context.tr('settings')),
+                    label: Text(activeLanguage == 'ur' ? 'اکاؤنٹ' : 'Account'),
                   ),
                   const SizedBox(width: Gsp.sp2),
                   Expanded(child: Text(current.$2, style: GText.body1Bold(c.textPrimary), overflow: TextOverflow.ellipsis)),
@@ -1564,18 +1564,12 @@ class _SettingsPageState extends State<SettingsPage> {
           });
 
           final showBack = !widget.embedded && roleStr != 'supervisor' && Navigator.canPop(context);
+          // "Account" (user, 2026-12-09): the shell's sidebar item has this name, not "Settings".
           final page = OfficeErpPage(
-            title: context.tr('settings'),
-            icon: GIcons.settings,
+            title: activeLanguage == 'ur' ? 'اکاؤنٹ' : 'Account',
+            icon: GIcons.profile,
             flush: true,
-            actions: [
-              if (showBack)
-                OutlinedButton.icon(
-                  onPressed: () => Navigator.maybePop(context),
-                  icon: const Icon(GIcons.back, size: 16),
-                  label: const Text('Back'),
-                ),
-            ],
+            onBack: showBack ? () => Navigator.maybePop(context) : null,
             child: body,
           );
 

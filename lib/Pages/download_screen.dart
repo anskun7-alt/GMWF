@@ -1439,13 +1439,8 @@ class _DownloadScreenState extends State<DownloadScreen>
             icon: Icons.cloud_download_rounded,
             breadcrumbs: const ['Administration'],
             // Inside the executive shell its header already names the page.
+            onBack: !hosted && Navigator.of(context).canPop() ? () => Navigator.maybePop(context) : null,
             actions: [
-              if (!hosted && Navigator.of(context).canPop())
-                OutlinedButton.icon(
-                  onPressed: () => Navigator.maybePop(context),
-                  icon: const Icon(GIcons.back, size: 16),
-                  label: const Text('Back'),
-                ),
             ],
             scroll: true,
             child: Center(

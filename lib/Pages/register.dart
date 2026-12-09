@@ -1064,13 +1064,8 @@ class _RegisterState extends State<Register>
                     : 'Step-by-step wizard · Step ${_currentStep + 1} of $_totalSteps',
                 icon: Icons.person_add_alt_1_rounded,
                 breadcrumbs: const ['Administration', 'Users'],
+                onBack: showBack ? () => Navigator.maybePop(context) : null,
                 actions: [
-                  if (showBack)
-                    OutlinedButton.icon(
-                      onPressed: () => Navigator.maybePop(context),
-                      icon: const Icon(GIcons.back, size: 16),
-                      label: const Text('Back'),
-                    ),
                   // View mode switcher
                   Tooltip(
                     message: _isSinglePageMode ? 'Switch to Step-by-Step Wizard' : 'Switch to Single Screen Form',

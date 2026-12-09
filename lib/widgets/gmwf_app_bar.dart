@@ -793,7 +793,7 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
                 Icon(Icons.manage_accounts_outlined, size: 18, color: c.brand),
                 const SizedBox(width: 10),
                 Text(
-                  'User Settings',
+                  'Account',
                   style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.textPrimary),
                 ),
               ],

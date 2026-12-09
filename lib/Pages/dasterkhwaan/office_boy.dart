@@ -1039,7 +1039,7 @@ class _DasterkhwaanOfficeBoyState extends State<DasterkhwaanOfficeBoy> {
           ),
         if (!hosted)
           IconButton(
-            tooltip: 'Profile & Settings',
+            tooltip: 'Account',
             onPressed: _openSettings,
             icon: const Icon(Icons.person_rounded),
           ),

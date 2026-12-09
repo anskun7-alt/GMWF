@@ -2709,9 +2709,8 @@ class _UsersScreenState extends State<UsersScreen>
           subtitle: guardians ? 'Guardian, parent and student accounts' : 'Accounts, access and devices',
           icon: guardians ? GIcons.guardian : GIcons.users,
           breadcrumbs: const ['Administration'],
+          onBack: standalone ? () => Navigator.maybePop(context) : null,
           actions: [
-            if (standalone)
-              OutlinedButton.icon(onPressed: () => Navigator.maybePop(context), icon: const Icon(GIcons.back, size: 16), label: const Text('Back')),
             IconButton(tooltip: 'Refresh', onPressed: () => _refreshData(branchId), icon: const Icon(GIcons.refresh)),
             // The guardian list only ever had search + refresh; the account
             // tools below stay on the staff view.
@@ -3287,9 +3286,8 @@ class _UsersScreenState extends State<UsersScreen>
           subtitle: isAllBranches ? 'Registered patients of all branches' : 'Registered patients of this branch',
           icon: GIcons.patient,
           breadcrumbs: const ['Dispensary'],
+          onBack: standalone ? () => Navigator.maybePop(context) : null,
           actions: [
-            if (standalone)
-              OutlinedButton.icon(onPressed: () => Navigator.maybePop(context), icon: const Icon(GIcons.back, size: 16), label: const Text('Back')),
             if (_canEditPatients)
               OutlinedButton.icon(
                 onPressed: () async {

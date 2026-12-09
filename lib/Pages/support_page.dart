@@ -434,14 +434,9 @@ class _SupportPageState extends State<SupportPage> {
           child: OfficeErpPage(
             title: context.tr('Support & Help'),
             icon: Icons.support_agent_rounded,
-            breadcrumbs: const ['Settings'],
+            breadcrumbs: const ['Account'],
+            onBack: hosted ? null : () => Navigator.maybePop(context),
             actions: [
-              if (!hosted)
-                OutlinedButton.icon(
-                  onPressed: () => Navigator.maybePop(context),
-                  icon: const Icon(GIcons.back, size: 16),
-                  label: const Text('Back'),
-                ),
             ],
             scroll: true,
             child: LayoutBuilder(builder: (context, box) {

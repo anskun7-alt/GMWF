@@ -310,7 +310,7 @@ class _HomeShellState extends State<HomeShell> {
     }
     return switch (_selected) {
       HomeDest.notifications => ('Notifications', 'Alerts and requests for ${widget.branchLabel}'),
-      HomeDest.settings => ('Account settings', 'Profile, theme, language and devices'),
+      HomeDest.settings => ('Account', 'Profile, appearance, sync and devices'),
       HomeDest.search => ('Search', 'Modules matching “$_query”'),
       _ => ('Dashboard', widget.branchLabel),
     };
@@ -794,7 +794,7 @@ class _SidebarUserCard extends StatelessWidget {
   final bool collapsed;
   final VoidCallback? onToggleCollapse;
 
-  /// Opens Account settings.
+  /// Opens Account.
   final VoidCallback onOpen;
   final bool selected;
 
@@ -810,7 +810,7 @@ class _SidebarUserCard extends StatelessWidget {
         // Rail: avatar opens account settings, expand icon sits right under it.
         return Column(mainAxisSize: MainAxisSize.min, children: [
           Tooltip(
-            message: 'Account settings · $name',
+            message: 'Account · $name',
             child: Material(
               color: Colors.transparent,
               shape: CircleBorder(side: BorderSide(color: border, width: selected ? 2 : 1)),
@@ -832,7 +832,7 @@ class _SidebarUserCard extends StatelessWidget {
       return Row(children: [
         Expanded(
           child: Tooltip(
-            message: 'Account settings',
+            message: 'Account',
             waitDuration: GMotion.slow,
             child: Material(
               color: fill,
@@ -851,7 +851,7 @@ class _SidebarUserCard extends StatelessWidget {
                         Text('${_title(role)} · $branch', style: GText.caption(c.sidebarText), maxLines: 1, overflow: TextOverflow.ellipsis),
                       ]),
                     ),
-                    Icon(GIcons.settings, size: GIconSize.sm, color: selected ? c.sidebarActiveLine : c.sidebarText),
+                    Icon(GIcons.profile, size: GIconSize.sm, color: selected ? c.sidebarActiveLine : c.sidebarText),
                   ]),
                 ),
               ),
@@ -1004,7 +1004,7 @@ class _ProfileMenu extends StatelessWidget {
         ),
         const PopupMenuDivider(),
         if (onEditPhoto != null) item(c, _ProfileAction.photo, GIcons.profile, 'Profile photo'),
-        item(c, _ProfileAction.settings, GIcons.settings, 'Account settings'),
+        item(c, _ProfileAction.settings, GIcons.profile, 'Account'),
         if (onRoleSimulator != null) item(c, _ProfileAction.simulator, GIcons.visibility, 'Role simulator'),
         if (onDataIntegrity != null) item(c, _ProfileAction.integrity, GIcons.shield, 'Data integrity'),
         item(c, _ProfileAction.support, GIcons.info, 'Support'),

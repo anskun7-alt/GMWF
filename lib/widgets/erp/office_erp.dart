@@ -166,6 +166,23 @@ class OfficeErpOuterHeader extends InheritedWidget {
   bool updateShouldNotify(OfficeErpOuterHeader oldWidget) => false;
 }
 
+/// The one Back button of a standalone page: an outlined "← Back" (icon + word), placed by
+/// [OfficeErpPage.onBack] at the start of the header. [GIcons.back] flips in Urdu by itself.
+class OfficeErpBackButton extends StatelessWidget {
+  const OfficeErpBackButton({super.key, required this.onPressed, this.label = 'Back'});
+
+  final VoidCallback onPressed;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => OutlinedButton.icon(
+        key: const ValueKey('office_erp_back'),
+        onPressed: onPressed,
+        icon: const Icon(GIcons.back, size: 16),
+        label: Text(label),
+      );
+}
+
 /// A secondary header action (refresh, export, a view toggle …). [OfficeErpPage]
 /// shows these as a compact icon-button group (label as tooltip) and folds them
 /// into one "More" (⋮) menu when the header row is too narrow, so tabs and the
@@ -201,11 +218,20 @@ class OfficeErpPage extends StatelessWidget {
     this.banner,
     this.scroll = false,
     this.flush = false,
+    this.onBack,
+    this.backLabel = 'Back',
   });
 
   final String title;
   final String? subtitle;
   final IconData? icon;
+
+  /// Back (user, 2026-12-09: "the back button is on the wrong place"): drawn at the START of
+  /// the title row, before the icon and title, never among the actions at the end. Only on a
+  /// standalone (pushed) page: inside the executive shell the sidebar navigates, so it is not
+  /// shown there. Pass null for no back button.
+  final VoidCallback? onBack;
+  final String backLabel;
 
   /// e.g. ['School', 'Academics'] → "School › Academics › <title>".
   final List<String> breadcrumbs;
@@ -281,7 +307,15 @@ class OfficeErpPage extends StatelessWidget {
     final hosted = HomeModuleHost.isModuleRoot(context) || OfficeErpOuterHeader.present(context);
     final Widget? header;
     if (hosted) {
-      header = (!hasTrailing && tabs == null)
+      // A sub-page inside a module (e.g. Biometric devices inside Account) still gets its
+      // Back, at the start of the slim row before the tabs.
+      final Widget? lead = onBack == null
+          ? tabs
+          : Row(mainAxisSize: MainAxisSize.min, children: [
+              OfficeErpBackButton(onPressed: onBack!, label: backLabel),
+              if (tabs != null) ...[const SizedBox(width: Gsp.sp3), Flexible(child: tabs!)],
+            ]);
+      header = (!hasTrailing && lead == null)
           ? null
           : Container(
               decoration: BoxDecoration(color: c.surface, border: Border(bottom: BorderSide(color: c.border))),
@@ -290,7 +324,7 @@ class OfficeErpPage extends StatelessWidget {
                 data: compactTheme,
                 child: Builder(
                   builder: (context) => _OfficeErpHeaderBar(
-                    lead: tabs,
+                    lead: lead,
                     note: subtitle == null
                         ? null
                         : Tooltip(
@@ -324,6 +358,10 @@ class OfficeErpPage extends StatelessWidget {
           runSpacing: Gsp.sp2,
           children: [
             Row(mainAxisSize: MainAxisSize.min, children: [
+              if (onBack != null) ...[
+                Theme(data: compactTheme, child: OfficeErpBackButton(onPressed: onBack!, label: backLabel)),
+                const SizedBox(width: Gsp.sp3),
+              ],
               if (icon != null) ...[GModuleTile(icon: icon!, size: 28), const SizedBox(width: Gsp.sp2 + 2)],
               Flexible(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [

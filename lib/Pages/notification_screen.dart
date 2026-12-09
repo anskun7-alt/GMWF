@@ -624,12 +624,6 @@ class _NotificationScreenState extends State<NotificationScreen> {
     final hosted = widget.embedded || HomeModuleHost.isModuleRoot(context);
 
     final actions = <Widget>[
-      if (!hosted && Navigator.of(context).canPop())
-        OutlinedButton.icon(
-          onPressed: () => Navigator.maybePop(context),
-          icon: const Icon(GIcons.back, size: 16),
-          label: const Text('Back'),
-        ),
       IconButton(
         tooltip: 'Test Notification System',
         icon: Icon(Icons.notifications_active_outlined, color: c.textSecondary),
@@ -896,6 +890,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
       body: OfficeErpPage(
         title: widget.embedded ? 'Activity & Request Feed' : 'Notifications',
         icon: Icons.notifications_rounded,
+        onBack: !hosted && Navigator.of(context).canPop() ? () => Navigator.maybePop(context) : null,
         actions: actions,
         child: body,
       ),

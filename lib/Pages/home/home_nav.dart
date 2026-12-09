@@ -197,9 +197,11 @@ List<GNavItem> buildHomeNav({
         icon: e.key.icon,
         children: children(e.key, e.value),
       ),
-    if (showNotifications) const GNavItem.section('Workspace'),
+    const GNavItem.section('Workspace'),
     if (showNotifications)
       GNavItem(id: HomeDest.notifications, label: 'Notifications', icon: GIcons.notifications, badge: notificationCount),
-    // Account settings live on the user card at the foot of the sidebar.
+    // Account (user, 2026-12-09: "it will be an option in the side panel and not settings"):
+    // profile, appearance, sync and devices open inside the shell like any module.
+    const GNavItem(id: HomeDest.settings, label: 'Account', icon: GIcons.profile),
   ];
 }

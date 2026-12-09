@@ -1198,13 +1198,8 @@ class _DasterkhwaanKitchenState extends State<DasterkhwaanKitchen>
               HapticFeedback.selectionClick();
             },
           ),
+          onBack: !hosted && Navigator.canPop(context) ? () => Navigator.maybePop(context) : null,
           actions: [
-            if (!hosted && Navigator.canPop(context))
-              OutlinedButton.icon(
-                onPressed: () => Navigator.maybePop(context),
-                icon: const Icon(GIcons.back, size: 16),
-                label: const Text('Back'),
-              ),
             // The shell header has no branch name, so it is always shown here.
             if (hosted) OfficeErpChip(branchLabel, icon: Icons.storefront_rounded),
             OfficeErpChip('PKR ${_pricePerToken.toInt()} / token'),
@@ -1227,12 +1222,12 @@ class _DasterkhwaanKitchenState extends State<DasterkhwaanKitchen>
                   label: const Text('Food log'),
                 ),
               ),
-            // Settings and the avatar are in the shell header when hosted.
+            // Account and the avatar are in the shell when hosted.
             if (!hosted) ...[
               OutlinedButton.icon(
                 onPressed: _openSettings,
-                icon: const Icon(Icons.settings_outlined, size: 16),
-                label: const Text('Settings'),
+                icon: const Icon(GIcons.profile, size: 16),
+                label: const Text('Account'),
               ),
               _UserAvatar(userName: _username, onTap: _openSettings),
             ],

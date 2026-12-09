@@ -563,6 +563,7 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> {
                 canEditEmp: canEditEmp,
                 standalone: standalone,
               ),
+              onBack: standalone ? () => Navigator.pop(context) : null,
               tabs: OfficeErpTabs(
                 labels: _tabLabels,
                 icons: _tabIcons,
@@ -595,12 +596,6 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> {
   }) {
     final c = context.comfort;
     return [
-      if (standalone)
-        OutlinedButton.icon(
-          onPressed: () => Navigator.pop(context),
-          icon: const Icon(GIcons.back, size: 16),
-          label: const Text('Back'),
-        ),
       OutlinedButton.icon(
         icon: const Icon(Icons.medical_services_rounded, size: 16),
         label: const Text('Medical'),
