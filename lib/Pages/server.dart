@@ -432,33 +432,79 @@ class _ServerDashboardWithSyncState
         if (!_isRunning) return const SizedBox.shrink();
         final others = LanServer.activeOtherServers;
         if (others.isEmpty) return const SizedBox.shrink();
-        final list = others.entries
-            .map((e) => e.value.branch.isEmpty
-                ? e.key
-                : '${e.key} (${LocalStorageService.getBranchName(e.value.branch)})')
-            .join(', ');
         final c = context.comfort;
+        // User, 2026-12-09: the old thin bar was easy to miss. Now a big red card with
+        // the other PC named, what goes wrong, and the one thing to do.
+        Widget step(String n, String text) => Padding(
+              padding: const EdgeInsets.only(top: Gsp.sp1),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Container(
+                  width: 22,
+                  height: 22,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(color: c.danger, shape: BoxShape.circle),
+                  child: Text(n, style: GText.caption(c.surface).copyWith(fontWeight: FontWeight.w700)),
+                ),
+                const SizedBox(width: Gsp.sp2),
+                Expanded(child: Text(text, style: GText.body2(c.textPrimary))),
+              ]),
+            );
         return Container(
           width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: Gsp.sp4, vertical: Gsp.sp2 + 2),
+          margin: const EdgeInsets.fromLTRB(Gsp.sp4, Gsp.sp3, Gsp.sp4, 0),
+          padding: const EdgeInsets.all(Gsp.sp4),
           decoration: BoxDecoration(
             color: c.dangerBg,
-            border: Border(bottom: BorderSide(color: c.danger.withValues(alpha: 0.4))),
+            borderRadius: Gr.card,
+            border: Border.all(color: c.danger, width: 2),
+            boxShadow: [BoxShadow(color: c.danger.withValues(alpha: 0.18), blurRadius: 16, offset: const Offset(0, 4))],
           ),
-          child: Row(
-            children: [
-              Icon(GIcons.server, color: c.danger, size: 20),
-              const SizedBox(width: Gsp.sp3),
-              Expanded(
-                child: Text(
-                  'Another GMWF server is running on this network: $list. '
-                  'Desks will split between the two servers and tokens will go missing. '
-                  'Keep only ONE server — close GMWF (or stop the server) on the other PC.',
-                  style: GText.body2Bold(c.textPrimary),
-                ),
-              ),
-            ],
-          ),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Container(
+              width: 52,
+              height: 52,
+              decoration: BoxDecoration(color: c.danger, borderRadius: Gr.input),
+              child: Icon(GIcons.warning, color: c.surface, size: 30),
+            ),
+            const SizedBox(width: Gsp.sp4),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Two GMWF servers are on this network', style: GText.h3(c.danger)),
+                const SizedBox(height: Gsp.sp1),
+                Text('Desks split between them and tokens go missing. Only ONE server may run per branch.',
+                    style: GText.body2Bold(c.textPrimary)),
+                const SizedBox(height: Gsp.sp2),
+                Wrap(spacing: Gsp.sp2, runSpacing: Gsp.sp2, children: [
+                  for (final e in others.entries)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp1 + 2),
+                      decoration: BoxDecoration(color: c.surface, borderRadius: Gr.button, border: Border.all(color: c.danger.withValues(alpha: 0.5))),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Icon(GIcons.server, size: 16, color: c.danger),
+                        const SizedBox(width: Gsp.sp2),
+                        Text(
+                          e.value.branch.isEmpty ? 'Other server: ${e.key}' : 'Other server: ${e.key} · ${LocalStorageService.getBranchName(e.value.branch)}',
+                          style: GFonts.mono(size: 13, color: c.textPrimary),
+                        ),
+                      ]),
+                    ),
+                ]),
+                const SizedBox(height: Gsp.sp2),
+                step('1', 'Go to the PC with the address above.'),
+                step('2', 'Close GMWF there, or press "Stop server" in its sidebar.'),
+                step('3', 'This card goes away by itself within a minute.'),
+              ]),
+            ),
+            const SizedBox(width: Gsp.sp3),
+            OutlinedButton.icon(
+              onPressed: () => setState(() {
+                _section = ServerSection.network;
+                _subTab[ServerSection.network] = 1;
+              }),
+              icon: const Icon(GIcons.layers, size: 16),
+              label: const Text('See server PCs'),
+            ),
+          ]),
         );
       },
     );
@@ -1666,7 +1712,6 @@ exit 0
     final drawerMode = width < 720;
     final collapsed = width < 1100;
     final branchLabel = _resolveBranchAndCampDisplay();
-    final tabs = _sectionTabs();
     final logWarnings = _activityLog.where((l) {
       final t = ServerLogLine.parse(l).type;
       return t == ServerLogType.warn || t == ServerLogType.error;
@@ -1674,12 +1719,19 @@ exit 0
 
     // Redesign 2026-12-09: the app's own sidebar + home-shell top bar; colours follow the
     // signed-in user's theme (no separate server theme).
-    Widget sidebar({required bool inDrawer}) => ServerSidebar(
+    Widget sidebar({required bool inDrawer}) => ValueListenableBuilder<Map<String, ({String branch, DateTime at})>>(
+        valueListenable: LanServer.otherServers,
+        builder: (context, _, __) => ServerSidebar(
           selected: _section,
-          onSelect: (s) {
+          page: _subTab[_section] ?? 0,
+          onSelect: (s, page) {
             if (inDrawer) _serverScaffoldKey.currentState?.closeDrawer();
-            setState(() => _section = s);
+            setState(() {
+              _section = s;
+              _subTab[s] = page;
+            });
           },
+          alert: _isRunning && LanServer.activeOtherServers.isNotEmpty ? 'Two servers on this network' : null,
           collapsed: inDrawer ? false : collapsed,
           branchLabel: branchLabel,
           version: 'v${AutoUpdateService.currentVersion}',
@@ -1688,12 +1740,13 @@ exit 0
           onToggleServer: _isRunning ? _stopServer : _startServer,
           deskCount: _connectedClients.length,
           logWarnings: logWarnings,
-        );
+          unknownPins: _unknownPinCount(),
+        ));
 
     final page = Column(
       children: [
         ServerTopBar(
-          title: _section.label,
+          title: _section.pages.isEmpty ? _section.label : '${_section.label} › ${_section.pages[(_subTab[_section] ?? 0).clamp(0, _section.pages.length - 1)].$1}',
           subtitle: '$branchLabel · ${_section.blurb}',
           branchLabel: branchLabel,
           branchWarning: _locationMismatch
@@ -1709,14 +1762,6 @@ exit 0
           onCheckDesks: _isRunning ? _triggerCatchUpAndFixMismatch : null,
           onLogout: () => _showLogoutDialog(context),
           onMenu: drawerMode ? () => _serverScaffoldKey.currentState?.openDrawer() : null,
-          tabs: tabs == null
-              ? null
-              : OfficeErpTabs(
-                  labels: tabs.$1,
-                  icons: tabs.$2,
-                  selected: _subTab[_section] ?? 0,
-                  onChanged: (i) => setState(() => _subTab[_section] = i),
-                ),
         ),
 
         // Another GMWF server on this network splits the desks between two servers.
@@ -1731,7 +1776,12 @@ exit 0
               children: [
                 _buildOverviewView(snap, staffCount),
                 _buildDesksSection(),
-                BiometricDeviceManagerPage(branchId: _serverBranch, isEmbedded: true),
+                BiometricDeviceManagerPage(
+                  branchId: _serverBranch,
+                  isEmbedded: true,
+                  tab: (_subTab[ServerSection.attendance] ?? 0).clamp(0, 5),
+                  onTabChanged: (i) => setState(() => _subTab[ServerSection.attendance] = i),
+                ),
                 _buildNetworkSection(),
                 ServerDataViewer(branchId: _serverBranch, isEmbedded: true),
                 ServerActivityLog(rawLogs: _activityLog, onClearLogs: () => setState(() => _activityLog.clear())),
@@ -1777,17 +1827,15 @@ exit 0
     }).toList();
   }
 
-  /// Tabs shown in the top bar for the sections that merge several pages.
-  (List<String>, List<IconData>)? _sectionTabs() => switch (_section) {
-        ServerSection.desks => (
-            const ['Desks', 'Staff', 'By department', 'Other LAN devices'],
-            const [GIcons.desktop, GIcons.users, GIcons.office, GIcons.network],
-          ),
-        ServerSection.network => (const ['This server', 'Server PCs'], const [GIcons.server, GIcons.layers]),
-        ServerSection.settings => (ServerSettingsView.tabLabels, ServerSettingsView.tabIcons),
-        _ => null,
-      };
-
+  /// People who punched on a device with a PIN nobody has (badge on Attendance › PINs).
+  int _unknownPinCount() {
+    try {
+      if (!Hive.isBoxOpen(LocalStorageService.unmappedPunchesBox)) return 0;
+      return ZkTecoNetworkService.getUnmappedPunches().map((u) => u['pin']?.toString() ?? '').where((p) => p.isNotEmpty).toSet().length;
+    } catch (_) {
+      return 0;
+    }
+  }
   void _openStressTestDirectly() {
     final server = _server;
     if (!_isRunning || server == null) {
@@ -1875,7 +1923,7 @@ exit 0
     );
   }
 
-  /// Desks & staff: Desks · Staff · By department · Other LAN devices (tabs in the top bar).
+  /// Desks & staff: Desks · Staff · By department · Other LAN devices (picked in the sidebar).
   Widget _buildDesksSection() {
     final devices = _buildDeskItems();
     return LazyIndexedStack(
@@ -1909,10 +1957,9 @@ exit 0
     );
   }
 
-  /// Settings: Appearance · Server location · Stock wipe.
+  /// Settings: one page (look, server location, stock wipe).
   Widget _buildSettingsSection(String branchLabel) {
     return ServerSettingsView(
-      tab: (_subTab[ServerSection.settings] ?? 0).clamp(0, 2),
       branchId: _serverBranch,
       branchLabel: branchLabel,
       locationSource: _lockedBranch != null

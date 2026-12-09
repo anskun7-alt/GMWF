@@ -48,12 +48,36 @@ extension ServerSectionText on ServerSection {
       };
 }
 
+/// Pages inside a section. Shown as a drop-down group in the sidebar, like the dashboard's
+/// sidebar (user, 2026-12-09: no tabs on top).
+extension ServerSectionPages on ServerSection {
+  List<(String, IconData)> get pages => switch (this) {
+        ServerSection.desks => const [
+            ('Desks', GIcons.desktop),
+            ('Staff', GIcons.users),
+            ('By department', GIcons.layers),
+            ('Other LAN devices', GIcons.network),
+          ],
+        ServerSection.attendance => const [
+            ('Devices', GIcons.fingerprint),
+            ('PINs', GIcons.users),
+            ('Punches', GIcons.history),
+            ('Sending', GIcons.sync),
+            ('Reader service', GIcons.cpu),
+            ('Setup guide', GIcons.info),
+          ],
+        ServerSection.network => const [('This server', GIcons.server), ('Server PCs', GIcons.layers)],
+        _ => const [],
+      };
+}
+
 // ── Sidebar ─────────────────────────────────────────────────────────────────
 
 class ServerSidebar extends StatelessWidget {
   const ServerSidebar({
     super.key,
     required this.selected,
+    required this.page,
     required this.onSelect,
     required this.branchLabel,
     required this.version,
@@ -62,11 +86,17 @@ class ServerSidebar extends StatelessWidget {
     required this.onToggleServer,
     this.deskCount = 0,
     this.logWarnings = 0,
+    this.unknownPins = 0,
+    this.alert,
     this.collapsed = false,
+    this.onToggleCollapsed,
   });
 
   final ServerSection selected;
-  final ValueChanged<ServerSection> onSelect;
+
+  /// Page inside [selected] (0 when the section has no pages).
+  final int page;
+  final void Function(ServerSection section, int page) onSelect;
   final String branchLabel;
   final String version;
   final bool isRunning;
@@ -74,17 +104,41 @@ class ServerSidebar extends StatelessWidget {
   final VoidCallback? onToggleServer;
   final int deskCount;
   final int logWarnings;
-  final bool collapsed;
+  final int unknownPins;
 
-  GNavItem _item(ServerSection s, {int? badge}) => GNavItem(id: s.name, label: s.label, icon: s.icon, badge: badge);
+  /// Short problem shown in red on the status card (e.g. another server on the network).
+  final String? alert;
+  final bool collapsed;
+  final VoidCallback? onToggleCollapsed;
+
+  static String idOf(ServerSection s, int page) => s.pages.isEmpty ? s.name : '${s.name}:$page';
+
+  GNavItem _item(ServerSection s, {int? badge}) {
+    final pages = s.pages;
+    if (pages.isEmpty) return GNavItem(id: s.name, label: s.label, icon: s.icon, badge: badge);
+    return GNavItem(id: '${s.name}:group', label: s.label, icon: s.icon, badge: badge, children: [
+      for (final (i, (label, icon)) in pages.indexed)
+        GNavItem(
+          id: idOf(s, i),
+          label: label,
+          icon: icon,
+          badge: s == ServerSection.attendance && i == 1 && unknownPins > 0 ? unknownPins : null,
+        ),
+    ]);
+  }
 
   @override
   Widget build(BuildContext context) {
     return AppSidebar(
       collapsed: collapsed,
+      onToggleCollapsed: onToggleCollapsed,
       expandedWidth: 256,
-      selectedId: selected.name,
-      onSelect: (id) => onSelect(ServerSection.values.firstWhere((s) => s.name == id, orElse: () => ServerSection.overview)),
+      selectedId: idOf(selected, page),
+      onSelect: (id) {
+        final parts = id.split(':');
+        final s = ServerSection.values.firstWhere((x) => x.name == parts.first, orElse: () => ServerSection.overview);
+        onSelect(s, parts.length > 1 ? (int.tryParse(parts[1]) ?? 0) : 0);
+      },
       header: AppSidebarHeader(brand: GBrand.gmwf, title: 'GMWF Server', subtitle: branchLabel, version: version),
       items: [
         const GNavItem.section('Today'),
@@ -102,15 +156,18 @@ class ServerSidebar extends StatelessWidget {
         address: serverAddress,
         onToggle: onToggleServer,
         compact: collapsed,
+        alert: alert,
       ),
     );
   }
 }
 
-/// Foot of the sidebar: running / stopped, the address desks use, Start / Stop.
+/// Foot of the sidebar: running / stopped, the address desks use, Start / Stop, and in red
+/// any problem the server has right now (another server on the network).
 class _ServerStatusCard extends StatelessWidget {
-  const _ServerStatusCard({required this.isRunning, required this.address, required this.onToggle, required this.compact});
+  const _ServerStatusCard({required this.isRunning, required this.address, required this.onToggle, required this.compact, this.alert});
 
+  final String? alert;
   final bool isRunning;
   final String address;
   final VoidCallback? onToggle;
@@ -124,12 +181,12 @@ class _ServerStatusCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.comfort;
-    final tone = isRunning ? c.success : c.warning;
+    final tone = alert != null ? c.danger : (isRunning ? c.success : c.warning);
     final label = isRunning ? 'Stop server' : 'Start server';
     final icon = isRunning ? GIcons.pause : GIcons.play;
     if (compact) {
       return Tooltip(
-        message: '${isRunning ? 'Server running' : 'Server stopped'} · $label',
+        message: '${alert ?? (isRunning ? 'Server running' : 'Server stopped')} · $label',
         child: IconButton.filled(
           onPressed: onToggle,
           style: IconButton.styleFrom(backgroundColor: isRunning ? c.danger : c.brand, foregroundColor: c.onBrand),
@@ -140,11 +197,19 @@ class _ServerStatusCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(Gsp.sp3),
       decoration: BoxDecoration(
-        color: c.sidebarTextActive.withValues(alpha: 0.06),
+        color: alert != null ? c.danger.withValues(alpha: 0.18) : c.sidebarTextActive.withValues(alpha: 0.06),
         borderRadius: Gr.card,
-        border: Border.all(color: c.sidebarBorder),
+        border: Border.all(color: alert != null ? c.danger : c.sidebarBorder, width: alert != null ? 1.5 : 1),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+        if (alert != null) ...[
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Icon(GIcons.warning, size: 16, color: c.danger),
+            const SizedBox(width: Gsp.sp2),
+            Expanded(child: Text(alert!, style: GText.body2Bold(c.sidebarTextActive))),
+          ]),
+          const SizedBox(height: Gsp.sp2),
+        ],
         Row(children: [
           Container(width: 8, height: 8, decoration: BoxDecoration(color: tone, shape: BoxShape.circle)),
           const SizedBox(width: Gsp.sp2),
@@ -202,7 +267,6 @@ class ServerTopBar extends StatelessWidget {
     this.branchWarning,
     this.isSyncing = false,
     this.isCatchingUp = false,
-    this.tabs,
     this.onMenu,
   });
 
@@ -224,9 +288,6 @@ class ServerTopBar extends StatelessWidget {
   final VoidCallback? onCheckDesks;
   final VoidCallback onLogout;
 
-  /// Section tabs (OfficeErpTabs) under the title, or null.
-  final Widget? tabs;
-
   /// Opens the menu drawer on narrow windows.
   final VoidCallback? onMenu;
 
@@ -235,7 +296,7 @@ class ServerTopBar extends StatelessWidget {
     final c = context.comfort;
     return Container(
       decoration: BoxDecoration(color: c.surface, border: Border(bottom: BorderSide(color: c.border))),
-      padding: EdgeInsets.fromLTRB(Gsp.sp4, Gsp.sp3, Gsp.sp4, tabs == null ? Gsp.sp3 : 0),
+      padding: const EdgeInsets.fromLTRB(Gsp.sp4, Gsp.sp3, Gsp.sp4, Gsp.sp3),
       child: LayoutBuilder(builder: (context, box) {
         final wide = box.maxWidth >= 1180;
         final mid = box.maxWidth >= 760;
@@ -291,7 +352,6 @@ class ServerTopBar extends StatelessWidget {
               child: Row(children: [for (final (i, a) in actions.indexed) ...[if (i > 0) const SizedBox(width: Gsp.sp2), a]]),
             ),
           ],
-          if (tabs != null) ...[const SizedBox(height: Gsp.sp2), tabs!],
         ]);
       }),
     );

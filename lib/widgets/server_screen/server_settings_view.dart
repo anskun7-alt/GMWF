@@ -1,29 +1,30 @@
 // lib/widgets/server_screen/server_settings_view.dart
 //
-// Server screen › Settings (redesign 2026-12-09). Three tabs, picked in the top bar:
-//   Appearance       the signed-in user's own theme + dark mode (the same per-user setting
-//                    as Settings › Appearance; the old separate server theme is gone)
+// Server screen › Settings (redesign 2026-12-09). ONE page, no tabs and no dialogs
+// (user, 2026-12-09), top to bottom:
+//   Look             the signed-in user's own theme, dark mode, text size and medicine icons
+//                    (the same per-user settings as the Appearance window elsewhere)
 //   Server location  the branch is locked to the signed-in account (§4zz-q); only the camp
 //                    can change, through the existing location dialog
-//   Stock wipe       the inventory wipe (password, pool, confirm), same service calls
+//   Stock wipe       folded away; opens the inventory wipe (password, pool, confirm)
 // Colours come only from the user's theme.
 
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
+import 'package:hive_flutter/hive_flutter.dart';
 
+import '../../pages/dispensary/widgets/medicine_icon_badge.dart' show MedicineTypeIcon;
 import '../../services/stock/stock_authority.dart';
 import '../../services/stock/stock_pool.dart';
 import '../../services/stock/stock_wipe_service.dart';
 import '../../services/user_theme_service.dart';
-import '../appearance_dialog.dart';
 import '../erp/office_erp.dart';
 import '../gmwf_dialog.dart';
 import '../gmwf_select.dart';
 
-class ServerSettingsView extends StatelessWidget {
+class ServerSettingsView extends StatefulWidget {
   const ServerSettingsView({
     super.key,
-    required this.tab,
     required this.branchId,
     required this.branchLabel,
     required this.locationSource,
@@ -31,8 +32,6 @@ class ServerSettingsView extends StatelessWidget {
     this.locationWarning,
   });
 
-  /// 0 Appearance · 1 Server location · 2 Stock wipe.
-  final int tab;
   final String branchId;
   final String branchLabel;
 
@@ -41,39 +40,12 @@ class ServerSettingsView extends StatelessWidget {
   final String? locationWarning;
   final VoidCallback onChangeLocation;
 
-  static const tabLabels = ['Appearance', 'Server location', 'Stock wipe'];
-  static const tabIcons = [GIcons.palette, GIcons.location, GIcons.inventory];
-
   @override
-  Widget build(BuildContext context) {
-    return OfficeErpPage(
-      title: tabLabels[tab.clamp(0, 2)],
-      icon: tabIcons[tab.clamp(0, 2)],
-      scroll: true,
-      child: Align(
-        alignment: AlignmentDirectional.topStart,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 760),
-          child: switch (tab) {
-            1 => _LocationPanel(
-                branchLabel: branchLabel,
-                source: locationSource,
-                warning: locationWarning,
-                onChange: onChangeLocation,
-              ),
-            2 => ServerStockWipePanel(branchId: branchId),
-            _ => const _AppearancePanel(),
-          },
-        ),
-      ),
-    );
-  }
+  State<ServerSettingsView> createState() => _ServerSettingsViewState();
 }
 
-// ── Appearance ──────────────────────────────────────────────────────────────
-
-class _AppearancePanel extends StatelessWidget {
-  const _AppearancePanel();
+class _ServerSettingsViewState extends State<ServerSettingsView> {
+  bool _wipeOpen = false;
 
   static const _blurbs = {
     GThemeChoice.gmwf: 'Emerald and gold. The default.',
@@ -81,49 +53,202 @@ class _AppearancePanel extends StatelessWidget {
     GThemeChoice.twilight: 'Plum and violet.',
   };
 
+  static const _textSizes = [(0.85, 'Small'), (1.0, 'Normal'), (1.15, 'Large'), (1.30, 'Larger')];
+
+  Box? get _settings => Hive.isBoxOpen('app_settings') ? Hive.box('app_settings') : null;
+
+  Future<void> _put(String key, Object value) async {
+    final box = _settings;
+    if (box == null) return;
+    await box.put(key, value);
+    UserThemeService.notifyThemeChanged();
+    if (mounted) setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
+    return OfficeErpPage(
+      title: 'Settings',
+      icon: GIcons.settings,
+      scroll: true,
+      child: Align(
+        alignment: AlignmentDirectional.topStart,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 900),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            _look(context),
+            const SizedBox(height: Gsp.sp4),
+            _location(context),
+            const SizedBox(height: Gsp.sp4),
+            _wipe(context),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  // ── Look ──────────────────────────────────────────────────────────────────
+
+  Widget _look(BuildContext context) {
     final c = context.comfort;
     final dark = UserThemeService.isDarkMode();
     final current = UserThemeService.getThemeChoice();
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      OfficeErpCard(
-        title: 'Theme',
-        subtitle: 'Your own choice: the same one you see in Settings › Appearance on any PC.',
-        expand: false,
-        padding: const EdgeInsets.all(Gsp.sp4),
-        child: Wrap(spacing: Gsp.sp3, runSpacing: Gsp.sp3, children: [
+    final scale = ((_settings?.get('font_scale', defaultValue: 1.0) as num?) ?? 1.0).toDouble();
+    final classic = _settings?.get(MedicineTypeIcon.styleKey, defaultValue: 'new') == 'classic';
+
+    Widget row(IconData icon, String title, String hint, Widget control) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: Gsp.sp3),
+          child: Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: Gsp.sp4,
+            runSpacing: Gsp.sp2,
+            children: [
+              SizedBox(
+                width: 260,
+                child: Row(children: [
+                  Icon(icon, size: 20, color: c.textSecondary),
+                  const SizedBox(width: Gsp.sp3),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(title, style: GText.body2Bold(c.textPrimary)),
+                      Text(hint, style: GText.caption(c.textMuted)),
+                    ]),
+                  ),
+                ]),
+              ),
+              control,
+            ],
+          ),
+        );
+
+    return OfficeErpCard(
+      title: 'Look',
+      subtitle: 'Your own choice. It follows you to every PC you sign in on.',
+      expand: false,
+      padding: const EdgeInsets.fromLTRB(Gsp.sp4, Gsp.sp4, Gsp.sp4, Gsp.sp2),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Wrap(spacing: Gsp.sp3, runSpacing: Gsp.sp3, children: [
           for (final choice in GThemeChoice.values)
             _ThemeChoiceCard(
               choice: choice,
               blurb: _blurbs[choice] ?? '',
               selected: choice == current,
               dark: dark,
-              onTap: () => UserThemeService.setThemeChoice(choice),
+              onTap: () async {
+                await UserThemeService.setThemeChoice(choice);
+                if (mounted) setState(() {});
+              },
             ),
         ]),
-      ),
-      const SizedBox(height: Gsp.sp4),
-      OfficeErpCard(
-        expand: false,
-        child: Column(children: [
-          SwitchListTile(
+        const SizedBox(height: Gsp.sp2),
+        Divider(color: c.border),
+        row(
+          dark ? GIcons.darkMode : GIcons.lightMode,
+          'Dark mode',
+          'Easier on the eyes at night',
+          Switch(
             value: dark,
-            onChanged: (v) => UserThemeService.setDarkMode(v),
-            secondary: Icon(dark ? GIcons.darkMode : GIcons.lightMode, color: c.textSecondary),
-            title: Text('Dark mode', style: GText.body2Bold(c.textPrimary)),
-            subtitle: Text(dark ? 'On' : 'Off', style: GText.caption(c.textMuted)),
+            onChanged: (v) async {
+              await UserThemeService.setDarkMode(v);
+              if (mounted) setState(() {});
+            },
           ),
-          Divider(height: 1, color: c.border),
-          ListTile(
-            leading: Icon(GIcons.settings, color: c.textSecondary),
-            title: Text('Text size and medicine icons', style: GText.body2Bold(c.textPrimary)),
-            subtitle: Text('Opens the full appearance window', style: GText.caption(c.textMuted)),
-            trailing: OutlinedButton(onPressed: () => AppearanceDialog.show(context), child: const Text('Open')),
+        ),
+        Divider(height: 1, color: c.border),
+        row(
+          GIcons.visibility,
+          'Text size',
+          'Bigger text on every screen',
+          SegmentedButton<double>(
+            showSelectedIcon: false,
+            segments: [for (final (v, label) in _textSizes) ButtonSegment(value: v, label: Text(label))],
+            selected: {for (final (v, _) in _textSizes) if ((scale - v).abs() < 0.05) v},
+            emptySelectionAllowed: true,
+            onSelectionChanged: (s) {
+              if (s.isNotEmpty) _put('font_scale', s.first);
+            },
+          ),
+        ),
+        Divider(height: 1, color: c.border),
+        row(
+          GIcons.inventory,
+          'Medicine icons',
+          'How medicine forms are drawn in lists',
+          SegmentedButton<bool>(
+            showSelectedIcon: false,
+            segments: const [
+              ButtonSegment(value: false, label: Text('New (drawn)')),
+              ButtonSegment(value: true, label: Text('Classic')),
+            ],
+            selected: {classic},
+            onSelectionChanged: (s) => _put(MedicineTypeIcon.styleKey, s.first ? 'classic' : 'new'),
+          ),
+        ),
+      ]),
+    );
+  }
+
+  // ── Server location ───────────────────────────────────────────────────────
+
+  Widget _location(BuildContext context) {
+    final c = context.comfort;
+    return OfficeErpCard(
+      title: 'Where this server works',
+      subtitle: 'Desks of this branch connect to it; desks of another branch are refused.',
+      expand: false,
+      actions: [
+        OutlinedButton.icon(onPressed: widget.onChangeLocation, icon: const Icon(GIcons.edit, size: 16), label: const Text('Change camp')),
+      ],
+      padding: const EdgeInsets.all(Gsp.sp4),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (widget.locationWarning != null) ...[
+          Container(
+            padding: const EdgeInsets.all(Gsp.sp3),
+            decoration: BoxDecoration(color: c.warningBg, borderRadius: OfficeErp.radius, border: Border.all(color: c.warning.withValues(alpha: 0.5))),
+            child: Row(children: [
+              Icon(GIcons.warning, color: c.warning, size: 20),
+              const SizedBox(width: Gsp.sp3),
+              Expanded(child: Text(widget.locationWarning!, style: GText.body2Bold(c.textPrimary))),
+            ]),
+          ),
+          const SizedBox(height: Gsp.sp3),
+        ],
+        Row(children: [
+          GModuleTile(icon: GIcons.location, size: 40),
+          const SizedBox(width: Gsp.sp3),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(widget.branchLabel, style: GText.h3(c.textPrimary)),
+              const SizedBox(height: 2),
+              Text('Set by: ${widget.locationSource}', style: GText.caption(c.textMuted)),
+            ]),
           ),
         ]),
-      ),
-    ]);
+      ]),
+    );
+  }
+
+  // ── Stock wipe (folded away) ──────────────────────────────────────────────
+
+  Widget _wipe(BuildContext context) {
+    final c = context.comfort;
+    return OfficeErpCard(
+      title: 'Stock wipe',
+      subtitle: 'Only when told to by HQ. Removes a whole stock pool for good.',
+      expand: false,
+      actions: [
+        if (_wipeOpen)
+          TextButton(onPressed: () => setState(() => _wipeOpen = false), child: const Text('Close'))
+        else
+          OutlinedButton.icon(
+            onPressed: () => setState(() => _wipeOpen = true),
+            icon: Icon(GIcons.delete, size: 16, color: c.danger),
+            label: Text('Wipe a stock pool…', style: TextStyle(color: c.danger)),
+          ),
+      ],
+      padding: _wipeOpen ? const EdgeInsets.all(Gsp.sp4) : EdgeInsets.zero,
+      child: _wipeOpen ? ServerStockWipePanel(branchId: widget.branchId) : const SizedBox.shrink(),
+    );
   }
 }
 
@@ -141,7 +266,7 @@ class _ThemeChoiceCard extends StatelessWidget {
     // Swatches of that theme, read from gmwf_ui (no fixed colours here).
     final t = GTheme.colors(dark ? Brightness.dark : Brightness.light, family: choice.family);
     return SizedBox(
-      width: 220,
+      width: 230,
       child: Material(
         color: selected ? c.brandSoft : c.surface,
         shape: RoundedRectangleBorder(borderRadius: Gr.input, side: BorderSide(color: selected ? c.brand : c.border, width: selected ? 1.5 : 1)),
@@ -151,67 +276,38 @@ class _ThemeChoiceCard extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.all(Gsp.sp3),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              // A tiny picture of the theme: sidebar strip, page, a brand button.
+              ClipRRect(
+                borderRadius: Gr.badge,
+                child: SizedBox(
+                  height: 44,
+                  child: Row(children: [
+                    Container(width: 34, color: t.sidebarBg),
+                    Expanded(
+                      child: Container(
+                        color: t.background,
+                        padding: const EdgeInsets.all(6),
+                        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Expanded(child: Container(decoration: BoxDecoration(color: t.surface, borderRadius: BorderRadius.circular(3)))),
+                          const SizedBox(width: 6),
+                          Container(width: 22, height: 10, decoration: BoxDecoration(color: t.brand, borderRadius: BorderRadius.circular(3))),
+                        ]),
+                      ),
+                    ),
+                  ]),
+                ),
+              ),
+              const SizedBox(height: Gsp.sp2),
               Row(children: [
-                for (final sw in [t.sidebarBg, t.brand, t.background])
-                  Container(
-                    width: 22,
-                    height: 22,
-                    margin: const EdgeInsetsDirectional.only(end: Gsp.sp1),
-                    decoration: BoxDecoration(color: sw, shape: BoxShape.circle, border: Border.all(color: c.border)),
-                  ),
-                const Spacer(),
+                Expanded(child: Text(choice.label, style: GText.body2Bold(c.textPrimary))),
                 if (selected) Icon(GIcons.checkCircle, size: 18, color: c.brand),
               ]),
-              const SizedBox(height: Gsp.sp2),
-              Text(choice.label, style: GText.body2Bold(c.textPrimary)),
               Text(blurb, style: GText.caption(c.textMuted)),
             ]),
           ),
         ),
       ),
     );
-  }
-}
-
-// ── Server location ─────────────────────────────────────────────────────────
-
-class _LocationPanel extends StatelessWidget {
-  const _LocationPanel({required this.branchLabel, required this.source, required this.warning, required this.onChange});
-  final String branchLabel;
-  final String source;
-  final String? warning;
-  final VoidCallback onChange;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.comfort;
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      if (warning != null) ...[
-        Container(
-          padding: const EdgeInsets.all(Gsp.sp3),
-          decoration: BoxDecoration(color: c.warningBg, borderRadius: OfficeErp.radius, border: Border.all(color: c.warning.withValues(alpha: 0.4))),
-          child: Row(children: [
-            Icon(GIcons.warning, color: c.warning, size: 20),
-            const SizedBox(width: Gsp.sp3),
-            Expanded(child: Text(warning!, style: GText.body2Bold(c.textPrimary))),
-          ]),
-        ),
-        const SizedBox(height: Gsp.sp3),
-      ],
-      OfficeErpCard(
-        title: 'Where this server works',
-        subtitle: 'Desks of this branch connect to it; desks of another branch are refused.',
-        expand: false,
-        actions: [
-          FilledButton.icon(onPressed: onChange, icon: const Icon(GIcons.edit, size: 16), label: const Text('Change camp')),
-        ],
-        padding: const EdgeInsets.fromLTRB(Gsp.sp4, 0, Gsp.sp4, Gsp.sp4),
-        child: OfficeErpFacts(title: 'Location', facts: [
-          ('Branch and camp', branchLabel),
-          ('Decided by', source),
-        ]),
-      ),
-    ]);
   }
 }
 

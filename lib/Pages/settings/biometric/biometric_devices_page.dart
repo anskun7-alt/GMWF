@@ -58,18 +58,25 @@ String biometricAgo(DateTime? t) {
 }
 
 class BiometricDevicesPage extends StatefulWidget {
-  const BiometricDevicesPage({super.key, this.branchId = '', this.currentUserRole, this.onBack, this.initialTab = 0});
+  const BiometricDevicesPage({super.key, this.branchId = '', this.currentUserRole, this.onBack, this.initialTab = 0, this.tab, this.onTabChanged});
   final String branchId;
   final String? currentUserRole;
   final VoidCallback? onBack;
   final int initialTab;
+
+  /// Set by a host that picks the page itself (server screen sidebar, 2026-12-09): the page
+  /// then shows no tabs of its own, and [onTabChanged] asks the host to switch.
+  final int? tab;
+  final ValueChanged<int>? onTabChanged;
 
   @override
   State<BiometricDevicesPage> createState() => _BiometricDevicesPageState();
 }
 
 class _BiometricDevicesPageState extends State<BiometricDevicesPage> {
-  late int _tab = widget.initialTab;
+  late int _ownTab = widget.initialTab;
+  int get _tab => widget.tab ?? _ownTab;
+  void _go(int i) => widget.onTabChanged != null ? widget.onTabChanged!(i) : setState(() => _ownTab = i);
   final _search = TextEditingController();
   String _query = '';
   String _branchFilter = '';
@@ -225,12 +232,12 @@ class _BiometricDevicesPageState extends State<BiometricDevicesPage> {
                 label: const Text('Add device'),
               ),
           ],
-          tabs: OfficeErpTabs(
+          tabs: widget.tab != null ? null : OfficeErpTabs(
             labels: const ['Devices', 'PINs', 'Punches', 'Sending', 'Reader service', 'Setup guide'],
             icons: const [GIcons.fingerprint, GIcons.users, GIcons.history, GIcons.sync, GIcons.cpu, GIcons.info],
             counts: [scoped.length, unknownPins == 0 ? null : unknownPins, null, null, null, null],
             selected: _tab,
-            onChanged: (i) => setState(() => _tab = i),
+            onChanged: _go,
           ),
           stats: _tab == 0
               ? OfficeErpStatStrip([
@@ -249,7 +256,7 @@ class _BiometricDevicesPageState extends State<BiometricDevicesPage> {
                     value: '$unknownPins',
                     color: unknownPins > 0 ? c.warning : null,
                     icon: GIcons.warning,
-                    onTap: () => setState(() => _tab = 1),
+                    onTap: () => _go(1),
                   ),
                 ])
               : null,
@@ -277,13 +284,13 @@ class _BiometricDevicesPageState extends State<BiometricDevicesPage> {
     final String text;
     final Color tone;
     if (!reader) {
-      text = 'This PC shows attendance. The devices are read by the branch server PC (or the PC chosen as reader on the Sync tab).';
+      text = 'This PC shows attendance. The devices are read by the branch server PC (or the PC chosen as reader under Sending).';
       tone = c.info;
     } else if (running) {
       text = 'This PC reads the $branch devices (${e.devicesForThisPc().length}) every 2 minutes and uploads the punches.';
       tone = c.success;
     } else {
-      text = 'This PC should read the $branch devices, but the reader is not running. Open the Engine tab.';
+      text = 'This PC should read the $branch devices, but the reader is not running. Open Reader service.';
       tone = c.danger;
     }
     return Container(
@@ -298,7 +305,7 @@ class _BiometricDevicesPageState extends State<BiometricDevicesPage> {
         const SizedBox(width: Gsp.sp2),
         Expanded(child: Text(text, style: GText.caption(c.textSecondary))),
         if (reader && !running)
-          TextButton(onPressed: () => setState(() => _tab = 4), child: const Text('Open engine')),
+          TextButton(onPressed: () => _go(4), child: const Text('Open Reader service')),
       ]),
     );
   }

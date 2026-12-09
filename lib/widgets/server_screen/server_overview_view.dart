@@ -13,7 +13,6 @@ import 'package:intl/intl.dart';
 import '../../pages/server_health_card.dart';
 import '../erp/office_erp.dart';
 import '../gmwf_empty_state.dart';
-import 'server_load_chart.dart';
 import 'server_models.dart';
 import 'server_views.dart';
 
@@ -238,8 +237,23 @@ class ServerOverviewView extends StatelessWidget {
         ),
       ]),
     ]);
-    // A copy, so the chart repaints when the server adds a reading to its own list.
-    final chart = ServerLoadChart(points: List.of(telemetry));
+    // The app's own line chart (user, 2026-12-09: the first design was better than the
+    // old-style chart). At most 24 points; a time label on every 6th.
+    final pts = telemetry.length <= 24
+        ? List.of(telemetry)
+        : [for (var i = 0; i < 24; i++) telemetry[(i * (telemetry.length - 1) / 23).round()]];
+    final fmt = DateFormat('HH:mm');
+    final chart = pts.length < 2
+        ? SizedBox(height: 190, child: Center(child: Text('The chart fills in over the next minutes.', style: GText.caption(c.textMuted))))
+        : GLineChart(
+            height: 190,
+            format: (v) => '${v.round()}%',
+            series: [
+              GSeries('Processor', [for (final p in pts) p.cpuPercent * 100], color: c.chart1),
+              GSeries('Memory', [for (final p in pts) p.ramPercent * 100], color: c.chart2),
+            ],
+            xLabels: [for (final (i, p) in pts.indexed) i % 6 == 0 || i == pts.length - 1 ? fmt.format(p.timestamp) : ''],
+          );
 
     return OfficeErpCard(
       title: 'This PC',

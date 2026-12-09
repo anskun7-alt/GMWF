@@ -18,6 +18,10 @@ class BiometricDeviceManagerPage extends StatelessWidget {
   final bool isEmbedded;
   final int initialTab;
 
+  /// Page picked by the host (server sidebar); the page then hides its own tabs.
+  final int? tab;
+  final ValueChanged<int>? onTabChanged;
+
   const BiometricDeviceManagerPage({
     super.key,
     this.branchId = '',
@@ -25,6 +29,8 @@ class BiometricDeviceManagerPage extends StatelessWidget {
     this.currentUserRole,
     this.isEmbedded = false,
     this.initialTab = 0,
+    this.tab,
+    this.onTabChanged,
   });
 
   @override
@@ -34,6 +40,8 @@ class BiometricDeviceManagerPage extends StatelessWidget {
       currentUserRole: currentUserRole,
       onBack: isEmbedded ? null : onBack,
       initialTab: initialTab,
+      tab: tab,
+      onTabChanged: onTabChanged,
     );
     if (isEmbedded || HomeModuleHost.isModuleRoot(context)) return page;
     return Scaffold(backgroundColor: context.comfort.background, body: SafeArea(child: page));
