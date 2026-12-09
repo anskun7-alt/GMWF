@@ -22,7 +22,7 @@ import 'package:gmwf/pages/madrassa/utils/madrassa_local_storage.dart';
 import 'package:gmwf/pages/school/utils/school_sync_service.dart';
 import 'package:gmwf/pages/school/utils/school_local_storage.dart';
 import 'package:gmwf/pages/school/core/school_branch_id.dart';
-import 'package:gmwf/pages/school/core/school_store.dart' show SchoolCollection;
+import 'package:gmwf/pages/school/core/school_store.dart' show SchoolCollection, SchoolStore;
 import 'package:gmwf/services/finance_local_storage.dart';
 import 'package:gmwf/services/deleted_records.dart';
 import 'package:gmwf/services/user_record_rules.dart';
@@ -3146,6 +3146,8 @@ class SyncService {
                   fsData = MadrassaLocalStorage.compactMediaForCloud(fsData);
                 } else if (colPath.contains('school_students')) {
                   fsData = SchoolLocalStorage.compactMediaForCloud(fsData);
+                } else if (colPath.contains('school_teachers')) {
+                  fsData = SchoolLocalStorage.compactTeacherMediaForCloud(fsData);
                 }
                 if (isUserCol) {
                   final batch = _db.batch();
@@ -3163,111 +3165,13 @@ class SyncService {
                 }
               }
 
-              // Update local cache status for school records
+              // Mark the uploaded School record (every copy, every collection) as
+              // uploaded, unless it was edited again after this copy was queued.
+              // Before, most School collections were never marked, so the backfill
+              // sweep queued them again on every pass (wasted daily quota).
               try {
-                // School items carry their branch in the path (branches/<b>/school_*);
-                // the sync session's branch can differ (HQ, aliases).
-                final pathParts = colPath.split('/');
-                final bId = (colPath.contains('school_') && pathParts.length >= 3 && pathParts[0] == 'branches')
-                    ? SchoolBranchId.normalize(pathParts[1])
-                    : branchId.toLowerCase().trim();
-                final nowIso = DateTime.now().toIso8601String();
-                if (colPath.contains('school_students') && Hive.isBoxOpen(LocalStorageService.schoolStudentsBox)) {
-                  final sBox = Hive.box(LocalStorageService.schoolStudentsBox);
-                  for (final k in ['${bId}__std__$docId', '${bId}__$docId', docId]) {
-                    final r = sBox.get(k);
-                    if (r is Map) {
-                      await sBox.put(k, Map<String, dynamic>.from(r)
-                        ..['syncStatus'] = 'synced'
-                        ..['lastSyncedAt'] = nowIso
-                        ..['pendingSync'] = false
-                        ..['synced'] = true);
-                    }
-                  }
-                } else if (colPath.contains('school_teachers') && Hive.isBoxOpen(LocalStorageService.schoolTeachersBox)) {
-                  final tBox = Hive.box(LocalStorageService.schoolTeachersBox);
-                  for (final k in ['${bId}__tch__$docId', '${bId}__$docId', docId]) {
-                    final r = tBox.get(k);
-                    if (r is Map) {
-                      await tBox.put(k, Map<String, dynamic>.from(r)
-                        ..['syncStatus'] = 'synced'
-                        ..['lastSyncedAt'] = nowIso
-                        ..['pendingSync'] = false
-                        ..['synced'] = true);
-                    }
-                  }
-                } else if (colPath.contains('school_teacher_attendance') && Hive.isBoxOpen(LocalStorageService.schoolLogsBox)) {
-                  final lBox = Hive.box(LocalStorageService.schoolLogsBox);
-                  for (final k in ['${bId}__tchlog__$docId', '${bId}__$docId', docId]) {
-                    final r = lBox.get(k);
-                    if (r is Map) {
-                      await lBox.put(k, Map<String, dynamic>.from(r)
-                        ..['syncStatus'] = 'synced'
-                        ..['lastSyncedAt'] = nowIso
-                        ..['pendingSync'] = false
-                        ..['synced'] = true);
-                    }
-                  }
-                } else if (colPath.contains('school_attendance') && Hive.isBoxOpen(LocalStorageService.schoolLogsBox)) {
-                  final lBox = Hive.box(LocalStorageService.schoolLogsBox);
-                  for (final k in ['${bId}__log__$docId', '${bId}__$docId', docId]) {
-                    final r = lBox.get(k);
-                    if (r is Map) {
-                      await lBox.put(k, Map<String, dynamic>.from(r)
-                        ..['syncStatus'] = 'synced'
-                        ..['lastSyncedAt'] = nowIso
-                        ..['pendingSync'] = false
-                        ..['synced'] = true);
-                    }
-                  }
-                } else if (colPath.contains('school_books') && Hive.isBoxOpen(LocalStorageService.schoolBooksBox)) {
-                  final bBox = Hive.box(LocalStorageService.schoolBooksBox);
-                  for (final k in ['${bId}__$docId', docId]) {
-                    final r = bBox.get(k);
-                    if (r is Map) {
-                      await bBox.put(k, Map<String, dynamic>.from(r)
-                        ..['syncStatus'] = 'synced'
-                        ..['lastSyncedAt'] = nowIso
-                        ..['pendingSync'] = false
-                        ..['synced'] = true);
-                    }
-                  }
-                } else if (colPath.contains('school_book_loans') && Hive.isBoxOpen(LocalStorageService.schoolBookLoansBox)) {
-                  final lBox = Hive.box(LocalStorageService.schoolBookLoansBox);
-                  for (final k in ['${bId}__$docId', docId]) {
-                    final r = lBox.get(k);
-                    if (r is Map) {
-                      await lBox.put(k, Map<String, dynamic>.from(r)
-                        ..['syncStatus'] = 'synced'
-                        ..['lastSyncedAt'] = nowIso
-                        ..['pendingSync'] = false
-                        ..['synced'] = true);
-                    }
-                  }
-                } else if (colPath.contains('school_grades') && Hive.isBoxOpen(LocalStorageService.schoolGradesBox)) {
-                  final gBox = Hive.box(LocalStorageService.schoolGradesBox);
-                  for (final k in ['${bId}__$docId', docId]) {
-                    final r = gBox.get(k);
-                    if (r is Map) {
-                      await gBox.put(k, Map<String, dynamic>.from(r)
-                        ..['syncStatus'] = 'synced'
-                        ..['lastSyncedAt'] = nowIso
-                        ..['pendingSync'] = false
-                        ..['synced'] = true);
-                    }
-                  }
-                } else if (colPath.contains('school_fees') && Hive.isBoxOpen(LocalStorageService.schoolFeesBox)) {
-                  final fBox = Hive.box(LocalStorageService.schoolFeesBox);
-                  for (final k in ['${bId}__$docId', docId]) {
-                    final r = fBox.get(k);
-                    if (r is Map) {
-                      await fBox.put(k, Map<String, dynamic>.from(r)
-                        ..['syncStatus'] = 'synced'
-                        ..['lastSyncedAt'] = nowIso
-                        ..['pendingSync'] = false
-                        ..['synced'] = true);
-                    }
-                  }
+                if (colPath.contains('school_') && act != 'delete') {
+                  await SchoolStore.markUploaded(colPath, docId, data);
                 }
               } catch (e, st) { logQuiet(e, st, 'sync_service#5'); }
             }

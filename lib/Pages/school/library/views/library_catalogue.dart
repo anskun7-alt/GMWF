@@ -14,6 +14,7 @@ import '../library_rules.dart';
 import '../school_library_service.dart';
 import '../widgets/library_dialogs.dart';
 import '../widgets/library_widgets.dart';
+import 'package:gmwf/widgets/gmwf_empty_state.dart';
 
 class LibraryContext {
   const LibraryContext({required this.branchId, required this.editor, required this.canManage, required this.snapshot});
@@ -172,18 +173,13 @@ class _LibraryCatalogueTabState extends State<LibraryCatalogueTab> {
       ],
     );
 
-    final empty = AppEmptyState(
-      icon: _snap.books.isEmpty ? GIcons.library : GIcons.searchOff,
-      title: _snap.books.isEmpty ? 'No books yet' : 'No books match',
-      subtitle: _snap.books.isEmpty ? 'Add the first book to start the catalogue.' : 'Try another search or filter.',
-      action: _snap.books.isEmpty && widget.lib.canManage
+    final empty = GmwfEmptyState(illustration: GEmptyIllustrationKind.search, title: _snap.books.isEmpty ? 'No books yet' : 'No books match', message: _snap.books.isEmpty ? 'Add the first book to start the catalogue.' : 'Try another search or filter.', action: _snap.books.isEmpty && widget.lib.canManage
           ? FilledButton.icon(
               icon: const Icon(GIcons.add),
               label: const Text('Add book'),
               onPressed: () => showLibraryBookForm(context, branchId: widget.lib.branchId, editor: widget.lib.editor, snapshot: _snap),
             )
-          : null,
-    );
+          : null);
 
     final table = SchoolErpTable<LibraryBook>(
       rows: books,
@@ -376,7 +372,7 @@ class LibraryBookPanel extends StatelessWidget {
     final book = snap.book(bookId);
     final c = context.comfort;
     if (book == null) {
-      return const LibraryPanel(child: AppEmptyState(icon: GIcons.searchOff, title: 'Book not found', compact: true));
+      return const LibraryPanel(child: GmwfEmptyState(illustration: GEmptyIllustrationKind.search, title: 'Book not found', compact: true));
     }
     final now = DateTime.now();
     final loans = snap.loansOfBook(book.id);

@@ -24,6 +24,7 @@ import '../students/student_rules.dart';
 import '../students/widgets/student_dialogs.dart' show showStudentDuplicateDialog;
 import '../utils/school_admission_pdf_service.dart';
 import '../widgets/erp/school_erp.dart';
+import 'package:gmwf/widgets/gmwf_empty_state.dart';
 
 class SchoolEnrollmentDialog extends StatefulWidget {
   final String branchId;
@@ -232,7 +233,7 @@ class _SchoolEnrollmentDialogState extends State<SchoolEnrollmentDialog> {
                 const SizedBox(height: Gsp.sp3),
                 Expanded(
                   child: filtered.isEmpty
-                      ? const AppEmptyState(icon: GIcons.searchOff, title: 'No matching Madrassa students', compact: true)
+                      ? const GmwfEmptyState(illustration: GEmptyIllustrationKind.search, title: 'No matching Madrassa students', compact: true)
                       : ListView.separated(
                           itemCount: filtered.length,
                           separatorBuilder: (_, _) => Divider(height: 1, color: c.border),
@@ -306,7 +307,10 @@ class _SchoolEnrollmentDialogState extends State<SchoolEnrollmentDialog> {
   }
 
   Future<void> _save({bool print = false, bool allowDuplicates = false}) async {
-    if (!_formKey.currentState!.validate()) return;
+    if (!_formKey.currentState!.validate()) {
+      AppFeedback.error(context, 'Not saved yet: some fields are missing or wrong. They are marked in red.');
+      return;
+    }
     setState(() {
       _isSaving = true;
       _fieldErrors = const {};

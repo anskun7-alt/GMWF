@@ -15,6 +15,7 @@ import '../daily_models.dart';
 import '../daily_rules.dart';
 import '../school_daily_service.dart';
 import 'daily_common.dart';
+import 'package:gmwf/widgets/gmwf_empty_state.dart';
 
 class DailyMonthTab extends StatefulWidget {
   const DailyMonthTab({super.key, required this.ctx, required this.month, required this.onMonthChanged, required this.onOpenDay});
@@ -115,7 +116,7 @@ class _DailyMonthTabState extends State<DailyMonthTab> {
       const SizedBox(height: Gsp.sp3),
       Expanded(
         child: everyone.isEmpty
-            ? const AppEmptyState(icon: GIcons.student, title: 'No students in this class for the month')
+            ? const GmwfEmptyState(illustration: GEmptyIllustrationKind.education, title: 'No students in this class for the month')
             : _MonthTable(
                 rows: [
                   for (final s in everyone)

@@ -16,7 +16,10 @@ import '../daily_models.dart';
 import '../daily_rules.dart';
 import '../school_daily_service.dart';
 import 'daily_common.dart';
+import '../../core/school_store.dart';
 import '../../widgets/erp/school_erp.dart';
+import '../../widgets/school_upload_chip.dart';
+import 'package:gmwf/widgets/gmwf_empty_state.dart';
 
 class DailyLogTab extends StatefulWidget {
   const DailyLogTab({super.key, required this.ctx, required this.date, required this.onDateChanged});
@@ -178,6 +181,8 @@ class DailyLogTabState extends State<DailyLogTab> {
           if (await confirmDiscard()) setState(() => _section = v);
         },
       ),
+      // Where today's marks are: uploaded / waiting to upload.
+      SchoolDayUploadChip(SchoolStore.get(SchoolCollection.attendance, _c.branchId, SchoolDailyRules.ymd(date))),
       if (!readOnly && unmarked > 0)
         OutlinedButton.icon(
           onPressed: () => _markAllPresent(students, saved),
@@ -185,12 +190,12 @@ class DailyLogTabState extends State<DailyLogTab> {
           label: Text('Mark $unmarked present'),
         ),
       if (!readOnly)
-        FilledButton.icon(
-          onPressed: _saving || _changes.isEmpty ? null : _save,
-          icon: _saving
-              ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-              : const Icon(GIcons.save),
-          label: Text(_changes.isEmpty ? 'Saved' : 'Save ${_changes.length}'),
+        GmwfPrimaryButton(
+          label: _changes.isEmpty ? 'Saved' : 'Save ${_changes.length}',
+          icon: GIcons.save,
+          busy: _saving,
+          busyLabel: 'Saving…',
+          onPressed: _changes.isEmpty ? null : _save,
         ),
     ]);
 
@@ -224,11 +229,7 @@ class DailyLogTabState extends State<DailyLogTab> {
             ),
           ),
           child: students.isEmpty
-              ? AppEmptyState(
-                  icon: GIcons.student,
-                  title: 'No students in class $_grade${_section == 'All' ? '' : '-$_section'}',
-                  subtitle: 'Students appear here once admitted to this class.',
-                )
+              ? GmwfEmptyState(illustration: GEmptyIllustrationKind.education, title: 'No students in class $_grade${_section == 'All' ? '' : '-$_section'}', message: 'Students appear here once admitted to this class.')
               : LayoutBuilder(builder: (context, box) {
                   final grid = Column(children: [
                     const _DayHeader(),

@@ -12,6 +12,7 @@ import '../library_models.dart';
 import '../widgets/library_dialogs.dart';
 import '../widgets/library_widgets.dart';
 import 'library_catalogue.dart';
+import 'package:gmwf/widgets/gmwf_empty_state.dart';
 
 enum LibraryLoanFilter { out, overdue, returned, all }
 
@@ -102,11 +103,7 @@ class _LibraryLoansTabState extends State<LibraryLoansTab> {
       rowHeight: 50,
       minWidth: 820,
       rowColor: (l) => l.isOverdue(now) ? c.dangerBg.withValues(alpha: 0.35) : null,
-      empty: AppEmptyState(
-        icon: _filter == LibraryLoanFilter.overdue ? GIcons.checkCircle : GIcons.inbox,
-        title: _filter == LibraryLoanFilter.overdue ? 'Nothing overdue' : 'No loans here',
-        subtitle: _filter == LibraryLoanFilter.out ? 'Books issued from the catalogue appear here.' : null,
-      ),
+      empty: GmwfEmptyState(illustration: GEmptyIllustrationKind.education, title: _filter == LibraryLoanFilter.overdue ? 'Nothing overdue' : 'No loans here', message: _filter == LibraryLoanFilter.out ? 'Books issued from the catalogue appear here.' : null),
       columns: [
         SchoolErpColumn(
           label: 'Book',

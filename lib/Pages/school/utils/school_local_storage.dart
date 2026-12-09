@@ -62,9 +62,26 @@ class SchoolLocalStorage {
 
   /// Compresses School student media (photo, B-Form, guardian CNIC, additional documents)
   /// to ensure payloads never exceed Firestore's 1 MiB document limit.
-  static Map<String, dynamic> compactMediaForCloud(Map<String, dynamic> data) {
+  static Map<String, dynamic> compactMediaForCloud(Map<String, dynamic> data) =>
+      _compactMedia(data, _mediaAliases);
+
+  /// Teacher pictures (photo, CNIC, experience / joining letters, degrees, extra
+  /// documents). Teacher records were never shrunk, so one with a few phone photos
+  /// went over Firestore's 1 MiB document limit and its upload failed for good.
+  static const Map<String, List<String>> _teacherMedia = {
+    'photoUrl': ['photoBase64'],
+    'cnicUrl': [],
+    'experienceLetterUrl': [],
+    'joiningLetterUrl': [],
+    'degreesUrl': [],
+  };
+
+  static Map<String, dynamic> compactTeacherMediaForCloud(Map<String, dynamic> data) =>
+      _compactMedia(data, _teacherMedia);
+
+  static Map<String, dynamic> _compactMedia(Map<String, dynamic> data, Map<String, List<String>> media) {
     final out = Map<String, dynamic>.from(data);
-    _mediaAliases.forEach((primary, aliases) {
+    media.forEach((primary, aliases) {
       var value = out[primary];
       if (value is! String || value.isEmpty) {
         for (final a in aliases) {
@@ -82,7 +99,7 @@ class SchoolLocalStorage {
     });
 
     // 1. Compress primary media fields
-    for (final primary in _mediaAliases.keys) {
+    for (final primary in media.keys) {
       final val = out[primary];
       if (val is String && val.length > 25000 && ImageUploadService.isValidMediaString(val)) {
         try {
@@ -134,7 +151,7 @@ class SchoolLocalStorage {
     try {
       final jsonStr = jsonEncode(out);
       if (jsonStr.length > 450000) {
-        for (final primary in _mediaAliases.keys) {
+        for (final primary in media.keys) {
           final val = out[primary];
           if (val is String && val.length > 20000 && ImageUploadService.isValidMediaString(val)) {
             final bytes = ImageUploadService.decodeBase64ToBytes(val);
@@ -360,7 +377,7 @@ class SchoolLocalStorage {
       SchoolCollection.teachers,
       branchId: branchId,
       id: teacherId,
-      data: teacherData,
+      data: compactTeacherMediaForCloud(teacherData),
       updatedBy: editorName,
     );
     final (b, a) = SchoolStore.diff(before, after);

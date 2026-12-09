@@ -15,6 +15,7 @@ import '../school_library_service.dart';
 import '../widgets/library_dialogs.dart';
 import '../widgets/library_widgets.dart';
 import 'library_catalogue.dart';
+import 'package:gmwf/widgets/gmwf_empty_state.dart';
 
 enum _MemberFilter { withBooks, all, students, teachers, outsiders, blocked, unlinked }
 
@@ -122,11 +123,7 @@ class _LibraryMembersTabState extends State<LibraryMembersTab> {
       selectedKey: _selectedId,
       onRowTap: _open,
       minWidth: 760,
-      empty: AppEmptyState(
-        icon: GIcons.users,
-        title: _filter == _MemberFilter.withBooks ? 'Nobody has a book right now' : 'No members match',
-        subtitle: _filter == _MemberFilter.withBooks ? 'Choose "All members" to see everyone.' : null,
-      ),
+      empty: GmwfEmptyState(illustration: GEmptyIllustrationKind.education, title: _filter == _MemberFilter.withBooks ? 'Nobody has a book right now' : 'No members match', message: _filter == _MemberFilter.withBooks ? 'Choose "All members" to see everyone.' : null),
       columns: [
         SchoolErpColumn(
           label: 'Member',
@@ -200,7 +197,7 @@ class LibraryMemberPanel extends StatelessWidget {
     final snap = sheet ? SchoolLibraryService.snapshot(lib.branchId) : lib.snapshot;
     final c = context.comfort;
     final m = snap.member(memberId);
-    if (m == null) return const LibraryPanel(child: AppEmptyState(icon: GIcons.searchOff, title: 'Member not found', compact: true));
+    if (m == null) return const LibraryPanel(child: GmwfEmptyState(illustration: GEmptyIllustrationKind.search, title: 'Member not found', compact: true));
 
     final now = DateTime.now();
     final loans = snap.loansOfMember(m.id);

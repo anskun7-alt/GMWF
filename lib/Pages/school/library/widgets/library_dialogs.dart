@@ -320,12 +320,12 @@ class _BookFormDialogState extends State<_BookFormDialog> {
       error: _error,
       actions: [
         TextButton(onPressed: _saving ? null : () => Navigator.pop(context), child: const Text('Cancel')),
-        FilledButton.icon(
-          onPressed: _saving ? null : _save,
-          icon: _saving
-              ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-              : const Icon(GIcons.save),
-          label: Text(_isEdit ? 'Save changes' : 'Add book'),
+        GmwfPrimaryButton(
+          label: _isEdit ? 'Save changes' : 'Add book',
+          icon: GIcons.save,
+          busy: _saving,
+          busyLabel: 'Saving…',
+          onPressed: _save,
         ),
       ],
       child: wide

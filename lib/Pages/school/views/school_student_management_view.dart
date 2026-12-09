@@ -26,7 +26,10 @@ import '../students/widgets/student_promotion_dialog.dart';
 import '../students/widgets/student_slip_dialogs.dart';
 import '../utils/school_auth_helper.dart';
 import '../utils/school_local_storage.dart';
+import '../core/school_store.dart';
 import '../widgets/erp/school_erp.dart';
+import '../widgets/school_upload_chip.dart';
+import 'package:gmwf/widgets/gmwf_empty_state.dart';
 
 class SchoolStudentManagementView extends StatefulWidget {
   final String branchId;
@@ -273,16 +276,11 @@ class _SchoolStudentManagementViewState extends State<SchoolStudentManagementVie
       selectedKey: _selectedId,
       onRowTap: _open,
       minWidth: 820,
-      empty: AppEmptyState(
-        icon: roster.students.isEmpty ? GIcons.student : GIcons.searchOff,
-        title: roster.students.isEmpty ? 'No students yet' : 'No students match',
-        subtitle: roster.students.isEmpty
+      empty: GmwfEmptyState(illustration: GEmptyIllustrationKind.search, title: roster.students.isEmpty ? 'No students yet' : 'No students match', message: roster.students.isEmpty
             ? (_canManage ? 'Add the first admission to start the roster.' : 'Students appear here once admitted.')
-            : 'Try another search, class or status.',
-        action: roster.students.isEmpty && _canManage
+            : 'Try another search, class or status.', action: roster.students.isEmpty && _canManage
             ? FilledButton.icon(icon: const Icon(GIcons.add), label: const Text('New admission'), onPressed: () => _openForm())
-            : null,
-      ),
+            : null),
       columns: [
         SchoolErpColumn(
           label: 'Adm. no',
@@ -325,6 +323,7 @@ class _SchoolStudentManagementViewState extends State<SchoolStudentManagementVie
           cell: (s) => SchoolErpCell.text(context, _date(s.admissionDate)),
         ),
         SchoolErpColumn(label: 'Status', flex: 3, sortValue: (s) => s.status, cell: (s) => StudentStatusChip(s.status)),
+        SchoolErpColumn(label: 'Upload', width: 150, hideBelow: 1000, cell: (s) => SchoolUploadChip(SchoolCollection.students, widget.branchId, s.id)),
       ],
     );
 
@@ -510,7 +509,7 @@ class _StudentPanel extends StatelessWidget {
     final s = r.byId(studentId);
     final c = context.comfort;
     if (s == null) {
-      return const AppEmptyState(icon: GIcons.searchOff, title: 'Student not found', compact: true);
+      return const GmwfEmptyState(illustration: GEmptyIllustrationKind.search, title: 'Student not found', compact: true);
     }
     final siblings = r.siblingsOf(s);
     final sheet = scrollController != null;
@@ -529,6 +528,7 @@ class _StudentPanel extends StatelessWidget {
       subtitle: '${s.admissionNo} · Class ${s.grade}-${s.section}${s.rollNo.isEmpty ? '' : ' · Roll ${s.rollNo}'}',
       chips: [
         StudentStatusChip(s.status),
+        SchoolUploadChip(SchoolCollection.students, branchId, s.id, dense: false),
         AppChip(label: s.gender == 'Female' ? 'Girl' : 'Boy', state: AppChipState.neutral),
         if (s.academicYear.isNotEmpty) AppChip(label: s.academicYear, state: AppChipState.neutral, icon: GIcons.calendar),
         if (s.syncStatus == 'pending') const AppChip(label: 'Waiting to upload', state: AppChipState.warning, icon: GIcons.cloudOff),

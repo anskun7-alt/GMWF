@@ -49,10 +49,12 @@ const Map<String, List<HomeSection>> homeSections = {
   // Executive (non-school-staff) order in SchoolDashboard.
   'school_module': [
     HomeSection('overview', 'Overview', GIcons.dashboard, index: 0),
-    HomeSection('admissions', 'Admissions', GIcons.registerPatient, index: 1),
-    HomeSection('attendance', 'Student attendance', GIcons.attendance, index: 2),
-    HomeSection('faculty_attendance', 'Faculty attendance', GIcons.teacher, index: 3),
-    HomeSection('faculty', 'Faculty registry', GIcons.team, index: 4),
+    // Students + Teachers merged (user, 2026-12-09). Keys kept so saved choices still open;
+    // index = SchoolDashboard's old section number (schoolPageForSection).
+    HomeSection('admissions', 'Registration', GIcons.registerPatient, index: 1,
+        title: 'School registration', tagline: 'Students and teachers: admissions, staff register, status'),
+    HomeSection('attendance', 'Attendance', GIcons.attendance, index: 2,
+        title: 'School attendance', tagline: 'Students and teachers, one day at a time'),
     HomeSection('fees', 'Fees', GIcons.fees, index: 5),
     HomeSection('library', 'Library', GIcons.book, index: 6),
     HomeSection('grading', 'Grading & reports', GIcons.exam, index: 7),
@@ -81,8 +83,8 @@ const Map<String, (String, String)> homeFolded = {
   'finance_reports': ('finance', 'reports'),
   'school_students': ('school_module', 'admissions'),
   'school_attendance': ('school_module', 'attendance'),
-  'school_teacher_attendance': ('school_module', 'faculty_attendance'),
-  'school_teachers': ('school_module', 'faculty'),
+  'school_teacher_attendance': ('school_module', 'attendance'),
+  'school_teachers': ('school_module', 'admissions'),
   'school_fees': ('school_module', 'fees'),
   'school_library': ('school_module', 'library'),
   'school_grading': ('school_module', 'grading'),

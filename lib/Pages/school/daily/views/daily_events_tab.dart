@@ -17,6 +17,7 @@ import '../../events/school_event_service.dart';
 import '../../models/school_student.dart';
 import '../../widgets/erp/school_erp.dart';
 import 'daily_common.dart';
+import 'package:gmwf/widgets/gmwf_empty_state.dart';
 
 class DailyEventsTab extends StatefulWidget {
   const DailyEventsTab({super.key, required this.ctx});
@@ -381,16 +382,11 @@ class _DailyEventsTabState extends State<DailyEventsTab> {
         }
       },
       minWidth: 740,
-      empty: AppEmptyState(
-        icon: GIcons.event,
-        title: all.isEmpty ? 'No bimonthly events yet' : 'No events match',
-        subtitle: all.isEmpty
+      empty: GmwfEmptyState(illustration: GEmptyIllustrationKind.education, title: all.isEmpty ? 'No bimonthly events yet' : 'No events match', message: all.isEmpty
             ? 'Schedule Bazm-e-Adab, speech galas, trainings or field trips. Absences are flagged on report cards (no fee effect).'
-            : 'Try another filter or search.',
-        action: all.isEmpty && widget.ctx.isPrincipal
+            : 'Try another filter or search.', action: all.isEmpty && widget.ctx.isPrincipal
             ? FilledButton.icon(onPressed: () => _openEventForm(), icon: const Icon(GIcons.add), label: const Text('Schedule event'))
-            : null,
-      ),
+            : null),
       columns: [
         SchoolErpColumn(
           label: 'Date',

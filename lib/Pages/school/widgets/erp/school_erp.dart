@@ -18,6 +18,7 @@
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 import 'package:gmwf/widgets/gmwf_select.dart';
+import 'package:gmwf/widgets/gmwf_empty_state.dart';
 
 /// Desktop density used across the ERP screens.
 abstract final class SchoolErp {
@@ -103,6 +104,11 @@ class SchoolErpPage extends StatelessWidget {
       child: Wrap(spacing: Gsp.sp2, runSpacing: Gsp.sp2, crossAxisAlignment: WrapCrossAlignment.center, children: actions),
     );
 
+    // A merged screen (Registration, Attendance) puts its Students | Teachers
+    // switch beside the title and names itself in the breadcrumb.
+    final scope = SchoolErpSwitcherScope.maybeOf(context);
+    final crumbs = scope?.breadcrumbs ?? breadcrumbs;
+
     final header = Container(
       decoration: BoxDecoration(color: c.surface, border: Border(bottom: BorderSide(color: c.border))),
       padding: EdgeInsets.fromLTRB(pad, Gsp.sp2 + 2, pad, tabs == null ? Gsp.sp2 + 2 : 0),
@@ -117,8 +123,8 @@ class SchoolErpPage extends StatelessWidget {
               if (icon != null) ...[GModuleTile(icon: icon!, size: 28), const SizedBox(width: Gsp.sp2 + 2)],
               Flexible(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                  if (breadcrumbs.isNotEmpty)
-                    Text(breadcrumbs.join('  ›  '), style: GText.caption(c.textMuted).copyWith(fontSize: 11)),
+                  if (crumbs.isNotEmpty)
+                    Text(crumbs.join('  ›  '), style: GText.caption(c.textMuted).copyWith(fontSize: 11)),
                   Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
                     Text(title, style: GText.h3(c.textPrimary)),
                     if (subtitle != null && !narrow) ...[
@@ -129,6 +135,7 @@ class SchoolErpPage extends StatelessWidget {
                 ]),
               ),
             ]),
+            if (scope != null) scope.switcher,
             if (actions.isNotEmpty) compactActions,
           ],
         ),
@@ -159,6 +166,75 @@ class SchoolErpPage extends StatelessWidget {
                 ),
         ),
       ]),
+    );
+  }
+}
+
+/// Hands a merged screen's switch (and breadcrumb) to the [SchoolErpPage] below it.
+class SchoolErpSwitcherScope extends InheritedWidget {
+  const SchoolErpSwitcherScope({super.key, required this.switcher, required this.breadcrumbs, required super.child});
+  final Widget switcher;
+  final List<String> breadcrumbs;
+
+  static SchoolErpSwitcherScope? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<SchoolErpSwitcherScope>();
+
+  @override
+  bool updateShouldNotify(SchoolErpSwitcherScope old) => old.switcher != switcher || old.breadcrumbs != breadcrumbs;
+}
+
+/// One screen with two halves (Students | Teachers), each an existing School
+/// page. Both halves stay alive once opened (an IndexedStack), so switching
+/// never drops unsaved marks; a half is built the first time it is shown.
+class SchoolErpSplitView extends StatefulWidget {
+  const SchoolErpSplitView({
+    super.key,
+    required this.section,
+    required this.labels,
+    required this.icons,
+    required this.pages,
+    this.initial = 0,
+  });
+
+  /// Breadcrumb name of the merged screen ("Registration", "Attendance").
+  final String section;
+  final List<String> labels;
+  final List<IconData> icons;
+  final List<Widget Function()> pages;
+  final int initial;
+
+  @override
+  State<SchoolErpSplitView> createState() => _SchoolErpSplitViewState();
+}
+
+class _SchoolErpSplitViewState extends State<SchoolErpSplitView> {
+  late int _i = widget.initial.clamp(0, widget.pages.length - 1);
+  late final List<Widget?> _built = List<Widget?>.filled(widget.pages.length, null);
+
+  @override
+  void didUpdateWidget(covariant SchoolErpSplitView old) {
+    super.didUpdateWidget(old);
+    if (old.initial != widget.initial) _i = widget.initial.clamp(0, widget.pages.length - 1);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.pages.length == 1) return widget.pages.first();
+    _built[_i] ??= widget.pages[_i]();
+    final switcher = AppSegmentedControl(
+      options: widget.labels,
+      icons: widget.icons,
+      selected: widget.labels[_i],
+      onChanged: (v) => setState(() => _i = widget.labels.indexOf(v).clamp(0, widget.pages.length - 1)),
+    );
+    return SchoolErpSwitcherScope(
+      switcher: switcher,
+      breadcrumbs: ['School', widget.section],
+      child: IndexedStack(
+        index: _i,
+        sizing: StackFit.expand,
+        children: [for (final w in _built) w ?? const SizedBox.shrink()],
+      ),
     );
   }
 }
@@ -575,7 +651,7 @@ class _SchoolErpTableState<T> extends State<SchoolErpTable<T>> {
   @override
   Widget build(BuildContext context) {
     final c = context.comfort;
-    if (widget.rows.isEmpty) return widget.empty ?? const AppEmptyState(icon: GIcons.inbox, title: 'Nothing to show', compact: true);
+    if (widget.rows.isEmpty) return widget.empty ?? const GmwfEmptyState(illustration: GEmptyIllustrationKind.education, title: 'Nothing to show', compact: true);
 
     return LayoutBuilder(builder: (context, box) {
       final width = box.maxWidth < widget.minWidth ? widget.minWidth : box.maxWidth;

@@ -43,9 +43,20 @@ class SchoolCollection {
   /// Day documents (`{date, entries}`) merge per entry instead of per record.
   final bool isDayLog;
 
-  /// Queue item type for collections with a dedicated uploader. Null = the
+  /// Queue item type (`save_school_*`). Every collection has its own (2026-12-09):
+  /// without one the queue guessed the type from the path and fee configs /
+  /// payments / sheets / calendar / events all became "unknown", sharing queue
+  /// keys by id. `save_school_student` has a dedicated uploader; the rest use the
   /// generic collection writer.
   final String? queueType;
+
+  /// The collection stored in Firestore as [name] (`school_fee_payments` …).
+  static SchoolCollection? byName(String name) {
+    for (final c in all) {
+      if (c.name == name) return c;
+    }
+    return null;
+  }
 
   const SchoolCollection({
     required this.name,
@@ -65,9 +76,10 @@ class SchoolCollection {
     name: 'school_teachers',
     box: LocalStorageService.schoolTeachersBox,
     infix: 'tch__',
+    queueType: 'save_school_teacher',
   );
-  static const books = SchoolCollection(name: 'school_books', box: LocalStorageService.schoolBooksBox);
-  static const bookLoans = SchoolCollection(name: 'school_book_loans', box: LocalStorageService.schoolBookLoansBox);
+  static const books = SchoolCollection(name: 'school_books', box: LocalStorageService.schoolBooksBox, queueType: 'save_school_book');
+  static const bookLoans = SchoolCollection(name: 'school_book_loans', box: LocalStorageService.schoolBookLoansBox, queueType: 'save_school_book_loan');
 
   /// Library members: outsider records, plus per-student/teacher overrides
   /// (blocked, loan limit, notes). Shares the loans box under `mem__`.
@@ -90,12 +102,14 @@ class SchoolCollection {
     box: LocalStorageService.schoolLogsBox,
     infix: 'log__',
     isDayLog: true,
+    queueType: 'save_school_attendance',
   );
   static const teacherAttendance = SchoolCollection(
     name: 'school_teacher_attendance',
     box: LocalStorageService.schoolLogsBox,
     infix: 'tchlog__',
     isDayLog: true,
+    queueType: 'save_school_teacher_attendance',
   );
   /// School calendar (Phase 3): `settings`, holidays `hol-<yyyy-MM-dd>`, PTM
   /// `ptm-<yyyy-MM>`, month state `month-<yyyy-MM>`. Shares the logs box under `cal__`.
@@ -103,6 +117,7 @@ class SchoolCollection {
     name: 'school_calendar',
     box: LocalStorageService.schoolLogsBox,
     infix: 'cal__',
+    queueType: 'save_school_calendar',
   );
 
   /// Bimonthly compulsory events (Phase 5: Bazm-e-Adab, speech gala, training,
@@ -111,8 +126,9 @@ class SchoolCollection {
     name: 'school_events',
     box: LocalStorageService.schoolLogsBox,
     infix: 'evt__',
+    queueType: 'save_school_event',
   );
-  static const grades = SchoolCollection(name: 'school_grades', box: LocalStorageService.schoolGradesBox);
+  static const grades = SchoolCollection(name: 'school_grades', box: LocalStorageService.schoolGradesBox, queueType: 'save_school_grade');
 
   /// Exam marksheet / document attachments stored once per assessment (Phase 5),
   /// instead of duplicated onto every student's grade row. Shares grades box under `gatt__`.
@@ -120,23 +136,24 @@ class SchoolCollection {
     name: 'school_grade_attachments',
     box: LocalStorageService.schoolGradesBox,
     infix: 'gatt__',
+    queueType: 'save_school_grade_attachment',
   );
-  static const fees = SchoolCollection(name: 'school_fees', box: LocalStorageService.schoolFeesBox);
+  static const fees = SchoolCollection(name: 'school_fees', box: LocalStorageService.schoolFeesBox, queueType: 'save_school_fee');
 
   // ── Fee engine (Phase 4). All share the fees box under their own infix; the
   //    old per-month `school_fees` records above stay readable but unused.
   /// Fee settings per month (`<yyyy-MM>`); a month without one uses the latest earlier one.
-  static const feeConfigs = SchoolCollection(name: 'school_fee_configs', box: LocalStorageService.schoolFeesBox, infix: 'fcfg__');
+  static const feeConfigs = SchoolCollection(name: 'school_fee_configs', box: LocalStorageService.schoolFeesBox, infix: 'fcfg__', queueType: 'save_school_fee_config');
 
   /// Frozen fee sheets, written at month close (`<yyyy-MM>_<studentId>`).
-  static const feeSheets = SchoolCollection(name: 'school_fee_sheets', box: LocalStorageService.schoolFeesBox, infix: 'fsht__');
+  static const feeSheets = SchoolCollection(name: 'school_fee_sheets', box: LocalStorageService.schoolFeesBox, infix: 'fsht__', queueType: 'save_school_fee_sheet');
 
   /// Payments and reversals. Append-only: never edited, never deleted.
-  static const feePayments = SchoolCollection(name: 'school_fee_payments', box: LocalStorageService.schoolFeesBox, infix: 'fpay__');
+  static const feePayments = SchoolCollection(name: 'school_fee_payments', box: LocalStorageService.schoolFeesBox, infix: 'fpay__', queueType: 'save_school_fee_payment');
 
   /// Adjustments (after close) and concessions.
-  static const feeAdjustments = SchoolCollection(name: 'school_fee_adjustments', box: LocalStorageService.schoolFeesBox, infix: 'fadj__');
-  static const homerooms = SchoolCollection(name: 'school_homerooms', box: LocalStorageService.schoolHomeroomBox);
+  static const feeAdjustments = SchoolCollection(name: 'school_fee_adjustments', box: LocalStorageService.schoolFeesBox, infix: 'fadj__', queueType: 'save_school_fee_adjustment');
+  static const homerooms = SchoolCollection(name: 'school_homerooms', box: LocalStorageService.schoolHomeroomBox, queueType: 'save_school_homeroom');
   static const auditLogs = SchoolCollection(
     name: 'school_audit_logs',
     box: LocalStorageService.schoolAuditLogsBox,
@@ -395,9 +412,19 @@ abstract final class SchoolStore {
     final at = (now ?? DateTime.now()).toIso8601String();
 
     final existing = merge ? get(c, branch, id) : null;
+    final clean = sanitize(data);
+    // Nothing changed → no write, no upload (each upload is a billed cloud write;
+    // homeroom moves, "Save" on an unchanged form and availability refreshes used
+    // to upload the same record again). An unsent copy is already queued.
+    if (existing != null &&
+        box.containsKey(c.key(branch, id)) &&
+        SchoolBranchId.normalize('${existing['branchId'] ?? branch}') == branch &&
+        unchanged(existing, clean)) {
+      return existing;
+    }
     final record = <String, dynamic>{
       ...?existing,
-      ...sanitize(data),
+      ...clean,
       'id': id,
       'branchId': branch,
       'lastModified': at,
@@ -419,6 +446,38 @@ abstract final class SchoolStore {
 
     await _enqueue(c, branch, id, record, key);
     return record;
+  }
+
+  /// Whether writing [data] over [existing] would change nothing the cloud keeps
+  /// (local bookkeeping fields and the edit stamp are ignored). [put] skips only
+  /// when the record already sits under its canonical key, so old alias copies
+  /// are still moved.
+  @visibleForTesting
+  static bool unchanged(Map<String, dynamic> existing, Map<String, dynamic> data) {
+    const meta = {'lastModified', 'syncStatus', 'pendingSync', 'synced', 'lastSyncedAt', 'cloudSyncedAt', 'updatedBy', 'updatedAt', 'lastUpdated'};
+    for (final e in data.entries) {
+      if (meta.contains(e.key)) continue;
+      if (!_same(existing[e.key], e.value)) return false;
+    }
+    return true;
+  }
+
+  static bool _same(Object? a, Object? b) {
+    if (a is Map && b is Map) {
+      if (a.length != b.length) return false;
+      for (final k in a.keys) {
+        if (!b.containsKey(k) || !_same(a[k], b[k])) return false;
+      }
+      return true;
+    }
+    if (a is List && b is List) {
+      if (a.length != b.length) return false;
+      for (var i = 0; i < a.length; i++) {
+        if (!_same(a[i], b[i])) return false;
+      }
+      return true;
+    }
+    return a == b || (a is num && b is num && a.toDouble() == b.toDouble());
   }
 
   static Future<void> _enqueue(
@@ -452,6 +511,54 @@ abstract final class SchoolStore {
     final box = await openBox(c.box);
     await box.put(c.key(branchId, id), sanitize(record));
     _bump(box.name);
+  }
+
+  /// Marks the local copies of an uploaded School record as uploaded.
+  ///
+  /// [colPath] is the queue item's path (`branches/<b>/<collection>`), [sent] the
+  /// data that reached the cloud. A copy edited AFTER [sent] was queued (newer
+  /// `lastModified`) stays pending: its own queued upload still has to go.
+  /// Before (2026-12-09) only six collections were ever marked, so fee configs /
+  /// payments / sheets, calendar, events, library members and audit lines stayed
+  /// "pending" for good and the backfill sweep queued them again on every pass.
+  /// Returns how many copies were marked.
+  static Future<int> markUploaded(String colPath, String docId, Map sent, {DateTime? now}) async {
+    final parts = colPath.split('/');
+    if (parts.length < 3 || parts[0] != 'branches' || docId.isEmpty) return 0;
+    final c = SchoolCollection.byName(parts[2]);
+    if (c == null) return 0;
+    final box = _boxIfOpen(c.box);
+    if (box == null) return 0;
+    final branch = SchoolBranchId.normalize(parts[1]);
+    final sentAt = SchoolMerge.recordTs(Map<String, dynamic>.from(sent));
+    final at = (now ?? DateTime.now()).toIso8601String();
+
+    final keys = <dynamic>{
+      if (!SchoolBranchId.isAll(branch)) ...?_keysById(c, branch, box)[docId],
+      // Older key shapes the previous marker also looked at.
+      '${branch}__$docId',
+      if (c.infix.isEmpty) docId,
+    };
+    var marked = 0;
+    for (final k in keys) {
+      final v = box.get(k);
+      if (v is! Map) continue;
+      final rec = Map<String, dynamic>.from(v);
+      final recAt = SchoolMerge.recordTs(rec);
+      if (sentAt != null && recAt != null && recAt.isAfter(sentAt)) continue; // newer edit waiting
+      if (rec['syncStatus'] == 'synced' && rec['pendingSync'] == false && rec['cloudSyncedAt'] != null) continue;
+      await box.put(k, {
+        ...rec,
+        'syncStatus': 'synced',
+        'pendingSync': false,
+        'synced': true,
+        'lastSyncedAt': at,
+        'cloudSyncedAt': at,
+      });
+      marked++;
+    }
+    if (marked > 0) _bump(box.name);
+    return marked;
   }
 
   // ── Audit ─────────────────────────────────────────────────────────────────

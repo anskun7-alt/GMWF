@@ -4,10 +4,7 @@ import 'package:gmwf/pages/office/duty/my_tasks_panel.dart';
 import 'package:gmwf/widgets/gmwf_logout.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf/services/auto_update_service.dart';
-import 'views/school_daily_attendance_view.dart';
-import 'views/school_teacher_attendance_view.dart';
-import 'views/school_student_management_view.dart';
-import 'views/school_teacher_management_view.dart';
+import 'views/school_people_views.dart';
 import 'views/school_library_view.dart';
 import 'views/school_audit_log_view.dart';
 import 'views/school_grading_view.dart';
@@ -26,9 +23,10 @@ import 'theme/school_theme_scope.dart';
 import 'widgets/urdu_phonetic_scope.dart';
 import 'core/school_branch_id.dart';
 import 'core/school_branches.dart';
+import 'package:gmwf/widgets/gmwf_empty_state.dart';
 
 /// Sidebar groups, in the order they appear (ERP layout, 2026-11-17).
-const _groups = ['Overview', 'Academics', 'Staff', 'Finance', 'Library', 'Administration'];
+const _groups = ['Overview', 'Academics', 'Finance', 'Library', 'Administration'];
 
 class _NavItem {
   final String label;
@@ -75,9 +73,16 @@ class _SchoolDashboardState extends State<SchoolDashboard> {
   /// The pages this role may open, in sidebar order.
   List<SchoolPage> _pages = const [];
 
-  /// The app's section index (executive order = SchoolPage order) → this role's page index.
+  /// Which half (Students 0 / Teachers 1) Registration and Attendance open on.
+  bool _staffFirst = false;
+
+  /// The sidebar's "Account" item is open (profile, appearance, sync, devices).
+  bool _accountOpen = false;
+
+  /// The app's old section number (see [schoolPageForSection]) → this role's page index.
   int _indexForSection(int section) {
-    final want = SchoolPage.values[section.clamp(0, SchoolPage.values.length - 1)];
+    final (want, staff) = schoolPageForSection(section);
+    _staffFirst = staff && SchoolRoles.seesStaff(_role);
     final i = _pages.indexOf(want);
     return i < 0 ? 0 : i;
   }
@@ -133,6 +138,7 @@ class _SchoolDashboardState extends State<SchoolDashboard> {
     SchoolLocalStorage.ensureBoxesOpen();
     SchoolSyncService().init();
     SchoolSyncService().syncNow(branchId: _effectiveBranchId);
+    _staffFirst = schoolPageForSection(widget.initialTabIndex).$2 && SchoolRoles.seesStaff(_role);
     _initNavItemsAndViews();
     _selectedIndex = _indexForSection(widget.initialTabIndex);
   }
@@ -145,6 +151,7 @@ class _SchoolDashboardState extends State<SchoolDashboard> {
         oldWidget.username != widget.username ||
         oldWidget.initialTabIndex != widget.initialTabIndex) {
       if (oldWidget.branchId != widget.branchId) _hqBranch = null;
+      _staffFirst = schoolPageForSection(widget.initialTabIndex).$2 && SchoolRoles.seesStaff(_role);
       _initNavItemsAndViews();
       _selectedIndex = _indexForSection(widget.initialTabIndex);
     }
@@ -162,25 +169,17 @@ class _SchoolDashboardState extends State<SchoolDashboard> {
         const _NavItem(label: 'Dashboard', icon: GIcons.dashboard, group: 'Overview'),
         () => SchoolErpDashboardView(branchId: b, userName: u, userRole: r),
       ),
-      SchoolPage.students: (
-        _NavItem(label: _isTeacher ? 'My class' : 'Students', icon: GIcons.student, group: 'Academics'),
-        () => SchoolStudentManagementView(branchId: b, userRole: r, userName: u),
+      SchoolPage.registration: (
+        _NavItem(label: _isTeacher ? 'My class' : 'Registration', icon: GIcons.student, group: 'Academics'),
+        () => SchoolRegistrationView(branchId: b, userRole: r, userName: u, showStaff: SchoolRoles.seesStaff(_role), staffFirst: _staffFirst),
       ),
-      SchoolPage.dailyLog: (
-        const _NavItem(label: 'Daily log', icon: GIcons.attendance, group: 'Academics'),
-        () => SchoolDailyAttendanceView(branchId: b, editorName: u, userRole: r),
+      SchoolPage.attendance: (
+        const _NavItem(label: 'Attendance', icon: GIcons.attendance, group: 'Academics'),
+        () => SchoolAttendanceView(branchId: b, userRole: r, userName: u, showStaff: SchoolRoles.seesStaff(_role), staffFirst: _staffFirst),
       ),
       SchoolPage.grades: (
         const _NavItem(label: 'Grades & reports', icon: GIcons.exam, group: 'Academics'),
         () => SchoolGradingView(branchId: b, userRole: r, userName: u),
-      ),
-      SchoolPage.staffAttendance: (
-        const _NavItem(label: 'Staff attendance', icon: GIcons.fingerprint, group: 'Staff'),
-        () => SchoolTeacherAttendanceView(branchId: b, editorName: u, userRole: r),
-      ),
-      SchoolPage.teachers: (
-        const _NavItem(label: 'Teachers', icon: GIcons.teacher, group: 'Staff'),
-        () => SchoolTeacherManagementView(branchId: b, userRole: r, userName: u),
       ),
       SchoolPage.fees: (
         const _NavItem(label: 'Fees', icon: GIcons.fees, group: 'Finance'),
@@ -223,12 +222,8 @@ class _SchoolDashboardState extends State<SchoolDashboard> {
           body: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 480),
-              child: AppEmptyState(
-                icon: GIcons.lock,
-                title: "You don't have access to School",
-                subtitle: 'Your role ("${widget.role}") is not a School role. School is open to the Principal, '
-                    'School admin, Accountant, Librarian, Teachers and head office. Ask system administration to set your role.',
-              ),
+              child: GmwfEmptyState(illustration: GEmptyIllustrationKind.education, title: "You don't have access to School", message: 'Your role ("${widget.role}") is not a School role. School is open to the Principal, '
+                    'School admin, Accountant, Librarian, Teachers and head office. Ask system administration to set your role.'),
             ),
           ),
         ),
@@ -245,17 +240,12 @@ class _SchoolDashboardState extends State<SchoolDashboard> {
           body: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 480),
-              child: AppEmptyState(
-                icon: GIcons.student,
-                title: 'School is not available in $bName yet',
-                subtitle: 'The school facility is not registered for the $bName branch. '
-                    'Ask system administration to turn it on in Branches Management.',
-                action: FilledButton.icon(
+              child: GmwfEmptyState(illustration: GEmptyIllustrationKind.education, title: 'School is not available in $bName yet', message: 'The school facility is not registered for the $bName branch. '
+                    'Ask system administration to turn it on in Branches Management.', action: FilledButton.icon(
                   onPressed: () => Navigator.maybePop(context),
                   icon: const Icon(GIcons.back),
                   label: const Text('Back to dashboard'),
-                ),
-              ),
+                )),
             ),
           ),
         ),
@@ -323,33 +313,37 @@ class _SchoolDashboardState extends State<SchoolDashboard> {
               for (var i = 0; i < _navItems.length; i++)
                 if (_navItems[i].group == g) GNavItem(id: 'school/$i', label: _navItems[i].label, icon: _navItems[i].icon),
             ],
+          // Account (user, 2026-12-09): a sidebar item opening inside the school frame, not a
+          // full-screen Settings page.
+          const GNavItem.section('Workspace'),
+          const GNavItem(id: 'school/account', label: 'Account', icon: GIcons.profile),
         ],
-        selectedId: 'school/$safeIndex',
+        selectedId: _accountOpen ? 'school/account' : 'school/$safeIndex',
         onSelect: (id) {
+          if (id == 'school/account') {
+            setState(() => _accountOpen = true);
+            return;
+          }
           final i = int.tryParse(id.split('/').last);
-          if (i != null) setState(() => _selectedIndex = i);
+          if (i != null) {
+            setState(() {
+              _accountOpen = false;
+              _selectedIndex = i;
+            });
+          }
         },
         actions: [
           if (_isHq) _branchPicker(context),
           _SchoolSyncBadge(branchId: _effectiveBranchId),
           const MyTasksButton(),
-          IconButton(
-            tooltip: 'Settings',
-            icon: const Icon(GIcons.settings),
-            onPressed: () {
-              final uData = LocalStorageService.getActiveUserData();
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => SettingsPage(userData: Map<String, dynamic>.from(uData))),
-              );
-            },
-          ),
           Padding(
             padding: const EdgeInsetsDirectional.only(start: Gsp.sp1),
             child: GmwfLogoutButton(compact: true, onPressed: _logout),
           ),
         ],
-        body: KeyedSubtree(key: branchKey, child: IndexedStack(index: safeIndex, children: _views)),
+        body: _accountOpen
+            ? SettingsPage(userData: Map<String, dynamic>.from(LocalStorageService.getActiveUserData()), embedded: true)
+            : KeyedSubtree(key: branchKey, child: IndexedStack(index: safeIndex, children: _views)),
       )),
     );
   }

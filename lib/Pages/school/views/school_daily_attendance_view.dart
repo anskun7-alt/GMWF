@@ -27,6 +27,7 @@ import '../students/school_student_service.dart';
 import '../utils/school_auth_helper.dart';
 import '../utils/school_local_storage.dart';
 import '../widgets/erp/school_erp.dart';
+import 'package:gmwf/widgets/gmwf_empty_state.dart';
 
 class SchoolDailyAttendanceView extends StatefulWidget {
   final String branchId;
@@ -92,11 +93,7 @@ class _SchoolDailyAttendanceViewState extends State<SchoolDailyAttendanceView> {
       return ColoredBox(
         color: c.background,
         child: const Center(
-          child: AppEmptyState(
-            icon: GIcons.classroom,
-            title: 'No class assigned yet',
-            subtitle: 'Teachers mark only their own class. Ask the Principal to assign your homeroom class.',
-          ),
+          child: GmwfEmptyState(illustration: GEmptyIllustrationKind.education, title: 'No class assigned yet', message: 'Teachers mark only their own class. Ask the Principal to assign your homeroom class.'),
         ),
       );
     }

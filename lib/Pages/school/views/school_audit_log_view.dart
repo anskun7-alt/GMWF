@@ -16,6 +16,7 @@ import '../../../services/local_storage_service.dart';
 import '../utils/school_auth_helper.dart';
 import '../utils/school_local_storage.dart';
 import '../widgets/erp/school_erp.dart';
+import 'package:gmwf/widgets/gmwf_empty_state.dart';
 
 class SchoolAuditLogView extends StatefulWidget {
   final String branchId;
@@ -119,11 +120,7 @@ class _SchoolAuditLogViewState extends State<SchoolAuditLogView> {
         breadcrumbs: ['School', 'Administration'],
         title: 'Audit log',
         icon: GIcons.audit,
-        child: AppEmptyState(
-          icon: GIcons.lock,
-          title: 'Principal and School Admin only',
-          subtitle: 'The audit log holds administrative records.',
-        ),
+        child: GmwfEmptyState(illustration: GEmptyIllustrationKind.activity, title: 'Principal and School Admin only', message: 'The audit log holds administrative records.'),
       );
     }
     return FutureBuilder<void>(
@@ -163,11 +160,7 @@ class _SchoolAuditLogViewState extends State<SchoolAuditLogView> {
       selectedKey: _selectedId,
       onRowTap: (e) => SchoolErp.wide(context) ? setState(() => _selectedId = e.id) : _showSheet(e),
       minWidth: 760,
-      empty: AppEmptyState(
-        icon: all.isEmpty ? GIcons.history : GIcons.searchOff,
-        title: all.isEmpty ? 'No activity recorded yet' : 'Nothing matches',
-        subtitle: all.isEmpty ? 'Admissions, daily logs, library and fee actions appear here.' : 'Try another area, person or search.',
-      ),
+      empty: GmwfEmptyState(illustration: GEmptyIllustrationKind.search, title: all.isEmpty ? 'No activity recorded yet' : 'Nothing matches', message: all.isEmpty ? 'Admissions, daily logs, library and fee actions appear here.' : 'Try another area, person or search.'),
       columns: [
         SchoolErpColumn(
           label: 'When',

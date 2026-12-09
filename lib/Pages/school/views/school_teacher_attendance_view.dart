@@ -24,6 +24,8 @@ import '../models/school_teacher.dart';
 import '../utils/school_auth_helper.dart';
 import '../utils/school_local_storage.dart';
 import '../widgets/erp/school_erp.dart';
+import '../widgets/school_upload_chip.dart';
+import 'package:gmwf/widgets/gmwf_empty_state.dart';
 
 class SchoolTeacherAttendanceView extends StatefulWidget {
   final String branchId;
@@ -156,6 +158,7 @@ class _SchoolTeacherAttendanceViewState extends State<SchoolTeacherAttendanceVie
         ),
       ],
       trailing: [
+        SchoolDayUploadChip(doc),
         if (!readOnly && unmarked > 0)
           OutlinedButton.icon(
             onPressed: () => setState(() {
@@ -169,10 +172,12 @@ class _SchoolTeacherAttendanceViewState extends State<SchoolTeacherAttendanceVie
             label: Text('Mark $unmarked present'),
           ),
         if (!readOnly)
-          FilledButton.icon(
-            onPressed: _saving || _changes.isEmpty ? null : () => _save(saved),
-            icon: const Icon(GIcons.save),
-            label: Text(_changes.isEmpty ? 'Saved' : 'Save ${_changes.length}'),
+          GmwfPrimaryButton(
+            label: _changes.isEmpty ? 'Saved' : 'Save ${_changes.length}',
+            icon: GIcons.save,
+            busy: _saving,
+            busyLabel: 'Saving…',
+            onPressed: _changes.isEmpty ? null : () => _save(saved),
           ),
       ],
     );
@@ -182,7 +187,7 @@ class _SchoolTeacherAttendanceViewState extends State<SchoolTeacherAttendanceVie
       rowKey: (t) => t.id,
       minWidth: 760,
       rowColor: (t) => _changes.containsKey(t.id) ? c.brandSoft : null,
-      empty: const AppEmptyState(icon: GIcons.teacher, title: 'No teachers', subtitle: 'Add teachers in the Teachers page first.'),
+      empty: const GmwfEmptyState(illustration: GEmptyIllustrationKind.education, title: 'No teachers', message: 'Add teachers in the Teachers page first.'),
       columns: [
         SchoolErpColumn(label: 'Emp. ID', width: 96, sortValue: (t) => t.employeeId, cell: (t) => SchoolErpCell.mono(context, t.employeeId)),
         SchoolErpColumn(label: 'Teacher', flex: 4, sortValue: (t) => t.name.toLowerCase(), cell: (t) => SchoolErpCell.primary(context, t.name, sub: t.designation)),

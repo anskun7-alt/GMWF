@@ -19,12 +19,7 @@ class SchoolTeacherDialog extends StatefulWidget {
   final SchoolTeacher? teacherToEdit;
   final String editorName;
 
-  const SchoolTeacherDialog({
-    super.key,
-    required this.branchId,
-    this.teacherToEdit,
-    this.editorName = 'School Admin',
-  });
+  const SchoolTeacherDialog({super.key, required this.branchId, this.teacherToEdit, this.editorName = 'School Admin'});
 
   @override
   State<SchoolTeacherDialog> createState() => _SchoolTeacherDialogState();
@@ -119,7 +114,10 @@ class _SchoolTeacherDialogState extends State<SchoolTeacherDialog> {
           icon: GIcons.layers,
           title: 'Add faculty document',
           maxWidth: 460,
-          body: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          body: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
               Text(
                 'Enter the document name (e.g. Degree Certificate, Appointment Letter, Experience Certificate):',
                 style: GText.body2(c.textSecondary),
@@ -128,13 +126,10 @@ class _SchoolTeacherDialogState extends State<SchoolTeacherDialog> {
               TextField(
                 controller: titleCtrl,
                 autofocus: true,
-                decoration: const InputDecoration(
-                  labelText: 'Document name *',
-                  hintText: 'e.g. Master Degree Certificate',
-                  isDense: true,
-                ),
+                decoration: const InputDecoration(labelText: 'Document name *', hintText: 'e.g. Master Degree Certificate', isDense: true),
               ),
-            ]),
+            ],
+          ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
             GmwfPrimaryButton(
@@ -156,16 +151,15 @@ class _SchoolTeacherDialogState extends State<SchoolTeacherDialog> {
   }
 
   Future<void> _saveTeacher() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (!_formKey.currentState!.validate()) {
+      AppFeedback.error(context, 'Not saved yet: some fields are missing or wrong. They are marked in red.');
+      return;
+    }
     setState(() => _isSaving = true);
 
     try {
       final teacherId = widget.teacherToEdit?.id ?? SchoolLocalStorage.newId('TCH', widget.branchId);
-      final subjectsList = _subjectsCtrl.text
-          .split(',')
-          .map((s) => s.trim())
-          .where((s) => s.isNotEmpty)
-          .toList();
+      final subjectsList = _subjectsCtrl.text.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
 
       final teacherData = <String, dynamic>{
         'employeeId': _employeeIdCtrl.text.trim(),
@@ -202,10 +196,7 @@ class _SchoolTeacherDialogState extends State<SchoolTeacherDialog> {
       final parentCtx = nav.context;
       nav.pop(true);
       if (parentCtx.mounted) {
-        AppFeedback.success(
-          parentCtx,
-          widget.teacherToEdit != null ? 'Teacher profile updated' : 'Teacher profile created',
-        );
+        AppFeedback.success(parentCtx, widget.teacherToEdit != null ? 'Teacher profile updated' : 'Teacher profile created');
       }
     } catch (e) {
       if (mounted) {
@@ -220,299 +211,291 @@ class _SchoolTeacherDialogState extends State<SchoolTeacherDialog> {
     final c = context.comfort;
     final isEditing = widget.teacherToEdit != null;
 
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: Gr.modal),
-      backgroundColor: c.surface,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: 640, maxHeight: MediaQuery.sizeOf(context).height * 0.9),
-        child: Padding(
-          padding: const EdgeInsets.all(Gsp.sp5),
-          child: Form(
-            key: _formKey,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  // Header
-                  Row(children: [
-                    const GModuleTile(icon: GIcons.teacher, size: 36),
-                    const SizedBox(width: Gsp.sp3),
-                    Expanded(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(isEditing ? 'Edit faculty profile' : 'Register faculty member', style: GText.h3(c.textPrimary)),
-                        Text('Profile details, class assignments and credentials', style: GText.caption(c.textMuted)),
-                      ]),
-                    ),
-                    IconButton(
-                      tooltip: 'Close',
-                      onPressed: _isSaving ? null : () => Navigator.of(context).pop(false),
-                      icon: const Icon(GIcons.close),
-                    ),
-                  ]),
-                  const SizedBox(height: Gsp.sp3),
-                  Divider(height: 1, color: c.border),
-                  const SizedBox(height: Gsp.sp4),
+    // Shared app dialog shell (2026-12-09): icon tile, title, Close, scrolling body,
+    // footer buttons. Close does nothing while a save runs.
+    return GmwfDialog(
+      icon: GIcons.teacher,
+      title: isEditing ? 'Edit teacher' : 'Register teacher',
+      subtitle: 'Profile, class assignments and documents',
+      maxWidth: 680,
+      maxHeight: MediaQuery.sizeOf(context).height * 0.92,
+      fillHeight: true,
+      onClose: () {
+        if (!_isSaving) Navigator.of(context).pop(false);
+      },
+      actions: [
+        TextButton(onPressed: _isSaving ? null : () => Navigator.of(context).pop(false), child: const Text('Cancel')),
+        GmwfPrimaryButton(
+          label: isEditing ? 'Save changes' : 'Register teacher',
+          icon: GIcons.save,
+          busy: _isSaving,
+          busyLabel: 'Saving…',
+          onPressed: _saveTeacher,
+        ),
+      ],
+      body: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Identity & Contact
+            Text('IDENTITY & CONTACT', style: GText.overline(c.textMuted)),
+            const SizedBox(height: Gsp.sp2),
+            Row(
+              children: [
+                Expanded(
+                  flex: 1,
+                  child: TextFormField(
+                    controller: _employeeIdCtrl,
+                    decoration: const InputDecoration(labelText: 'Employee ID *', hintText: 'EMP-101', isDense: true),
+                    validator: (v) => v == null || v.trim().isEmpty ? 'Required' : null,
+                  ),
+                ),
+                const SizedBox(width: Gsp.sp3),
+                Expanded(
+                  flex: 2,
+                  child: TextFormField(
+                    controller: _nameCtrl,
+                    decoration: const InputDecoration(labelText: 'Teacher full name *', isDense: true),
+                    validator: (v) => v == null || v.trim().isEmpty ? 'Enter teacher name' : null,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: Gsp.sp3),
+            Row(
+              children: [
+                Expanded(
+                  child: TextFormField(
+                    controller: _emailCtrl,
+                    keyboardType: TextInputType.emailAddress,
+                    decoration: const InputDecoration(labelText: 'Email address', isDense: true),
+                  ),
+                ),
+                const SizedBox(width: Gsp.sp3),
+                Expanded(
+                  child: TextFormField(
+                    controller: _phoneCtrl,
+                    keyboardType: TextInputType.phone,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(11)],
+                    decoration: const InputDecoration(labelText: 'Phone (11 digits) *', hintText: '03001234567', isDense: true),
+                    validator: (v) {
+                      if (v == null || v.trim().isEmpty) return 'Enter phone';
+                      if (v.trim().length != 11) return 'Must be 11 digits';
+                      return null;
+                    },
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: Gsp.sp3),
+            Row(
+              children: [
+                Expanded(
+                  child: TextFormField(
+                    controller: _cnicCtrl,
+                    decoration: const InputDecoration(labelText: 'CNIC', hintText: '35201-xxxxxxx-x', isDense: true),
+                  ),
+                ),
+                const SizedBox(width: Gsp.sp3),
+                Expanded(
+                  child: TextFormField(
+                    controller: _degreeCtrl,
+                    decoration: const InputDecoration(labelText: 'Degree (e.g. M.Sc, B.Ed)', isDense: true),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: Gsp.sp4),
 
-                  // Identity & Contact
-                  Text('IDENTITY & CONTACT', style: GText.overline(c.textMuted)),
-                  const SizedBox(height: Gsp.sp2),
-                  Row(children: [
-                    Expanded(
-                      flex: 1,
-                      child: TextFormField(
-                        controller: _employeeIdCtrl,
-                        decoration: const InputDecoration(labelText: 'Employee ID *', hintText: 'EMP-101', isDense: true),
-                        validator: (v) => v == null || v.trim().isEmpty ? 'Required' : null,
-                      ),
-                    ),
-                    const SizedBox(width: Gsp.sp3),
-                    Expanded(
-                      flex: 2,
-                      child: TextFormField(
-                        controller: _nameCtrl,
-                        decoration: const InputDecoration(labelText: 'Teacher full name *', isDense: true),
-                        validator: (v) => v == null || v.trim().isEmpty ? 'Enter teacher name' : null,
-                      ),
-                    ),
-                  ]),
-                  const SizedBox(height: Gsp.sp3),
-                  Row(children: [
-                    Expanded(
-                      child: TextFormField(
-                        controller: _emailCtrl,
-                        keyboardType: TextInputType.emailAddress,
-                        decoration: const InputDecoration(labelText: 'Email address', isDense: true),
-                      ),
-                    ),
-                    const SizedBox(width: Gsp.sp3),
-                    Expanded(
-                      child: TextFormField(
-                        controller: _phoneCtrl,
-                        keyboardType: TextInputType.phone,
-                        inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(11)],
-                        decoration: const InputDecoration(labelText: 'Phone (11 digits) *', hintText: '03001234567', isDense: true),
-                        validator: (v) {
-                          if (v == null || v.trim().isEmpty) return 'Enter phone';
-                          if (v.trim().length != 11) return 'Must be 11 digits';
-                          return null;
-                        },
-                      ),
-                    ),
-                  ]),
-                  const SizedBox(height: Gsp.sp3),
-                  Row(children: [
-                    Expanded(
-                      child: TextFormField(
-                        controller: _cnicCtrl,
-                        decoration: const InputDecoration(labelText: 'CNIC', hintText: '35201-xxxxxxx-x', isDense: true),
-                      ),
-                    ),
-                    const SizedBox(width: Gsp.sp3),
-                    Expanded(
-                      child: TextFormField(
-                        controller: _degreeCtrl,
-                        decoration: const InputDecoration(labelText: 'Degree (e.g. M.Sc, B.Ed)', isDense: true),
-                      ),
-                    ),
-                  ]),
-                  const SizedBox(height: Gsp.sp4),
-
-                  // Role & Classes
-                  Text('ROLE & ASSIGNMENTS', style: GText.overline(c.textMuted)),
-                  const SizedBox(height: Gsp.sp2),
-                  Row(children: [
-                    Expanded(
-                      child: Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: AlignmentDirectional.centerStart,
-                          child: GmwfSelect<String>(
-                            label: 'Department',
-                            value: _selectedDepartment,
-                            height: 44,
-                            items: [for (final d in _departments) GmwfSelectItem(d, d)],
-                            onChanged: (v) => setState(() => _selectedDepartment = v),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: Gsp.sp3),
-                    Expanded(
-                      child: TextFormField(
-                        controller: _designationCtrl,
-                        decoration: const InputDecoration(labelText: 'Designation', isDense: true),
-                      ),
-                    ),
-                  ]),
-                  const SizedBox(height: Gsp.sp3),
-                  Row(children: [
-                    Expanded(
-                      flex: 2,
-                      child: TextFormField(
-                        controller: _subjectsCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Teaching subjects (comma separated)',
-                          hintText: 'Physics, Mathematics',
-                          isDense: true,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: Gsp.sp3),
-                    Expanded(
-                      flex: 1,
-                      child: TextFormField(
-                        controller: _salaryGradeCtrl,
-                        decoration: const InputDecoration(labelText: 'Pay grade', hintText: 'BPS-16', isDense: true),
-                      ),
-                    ),
-                  ]),
-                  const SizedBox(height: Gsp.sp3),
-                  Align(
+            // Role & Classes
+            Text('ROLE & ASSIGNMENTS', style: GText.overline(c.textMuted)),
+            const SizedBox(height: Gsp.sp2),
+            Row(
+              children: [
+                Expanded(
+                  child: Align(
                     alignment: AlignmentDirectional.centerStart,
-                    child: GmwfSelect<String>(
-                      label: 'Status',
-                      value: _status,
-                      height: 44,
-                      items: const [
-                        GmwfSelectItem('active', 'Active'),
-                        GmwfSelectItem('on leave', 'On leave'),
-                        GmwfSelectItem('inactive', 'Inactive'),
-                        GmwfSelectItem('revoked', 'Access revoked'),
-                      ],
-                      onChanged: (v) => setState(() => _status = v),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: AlignmentDirectional.centerStart,
+                      child: GmwfSelect<String>(
+                        label: 'Department',
+                        value: _selectedDepartment,
+                        height: 44,
+                        items: [for (final d in _departments) GmwfSelectItem(d, d)],
+                        onChanged: (v) => setState(() => _selectedDepartment = v),
+                      ),
                     ),
                   ),
-                  const SizedBox(height: Gsp.sp3),
-                  Text('Assigned classes', style: GText.label(c.textSecondary)),
-                  const SizedBox(height: Gsp.sp2),
-                  Wrap(
-                    spacing: Gsp.sp1 + 2,
-                    runSpacing: Gsp.sp1,
-                    children: [
-                      for (final grade in SchoolConstants.grades)
-                        FilterChip(
-                          label: Text(grade),
-                          selected: _selectedGrades.contains(grade),
-                          onSelected: (sel) => setState(() {
-                            sel ? _selectedGrades.add(grade) : _selectedGrades.remove(grade);
-                          }),
-                        ),
-                    ],
+                ),
+                const SizedBox(width: Gsp.sp3),
+                Expanded(
+                  child: TextFormField(
+                    controller: _designationCtrl,
+                    decoration: const InputDecoration(labelText: 'Designation', isDense: true),
                   ),
-                  const SizedBox(height: Gsp.sp4),
-                  Divider(height: 1, color: c.border),
-                  const SizedBox(height: Gsp.sp4),
-
-                  // Credentials & documents
-                  Text('CREDENTIALS & DOCUMENTS', style: GText.overline(c.textMuted)),
-                  const SizedBox(height: Gsp.sp2),
-                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Expanded(
-                      child: MediaUploadTile(
-                        label: 'Faculty photo',
-                        icon: GIcons.profile,
-                        initialValue: _photoUrl,
-                        onChanged: (val) => setState(() => _photoUrl = val),
-                      ),
-                    ),
-                    const SizedBox(width: Gsp.sp2 + 2),
-                    Expanded(
-                      child: MediaUploadTile(
-                        label: 'CNIC / ID card',
-                        icon: GIcons.employee,
-                        isDocument: true,
-                        initialValue: _cnicUrl,
-                        onChanged: (val) => setState(() => _cnicUrl = val),
-                      ),
-                    ),
-                  ]),
-                  const SizedBox(height: Gsp.sp2 + 2),
-                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Expanded(
-                      child: MediaUploadTile(
-                        label: 'Experience letter (تجربہ سرٹیفکیٹ)',
-                        icon: GIcons.history,
-                        isDocument: true,
-                        initialValue: _experienceLetterUrl,
-                        onChanged: (val) => setState(() => _experienceLetterUrl = val),
-                      ),
-                    ),
-                    const SizedBox(width: Gsp.sp2 + 2),
-                    Expanded(
-                      child: MediaUploadTile(
-                        label: 'Joining letter (تقرری نامہ)',
-                        icon: GIcons.checklist,
-                        isDocument: true,
-                        initialValue: _joiningLetterUrl,
-                        onChanged: (val) => setState(() => _joiningLetterUrl = val),
-                      ),
-                    ),
-                  ]),
-                  const SizedBox(height: Gsp.sp2 + 2),
-                  MediaUploadTile(
-                    label: 'Degrees & certificates (تعلیمی اسناد و ڈگریاں)',
-                    icon: GIcons.student,
-                    isDocument: true,
-                    initialValue: _degreesUrl,
-                    onChanged: (val) => setState(() => _degreesUrl = val),
-                  ),
-                  if (_additionalDocuments.isNotEmpty) ...[
-                    const SizedBox(height: Gsp.sp3),
-                    Text('Additional documents', style: GText.caption(c.textMuted)),
-                    const SizedBox(height: Gsp.sp2),
-                    for (final (index, doc) in _additionalDocuments.indexed)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: Gsp.sp2),
-                        child: Row(children: [
-                          Expanded(
-                            child: MediaUploadTile(
-                              label: doc['name'] ?? 'Custom document',
-                              icon: GIcons.layers,
-                              isDocument: true,
-                              initialValue: doc['url'],
-                              onChanged: (val) => setState(() => _additionalDocuments[index]['url'] = val ?? ''),
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: 'Remove document',
-                            icon: Icon(GIcons.delete, color: c.danger, size: GIconSize.sm),
-                            onPressed: () => setState(() => _additionalDocuments.removeAt(index)),
-                          ),
-                        ]),
-                      ),
-                  ],
-                  const SizedBox(height: Gsp.sp2),
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: OutlinedButton.icon(
-                      icon: const Icon(GIcons.add, size: 16),
-                      label: const Text('Add custom document'),
-                      onPressed: _addCustomDocumentDialog,
+                ),
+              ],
+            ),
+            const SizedBox(height: Gsp.sp3),
+            Row(
+              children: [
+                Expanded(
+                  flex: 2,
+                  child: TextFormField(
+                    controller: _subjectsCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Teaching subjects (comma separated)',
+                      hintText: 'Physics, Mathematics',
+                      isDense: true,
                     ),
                   ),
-                  const SizedBox(height: Gsp.sp5),
-
-                  // Actions
-                  Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-                    TextButton(
-                      onPressed: _isSaving ? null : () => Navigator.of(context).pop(false),
-                      child: const Text('Cancel'),
-                    ),
-                    const SizedBox(width: Gsp.sp2),
-                    FilledButton.icon(
-                      onPressed: _isSaving ? null : _saveTeacher,
-                      icon: _isSaving
-                          ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(color: c.onBrand, strokeWidth: 2))
-                          : const Icon(GIcons.save, size: 16),
-                      label: Text(_isSaving ? 'Saving…' : (isEditing ? 'Save changes' : 'Register teacher')),
-                    ),
-                  ]),
+                ),
+                const SizedBox(width: Gsp.sp3),
+                Expanded(
+                  flex: 1,
+                  child: TextFormField(
+                    controller: _salaryGradeCtrl,
+                    decoration: const InputDecoration(labelText: 'Pay grade', hintText: 'BPS-16', isDense: true),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: Gsp.sp3),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: GmwfSelect<String>(
+                label: 'Status',
+                value: _status,
+                height: 44,
+                items: const [
+                  GmwfSelectItem('active', 'Active'),
+                  GmwfSelectItem('on leave', 'On leave'),
+                  GmwfSelectItem('inactive', 'Inactive'),
+                  GmwfSelectItem('revoked', 'Access revoked'),
                 ],
+                onChanged: (v) => setState(() => _status = v),
               ),
             ),
-          ),
+            const SizedBox(height: Gsp.sp3),
+            Text('Assigned classes', style: GText.label(c.textSecondary)),
+            const SizedBox(height: Gsp.sp2),
+            Wrap(
+              spacing: Gsp.sp1 + 2,
+              runSpacing: Gsp.sp1,
+              children: [
+                for (final grade in SchoolConstants.grades)
+                  FilterChip(
+                    label: Text(grade),
+                    selected: _selectedGrades.contains(grade),
+                    onSelected: (sel) => setState(() {
+                      sel ? _selectedGrades.add(grade) : _selectedGrades.remove(grade);
+                    }),
+                  ),
+              ],
+            ),
+            const SizedBox(height: Gsp.sp4),
+            Divider(height: 1, color: c.border),
+            const SizedBox(height: Gsp.sp4),
+
+            // Credentials & documents
+            Text('CREDENTIALS & DOCUMENTS', style: GText.overline(c.textMuted)),
+            const SizedBox(height: Gsp.sp2),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: MediaUploadTile(
+                    label: 'Faculty photo',
+                    icon: GIcons.profile,
+                    initialValue: _photoUrl,
+                    onChanged: (val) => setState(() => _photoUrl = val),
+                  ),
+                ),
+                const SizedBox(width: Gsp.sp2 + 2),
+                Expanded(
+                  child: MediaUploadTile(
+                    label: 'CNIC / ID card',
+                    icon: GIcons.employee,
+                    isDocument: true,
+                    initialValue: _cnicUrl,
+                    onChanged: (val) => setState(() => _cnicUrl = val),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: Gsp.sp2 + 2),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: MediaUploadTile(
+                    label: 'Experience letter (تجربہ سرٹیفکیٹ)',
+                    icon: GIcons.history,
+                    isDocument: true,
+                    initialValue: _experienceLetterUrl,
+                    onChanged: (val) => setState(() => _experienceLetterUrl = val),
+                  ),
+                ),
+                const SizedBox(width: Gsp.sp2 + 2),
+                Expanded(
+                  child: MediaUploadTile(
+                    label: 'Joining letter (تقرری نامہ)',
+                    icon: GIcons.checklist,
+                    isDocument: true,
+                    initialValue: _joiningLetterUrl,
+                    onChanged: (val) => setState(() => _joiningLetterUrl = val),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: Gsp.sp2 + 2),
+            MediaUploadTile(
+              label: 'Degrees & certificates (تعلیمی اسناد و ڈگریاں)',
+              icon: GIcons.student,
+              isDocument: true,
+              initialValue: _degreesUrl,
+              onChanged: (val) => setState(() => _degreesUrl = val),
+            ),
+            if (_additionalDocuments.isNotEmpty) ...[
+              const SizedBox(height: Gsp.sp3),
+              Text('Additional documents', style: GText.caption(c.textMuted)),
+              const SizedBox(height: Gsp.sp2),
+              for (final (index, doc) in _additionalDocuments.indexed)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: Gsp.sp2),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: MediaUploadTile(
+                          label: doc['name'] ?? 'Custom document',
+                          icon: GIcons.layers,
+                          isDocument: true,
+                          initialValue: doc['url'],
+                          onChanged: (val) => setState(() => _additionalDocuments[index]['url'] = val ?? ''),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Remove document',
+                        icon: Icon(GIcons.delete, color: c.danger, size: GIconSize.sm),
+                        onPressed: () => setState(() => _additionalDocuments.removeAt(index)),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+            const SizedBox(height: Gsp.sp2),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: OutlinedButton.icon(
+                icon: const Icon(GIcons.add, size: 16),
+                label: const Text('Add custom document'),
+                onPressed: _addCustomDocumentDialog,
+              ),
+            ),
+          ],
         ),
       ),
     );

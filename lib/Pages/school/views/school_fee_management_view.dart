@@ -33,6 +33,7 @@ import '../students/school_student_service.dart';
 import '../utils/school_auth_helper.dart';
 import '../utils/school_local_storage.dart';
 import '../widgets/erp/school_erp.dart';
+import 'package:gmwf/widgets/gmwf_empty_state.dart';
 
 class SchoolFeeManagementView extends StatefulWidget {
   final String branchId;
@@ -79,7 +80,7 @@ class _SchoolFeeManagementViewState extends State<SchoolFeeManagementView> {
         breadcrumbs: ['School', 'Finance'],
         title: 'Fees',
         icon: GIcons.fees,
-        child: AppEmptyState(icon: GIcons.lock, title: 'Office staff only', subtitle: 'Fees are handled by the Principal, School Admin and accounts.'),
+        child: GmwfEmptyState(illustration: GEmptyIllustrationKind.finance, title: 'Office staff only', message: 'Fees are handled by the Principal, School Admin and accounts.'),
       );
     }
     return FutureBuilder<void>(
@@ -316,11 +317,7 @@ class _SchoolFeeManagementViewState extends State<SchoolFeeManagementView> {
         selectedKey: _selectedId,
         onRowTap: (s) => _open(s, snap),
         minWidth: 1100,
-        empty: AppEmptyState(
-          icon: GIcons.fees,
-          title: snap.students.isEmpty ? 'No students enrolled in ${SchoolFeeRules.monthName(snap.ym)}' : 'No students match',
-          compact: true,
-        ),
+        empty: GmwfEmptyState(illustration: GEmptyIllustrationKind.finance, title: snap.students.isEmpty ? 'No students enrolled in ${SchoolFeeRules.monthName(snap.ym)}' : 'No students match', compact: true),
         columns: [
           SchoolErpColumn(label: 'Adm. no', width: 100, sortValue: (s) => s.admissionNo, cell: (s) => SchoolErpCell.mono(context, s.admissionNo)),
           SchoolErpColumn(label: 'Student', flex: 4, sortValue: (s) => s.name.toLowerCase(),
@@ -385,7 +382,7 @@ class _SchoolFeeManagementViewState extends State<SchoolFeeManagementView> {
           if (s != null) _open(s, snap);
         },
         rowColor: (p) => p.isReversal || reversed.contains(p.id) ? c.surfaceSunken : null,
-        empty: const AppEmptyState(icon: GIcons.receipt, title: 'No payments yet', compact: true),
+        empty: const GmwfEmptyState(illustration: GEmptyIllustrationKind.finance, title: 'No payments yet', compact: true),
         columns: [
           SchoolErpColumn(label: 'Receipt', width: 160, sortValue: (p) => p.receiptNo, cell: (p) => SchoolErpCell.mono(context, p.receiptNo)),
           SchoolErpColumn(label: 'Date', width: 100, sortValue: (p) => p.date, cell: (p) => SchoolErpCell.text(context, p.date)),
@@ -429,7 +426,7 @@ class _SchoolFeeManagementViewState extends State<SchoolFeeManagementView> {
         rowKey: (a) => a.studentId,
         onRowTap: (a) => _open(students[a.studentId]!, snap),
         minWidth: 760,
-        empty: AppEmptyState(icon: GIcons.checkCircle, title: 'Nobody owes for closed months', subtitle: snap.closed ? null : 'Close a month to see arrears.', compact: true),
+        empty: GmwfEmptyState(illustration: GEmptyIllustrationKind.finance, title: 'Nobody owes for closed months', message: snap.closed ? null : 'Close a month to see arrears.', compact: true),
         columns: [
           SchoolErpColumn(label: 'Student', flex: 4, sortValue: (a) => students[a.studentId]!.name,
               cell: (a) => SchoolErpCell.primary(context, students[a.studentId]!.name, sub: '${students[a.studentId]!.admissionNo} · Class ${students[a.studentId]!.grade}-${students[a.studentId]!.section}')),
@@ -460,7 +457,7 @@ class _SchoolFeeManagementViewState extends State<SchoolFeeManagementView> {
         rows: rows,
         rowKey: (a) => a.id,
         onRowTap: (a) => _open(students[a.studentId]!, snap),
-        empty: const AppEmptyState(icon: GIcons.donation, title: 'No concessions', compact: true),
+        empty: const GmwfEmptyState(illustration: GEmptyIllustrationKind.finance, title: 'No concessions', compact: true),
         columns: [
           SchoolErpColumn(label: 'Student', flex: 4, sortValue: (a) => students[a.studentId]!.name,
               cell: (a) => SchoolErpCell.primary(context, students[a.studentId]!.name, sub: students[a.studentId]!.admissionNo)),

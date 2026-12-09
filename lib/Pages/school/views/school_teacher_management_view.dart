@@ -14,7 +14,10 @@ import '../dialogs/school_teacher_dialog.dart';
 import '../models/school_teacher.dart';
 import '../utils/school_auth_helper.dart';
 import '../utils/school_local_storage.dart';
+import '../core/school_store.dart';
 import '../widgets/erp/school_erp.dart';
+import '../widgets/school_upload_chip.dart';
+import 'package:gmwf/widgets/gmwf_empty_state.dart';
 
 class SchoolTeacherManagementView extends StatefulWidget {
   final String branchId;
@@ -114,14 +117,9 @@ class _SchoolTeacherManagementViewState extends State<SchoolTeacherManagementVie
       selectedKey: _selectedId,
       onRowTap: (t) => SchoolErp.wide(context) ? setState(() => _selectedId = t.id) : _sheet(t),
       minWidth: 820,
-      empty: AppEmptyState(
-        icon: all.isEmpty ? GIcons.teacher : GIcons.searchOff,
-        title: _isTeacher ? 'Your staff record was not found' : (all.isEmpty ? 'No teachers yet' : 'No teachers match'),
-        subtitle: _isTeacher ? 'Ask the Principal to link your login to your staff record.' : null,
-        action: all.isEmpty && !_isTeacher
+      empty: GmwfEmptyState(illustration: GEmptyIllustrationKind.search, title: _isTeacher ? 'Your staff record was not found' : (all.isEmpty ? 'No teachers yet' : 'No teachers match'), message: _isTeacher ? 'Ask the Principal to link your login to your staff record.' : null, action: all.isEmpty && !_isTeacher
             ? FilledButton.icon(onPressed: () => _openForm(), icon: const Icon(GIcons.add), label: const Text('Add teacher'))
-            : null,
-      ),
+            : null),
       columns: [
         SchoolErpColumn(label: 'Emp. ID', width: 100, sortValue: (t) => t.employeeId, cell: (t) => SchoolErpCell.mono(context, t.employeeId)),
         SchoolErpColumn(
@@ -141,6 +139,7 @@ class _SchoolTeacherManagementViewState extends State<SchoolTeacherManagementVie
         SchoolErpColumn(label: 'Subjects', flex: 4, hideBelow: 1150, cell: (t) => SchoolErpCell.text(context, t.subjects.join(', '))),
         SchoolErpColumn(label: 'Phone', flex: 3, hideBelow: 900, cell: (t) => SchoolErpCell.mono(context, t.phone)),
         SchoolErpColumn(label: 'Status', flex: 2, sortValue: (t) => t.status, cell: (t) => _StatusChip(t.status)),
+        SchoolErpColumn(label: 'Upload', width: 150, hideBelow: 1000, cell: (t) => SchoolUploadChip(SchoolCollection.teachers, widget.branchId, t.id)),
       ],
     );
 
@@ -198,7 +197,7 @@ class _SchoolTeacherManagementViewState extends State<SchoolTeacherManagementVie
         ),
         detail: selected == null
             ? null
-            : _TeacherPanel(teacher: selected, canEdit: _canManage, onEdit: _openForm, onHomeroom: _openHomeroom, onClose: () => setState(() => _selectedId = null)),
+            : _TeacherPanel(teacher: selected, branchId: widget.branchId, canEdit: _canManage, onEdit: _openForm, onHomeroom: _openHomeroom, onClose: () => setState(() => _selectedId = null)),
       ),
     );
   }
@@ -211,6 +210,7 @@ class _SchoolTeacherManagementViewState extends State<SchoolTeacherManagementVie
           height: MediaQuery.sizeOf(context).height * 0.85,
           child: _TeacherPanel(
             teacher: t,
+            branchId: widget.branchId,
             canEdit: _canManage,
             onEdit: (x) async {
               Navigator.of(ctx).pop();
@@ -263,8 +263,9 @@ class _TeacherAvatar extends StatelessWidget {
 }
 
 class _TeacherPanel extends StatelessWidget {
-  const _TeacherPanel({required this.teacher, required this.canEdit, required this.onEdit, required this.onHomeroom, this.onClose});
+  const _TeacherPanel({required this.teacher, required this.branchId, required this.canEdit, required this.onEdit, required this.onHomeroom, this.onClose});
   final SchoolTeacher teacher;
+  final String branchId;
   final bool canEdit;
   final Future<void> Function(SchoolTeacher) onEdit;
   final Future<void> Function(SchoolTeacher) onHomeroom;
@@ -282,6 +283,7 @@ class _TeacherPanel extends StatelessWidget {
       subtitle: '${t.employeeId.isEmpty ? 'No employee ID' : t.employeeId} · ${t.designation}',
       chips: [
         _StatusChip(t.status),
+        SchoolUploadChip(SchoolCollection.teachers, branchId, t.id, dense: false),
         if (t.isHomeroom) AppChip(label: 'Homeroom ${t.homeroomGrade}-${t.homeroomSection.isEmpty ? 'A' : t.homeroomSection}', state: AppChipState.info, icon: GIcons.classroom),
       ],
       actions: [

@@ -236,7 +236,7 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
       'madrassa_students' => ('madrassa', 'students'),
       'madrassa_teachers' => ('madrassa', 'teachers'),
       'school_attendance' => ('school_module', 'attendance'),
-      'school_teacher_attendance' => ('school_module', 'faculty_attendance'),
+      'school_teacher_attendance' => ('school_module', 'attendance'), // one Attendance screen (2026-12-09)
       _ => (id, null),
     };
     AppModule? find(String x) => widget.modules.where((m) => m.id == x).firstOrNull;

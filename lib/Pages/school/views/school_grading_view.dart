@@ -17,6 +17,7 @@ import 'dart:typed_data';
 import 'package:excel/excel.dart' as xl;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
@@ -34,6 +35,7 @@ import '../utils/school_auth_helper.dart';
 import '../utils/school_local_storage.dart';
 import '../widgets/erp/school_erp.dart';
 import 'school_student_management_view.dart' show StudentAvatar;
+import 'package:gmwf/widgets/gmwf_empty_state.dart';
 
 class SchoolGradingView extends StatefulWidget {
   final String branchId;
@@ -372,11 +374,7 @@ class _SchoolGradingViewState extends State<SchoolGradingView> {
         breadcrumbs: ['School', 'Academics'],
         title: 'Grades & reports',
         icon: GIcons.exam,
-        child: AppEmptyState(
-          icon: GIcons.lock,
-          title: 'No classes assigned for grading',
-          subtitle: 'Teachers can enter and view grades only for their assigned classes and subjects. Ask the Principal to assign your classes.',
-        ),
+        child: GmwfEmptyState(illustration: GEmptyIllustrationKind.education, title: 'No classes assigned for grading', message: 'Teachers can enter and view grades only for their assigned classes and subjects. Ask the Principal to assign your classes.'),
       );
     }
 
@@ -455,12 +453,12 @@ class _SchoolGradingViewState extends State<SchoolGradingView> {
             icon: const Icon(GIcons.upload, size: 16),
             label: Text(attachment == null ? 'Attach Excel / PDF' : 'Replace file'),
           ),
-          FilledButton.icon(
-            onPressed: _isSaving || marksStudents.isEmpty ? null : () => _saveAllMarks(marksStudents, attachment),
-            icon: _isSaving
-                ? SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: context.comfort.onBrand))
-                : const Icon(GIcons.save, size: 16),
-            label: Text(_isSaving ? 'Saving…' : 'Save class marks'),
+          GmwfPrimaryButton(
+            label: 'Save class marks',
+            icon: GIcons.save,
+            busy: _isSaving,
+            busyLabel: 'Saving…',
+            onPressed: marksStudents.isEmpty ? null : () => _saveAllMarks(marksStudents, attachment),
           ),
         ] else
           FilledButton.icon(
@@ -626,12 +624,7 @@ class _SchoolGradingViewState extends State<SchoolGradingView> {
                   ]),
                 ),
           child: students.isEmpty
-              ? AppEmptyState(
-                  icon: GIcons.student,
-                  title: 'No active students in Class $_selectedGrade-$_selectedSection',
-                  subtitle: 'Pick another class or section, or admit students first.',
-                  compact: true,
-                )
+              ? GmwfEmptyState(illustration: GEmptyIllustrationKind.education, title: 'No active students in Class $_selectedGrade-$_selectedSection', message: 'Pick another class or section, or admit students first.', compact: true)
               : Column(children: [
                   // Table header
                   Container(
@@ -811,12 +804,7 @@ class _SchoolGradingViewState extends State<SchoolGradingView> {
         }
       },
       minWidth: 780,
-      empty: AppEmptyState(
-        icon: GIcons.report,
-        title: 'No students in Class $_selectedGrade${_reportSection == 'All' ? '' : '-$_reportSection'}',
-        subtitle: 'Select another class or enter marks in the Marks entry tab.',
-        compact: true,
-      ),
+      empty: GmwfEmptyState(illustration: GEmptyIllustrationKind.education, title: 'No students in Class $_selectedGrade${_reportSection == 'All' ? '' : '-$_reportSection'}', message: 'Select another class or enter marks in the Marks entry tab.', compact: true),
       columns: [
         SchoolErpColumn(
           label: 'Rank',

@@ -22,6 +22,7 @@ import '../students/school_student_service.dart';
 import '../students/student_rules.dart';
 import '../utils/school_local_storage.dart';
 import '../widgets/erp/school_erp.dart';
+import 'package:gmwf/widgets/gmwf_empty_state.dart';
 
 class SchoolErpDashboardView extends StatefulWidget {
   const SchoolErpDashboardView({super.key, required this.branchId, this.userName = 'User', this.userRole = 'School Admin'});
@@ -166,7 +167,7 @@ class _SchoolErpDashboardViewState extends State<SchoolErpDashboardView> {
         rows: classRows,
         rowKey: (r) => r.name,
         pageSizes: const [50, 100],
-        empty: const AppEmptyState(icon: GIcons.classroom, title: 'No students yet', compact: true),
+        empty: const GmwfEmptyState(illustration: GEmptyIllustrationKind.education, title: 'No students yet', compact: true),
         columns: [
           SchoolErpColumn(label: 'Class', flex: 2, sortValue: (r) => SchoolConstants.grades.indexOf(r.grade) * 10 + r.section.codeUnitAt(0),
               cell: (r) => SchoolErpCell.primary(context, r.name)),
