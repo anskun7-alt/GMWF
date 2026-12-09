@@ -14,7 +14,9 @@ import 'package:gmwf/widgets/gmwf_logout.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 
 import '../../services/image_upload_service.dart';
+import '../../services/local_storage_service.dart';
 import '../../services/user_theme_service.dart';
+import '../../utils/formatters.dart' show resolveUserDisplayName;
 // ── Top bar ─────────────────────────────────────────────────────────────────
 
 class ShellTopBar extends StatelessWidget {
@@ -470,6 +472,13 @@ class DashboardFrame extends StatefulWidget {
   /// The notifications bell, when this role has one.
   final Widget? notifications;
   final Widget body;
+
+  /// Name and photo of the signed-in account, read the way the dashboard reads them.
+  static ({String name, String photo}) activeUser({String fallbackName = 'User'}) {
+    final d = Map<String, dynamic>.from(LocalStorageService.getActiveUserData());
+    final photo = (d['profileImage'] ?? d['profilePictureUrl'] ?? d['photoUrl'] ?? '').toString();
+    return (name: resolveUserDisplayName(d, fallback: fallbackName), photo: photo);
+  }
 
   @override
   State<DashboardFrame> createState() => _DashboardFrameState();
