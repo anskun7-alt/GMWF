@@ -7,7 +7,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:gmwf_ui/gmwf_ui.dart' show GComfortColorsContext, GLogo, GBrand, GIcons;
+import 'package:gmwf_ui/gmwf_ui.dart' show GComfortColorsContext, GLogo, GBrand, GIcons, GThemedImage;
 // ignore: depend_on_referenced_packages
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:gmwf/design/components/decorative_image.dart';
@@ -29,6 +29,13 @@ import '../services/cloud/lan_firestore_gate.dart';
 import '../services/firebase_session_guard.dart';
 import 'home_router.dart';
 import 'access_revoked_screen.dart';
+
+/// Parts of `login_hero_3d.png` (1085 x 779) kept as drawn when the greens follow
+/// the theme: the real GMWF logo tile and the potted plant.
+const List<Rect> kLoginHeroKeep = [
+  Rect.fromLTRB(0.090, 0.180, 0.240, 0.390), // logo tile
+  Rect.fromLTRB(0.170, 0.410, 0.315, 0.640), // plant
+];
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -2859,11 +2866,13 @@ class _LoginPageState extends State<LoginPage> {
                         child: Center(
                           child: Padding(
                             padding: const EdgeInsets.symmetric(vertical: 8),
-                            child: Image.asset(
+                            // One picture; its greens follow the theme (violet on
+                            // Twilight, cerulean on Nexus). Logo tile + plant stay.
+                            child: GThemedImage.asset(
                               'assets/images/login_hero_3d.png',
                               fit: BoxFit.contain,
-                              cacheWidth: 900,
-                              gaplessPlayback: true,
+                              decodeWidth: 900,
+                              keep: kLoginHeroKeep,
                             ),
                           ),
                         ),
@@ -3060,9 +3069,11 @@ class _LoginPageState extends State<LoginPage> {
         // Compact 3D Hero Illustration PNG
         SizedBox(
           height: 112,
-          child: Image.asset(
+          child: GThemedImage.asset(
             'assets/images/login_hero_3d.png',
             fit: BoxFit.contain,
+            decodeWidth: 600,
+            keep: kLoginHeroKeep,
           ),
         ),
         const SizedBox(height: 8),
