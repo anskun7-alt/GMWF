@@ -1,8 +1,12 @@
 // lib/pages/server_health_card.dart
 //
-// Small read-only health card for the server screen (2026-12-04): upload queue size, last
-// successful upload, daily-quota pause, connected desks and the last UI stall from
-// gmwf_perf.log. Refreshes every 10 s; reads only the last 64 KB of the log.
+// Read-only health figures for the server screen (2026-12-04): last successful upload,
+// daily-quota pause and the last UI stall from gmwf_perf.log. Refreshes every 10 s; reads
+// only the last 64 KB of the log.
+//
+// 2026-12-09 (server redesign): no own card any more. [builder] draws the figures where
+// the Overview wants them (stat strip + This PC card), so nothing is shown twice: the
+// upload count lives in the top bar and the desk count in the stat strip.
 
 import 'dart:async';
 import 'dart:convert';
@@ -10,24 +14,32 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:hive_flutter/hive_flutter.dart';
-import 'package:intl/intl.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
-import '../services/local_storage_service.dart';
 import '../services/quota_service.dart';
 import '../services/sync_service.dart';
-import '../widgets/erp/office_erp.dart';
+
+/// Figures read by [ServerHealthCard].
+class ServerHealth {
+  const ServerHealth({this.lastUpload, this.pausedUntil, this.lastStall});
+
+  final DateTime? lastUpload;
+
+  /// Set while uploads wait for the cloud's daily limit to reset.
+  final DateTime? pausedUntil;
+
+  /// Last screen freeze, e.g. "~700 ms at 12:49"; null when none was logged.
+  final String? lastStall;
+}
 
 class ServerHealthCard extends StatefulWidget {
-  const ServerHealthCard({super.key, required this.connectedDesks});
+  const ServerHealthCard({super.key, required this.builder});
 
-  /// Connected desks, read on each refresh.
-  final int Function() connectedDesks;
+  final Widget Function(BuildContext context, ServerHealth health) builder;
 
   @visibleForTesting
-  static String lastStallIn(String text) => _ServerHealthCardState.lastStallIn(text);
+  static String? lastStallIn(String text) => _ServerHealthCardState.lastStallIn(text);
 
   @override
   State<ServerHealthCard> createState() => _ServerHealthCardState();
@@ -35,11 +47,7 @@ class ServerHealthCard extends StatefulWidget {
 
 class _ServerHealthCardState extends State<ServerHealthCard> {
   Timer? _timer;
-  int _queue = 0;
-  int _desks = 0;
-  DateTime? _pausedUntil;
-  DateTime? _lastUpload;
-  String _lastStall = '—';
+  ServerHealth _health = const ServerHealth();
 
   @override
   void initState() {
@@ -54,24 +62,29 @@ class _ServerHealthCardState extends State<ServerHealthCard> {
     super.dispose();
   }
 
-  static int _boxLen(String name) => Hive.isBoxOpen(name) ? Hive.box(name).length : 0;
+  static final _stallRe = RegExp(r'^\[(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})[^\]]*\]\s*\[UiStall\][^~\d]*~?(\d+)\s*ms');
 
-  /// The last "[UiStall]" line in the tail of [text], shortened.
-  @visibleForTesting
-  static String lastStallIn(String text) {
+  /// The last "[UiStall]" line in the tail of [text], as "~700 ms at 12:49".
+  static String? lastStallIn(String text) {
     final lines = const LineSplitter().convert(text);
     for (var i = lines.length - 1; i >= 0; i--) {
       final l = lines[i];
-      if (l.contains('[UiStall]')) return l.length > 140 ? '${l.substring(0, 140)}…' : l;
+      if (!l.contains('[UiStall]')) continue;
+      final m = _stallRe.firstMatch(l.trim());
+      if (m == null) return 'Logged (see gmwf_perf.log)';
+      final today = DateTime.now().toIso8601String().substring(0, 10);
+      final day = m.group(1)!;
+      final when = day == today ? m.group(2)! : '${day.substring(8, 10)}-${day.substring(5, 7)}-${day.substring(0, 4)} ${m.group(2)}';
+      return '~${m.group(3)} ms at $when';
     }
-    return '—';
+    return null;
   }
 
-  Future<String> _readLastStall() async {
-    if (kIsWeb) return '—';
+  Future<String?> _readLastStall() async {
+    if (kIsWeb) return null;
     try {
       final f = File(p.join((await getApplicationSupportDirectory()).path, 'gmwf_perf.log'));
-      if (!await f.exists()) return '—';
+      if (!await f.exists()) return null;
       final len = await f.length();
       final raf = await f.open();
       try {
@@ -83,7 +96,7 @@ class _ServerHealthCardState extends State<ServerHealthCard> {
         await raf.close();
       }
     } catch (_) {
-      return '—';
+      return null;
     }
   }
 
@@ -91,24 +104,14 @@ class _ServerHealthCardState extends State<ServerHealthCard> {
     final stall = await _readLastStall();
     if (!mounted) return;
     setState(() {
-      _queue = _boxLen(LocalStorageService.syncBox) + _boxLen('server_sync_queue');
-      _desks = widget.connectedDesks();
-      _pausedUntil = QuotaService.isPausedForDailyReset ? QuotaService.dailyResetPauseUntil : null;
-      _lastUpload = SyncService.lastUploadOkAt;
-      _lastStall = stall;
+      _health = ServerHealth(
+        lastUpload: SyncService.lastUploadOkAt,
+        pausedUntil: QuotaService.isPausedForDailyReset ? QuotaService.dailyResetPauseUntil?.toLocal() : null,
+        lastStall: stall,
+      );
     });
   }
 
   @override
-  Widget build(BuildContext context) {
-    // Look of the 2026-12-09 server redesign: label / value rows of the Office ERP kit.
-    final fmt = DateFormat('dd-MM-yyyy, HH:mm:ss');
-    return OfficeErpFacts(title: 'Uploads and health', facts: [
-      ('Waiting to upload', '$_queue'),
-      ('Last upload', _lastUpload == null ? 'None since start' : fmt.format(_lastUpload!)),
-      ('Daily limit pause', _pausedUntil == null ? 'No' : 'Until ${fmt.format(_pausedUntil!.toLocal())}'),
-      ('Connected desks', '$_desks'),
-      ('Last screen freeze', _lastStall),
-    ]);
-  }
+  Widget build(BuildContext context) => widget.builder(context, _health);
 }

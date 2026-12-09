@@ -1701,10 +1701,10 @@ exit 0
               : (!_hasSiteLocation ? 'Location taken from the signed-in account. Click to confirm it.' : null),
           onBranchTap: _showServerLocationDialog,
           queueSize: _syncQueueSize,
+          onOpenQueue: _showQueueManagementDialog,
           isOnline: _isOnline,
           isSyncing: _isManualSyncing,
           isCatchingUp: _isCatchingUp,
-          onOpenQueue: _showQueueManagementDialog,
           onSendNow: _isOnline ? _manualSync : null,
           onCheckDesks: _isRunning ? _triggerCatchUpAndFixMismatch : null,
           onLogout: () => _showLogoutDialog(context),
@@ -1862,11 +1862,8 @@ exit 0
       devices: _buildDeskItems(),
       staffCount: staffCount,
       rawLogs: _activityLog,
-      queueSize: _syncQueueSize,
-      connectedDesks: () => _connectedClients.length,
       firewallMissing: showFirewall,
       onFixFirewall: _openFirewallPort,
-      onOpenQueue: _showQueueManagementDialog,
       onSeeDesks: () => setState(() {
         _section = ServerSection.desks;
         _subTab[ServerSection.desks] = 0;

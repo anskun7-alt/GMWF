@@ -407,7 +407,7 @@ class _ServerActivityLogState extends State<ServerActivityLog> {
   @override
   Widget build(BuildContext context) {
     final c = context.comfort;
-    final raw = widget.rawLogs.reversed.toList();
+    final raw = widget.rawLogs.toList(); // newest first, as the server keeps it
     final all = [for (final (i, r) in raw.indexed) _LogRow(raw.length - i, ServerLogLine.parse(r))];
     int count(ServerLogType s) => all.where((r) => r.log.type == s).length;
     final warns = count(ServerLogType.warn), errors = count(ServerLogType.error);
