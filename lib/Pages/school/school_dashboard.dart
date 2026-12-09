@@ -25,7 +25,6 @@ import '../notification_screen.dart';
 import '../request.dart';
 import '../support_page.dart';
 import '../../widgets/notification_bell_popover.dart';
-import '../../utils/formatters.dart' show resolveUserDisplayName;
 import 'package:gmwf_ui/gmwf_ui.dart';
 import 'theme/school_theme_scope.dart';
 import 'widgets/urdu_phonetic_scope.dart';
@@ -210,13 +209,7 @@ class _SchoolDashboardState extends State<SchoolDashboard> {
     _views = [for (final p in _pages) table[p]!.$2()];
   }
 
-  /// Name and photo for the profile card (same fields the dashboard reads).
-  ({String name, String photo}) get _user {
-    final d = Map<String, dynamic>.from(LocalStorageService.getActiveUserData());
-    final photo = (d['profileImage'] ?? d['profilePictureUrl'] ?? d['photoUrl'] ?? '').toString();
-    final name = resolveUserDisplayName(d, fallback: widget.username);
-    return (name: name, photo: photo);
-  }
+  ({String name, String photo}) get _user => DashboardFrame.activeUser(fallbackName: widget.username);
 
   /// Top-bar search: Enter opens the first School page whose name matches.
   void _openPageMatching(String query) {

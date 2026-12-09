@@ -17,7 +17,11 @@ import 'dialogs/madrassa_profile_dialog.dart';
 import 'dialogs/register_teacher_dialog.dart';
 import 'widgets/madrassa_erp.dart' show MadrassaHubSlot;
 import 'theme/madrassa_theme_scope.dart';
-import 'package:gmwf_ui/gmwf_ui.dart' show GThemeChoice;
+import 'package:gmwf_ui/gmwf_ui.dart' show GThemeChoice, AppSidebarHeader, GBrand, GNavItem, GIcons;
+import '../home/shell_chrome.dart';
+import '../support_page.dart';
+import '../../services/auto_update_service.dart';
+import '../../widgets/appearance_dialog.dart';
 import 'madrassa_strings.dart';
 import 'utils/madrassa_local_storage.dart';
 import '../../services/local_storage_service.dart';
@@ -345,14 +349,11 @@ class _MadrassaDashboardState extends State<MadrassaDashboard> {
               builder: (context, Box box, _) {
                 final c = context.comfort;
                 final isDark = UserThemeService.isDarkMode();
-                final brand = c.brand;
                 final scaffoldBg = c.background;
                 final cardBg = c.surface;
                 final textPrimary = c.textPrimary;
                 final textMuted = c.textMuted;
                 final borderColor = c.border;
-                final emeraldPrimary = brand;
-                final emeraldLight = Color.lerp(brand, Colors.white, 0.35)!;
 
                 // Guard: a role with fewer sections must never index past the list.
                 if (_selectedIndex >= views.length) _selectedIndex = 0;
@@ -384,7 +385,6 @@ class _MadrassaDashboardState extends State<MadrassaDashboard> {
                 return LayoutBuilder(
                   builder: (context, constraints) {
                     final isMobile = GBreakpoint.isMobileC(constraints);
-                    final isTablet = GBreakpoint.isTabletC(constraints);
 
                     if (isMobile) {
                       return Scaffold(
@@ -426,112 +426,116 @@ class _MadrassaDashboardState extends State<MadrassaDashboard> {
                           isDark: isDark,
                         ),
                       );
-                    } else if (isTablet) {
-                      return Scaffold(
-                        backgroundColor: scaffoldBg,
-                        appBar: _buildTabletAppBar(
-                          context,
-                          isDark: isDark,
-                          cardBg: cardBg,
-                          borderColor: borderColor,
-                          textPrimary: textPrimary,
-                          textMuted: textMuted,
-                          currentTitle: navTitles[_selectedIndex],
-                        ),
-                        body: Row(
-                          children: [
-                            _buildTabletSidebar(
-                              context,
-                              isDark: isDark,
-                              cardBg: cardBg,
-                              borderColor: borderColor,
-                              textMuted: textMuted,
-                              navIcons: navIcons,
-                              navActiveIcons: navActiveIcons,
-                              navTitles: navTitles,
-                            ),
-                            VerticalDivider(width: 1, thickness: 1, color: borderColor),
-                            Expanded(
-                              child: Stack(
-                                fit: StackFit.expand,
-                                children: [
-                                  _buildIslamicWatermark(isDark),
-                                  AnimatedSwitcher(
-                                    duration: const Duration(milliseconds: 250),
-                                    child: KeyedSubtree(
-                                      key: ValueKey(_selectedIndex),
-                                      child: views[_selectedIndex],
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    } else {
-                      // Desktop (> 960px)
-                      return Scaffold(
-                        backgroundColor: scaffoldBg,
-                        body: Row(
-                          children: [
-                            // Executive Desktop Sidebar
-                            _buildDesktopSidebar(
-                              context,
-                              isDark: isDark,
-                              cardBg: cardBg,
-                              borderColor: borderColor,
-                              textPrimary: textPrimary,
-                              textMuted: textMuted,
-                              emeraldPrimary: emeraldPrimary,
-                              emeraldLight: emeraldLight,
-                              navIcons: navIcons,
-                              navActiveIcons: navActiveIcons,
-                              navTitles: navTitles,
-                            ),
-                            VerticalDivider(width: 1, thickness: 1, color: borderColor),
-                            // Main View Area with Desktop Top Bar
-                            Expanded(
-                              child: Column(
-                                children: [
-                                  _buildDesktopTopBar(
-                                    context,
-                                    isDark: isDark,
-                                    cardBg: cardBg,
-                                    borderColor: borderColor,
-                                    textPrimary: textPrimary,
-                                    textMuted: textMuted,
-                                    currentTitle: navTitles[_selectedIndex],
-                                  ),
-                                  Expanded(
-                                    child: Stack(
-                                      fit: StackFit.expand,
-                                      children: [
-                                        _buildIslamicWatermark(isDark),
-                                        Align(
-                                          alignment: Alignment.topCenter,
-                                          child: Container(
-                                            constraints: const BoxConstraints(maxWidth: 1280),
-                                            child: AnimatedSwitcher(
-                                              duration: const Duration(milliseconds: 250),
-                                              child: KeyedSubtree(
-                                                key: ValueKey(_selectedIndex),
-                                                // Screens put their own controls in the top bar's slot.
-                                                child: MadrassaHubSlot(child: views[_selectedIndex]),
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
                     }
+                    // Tablet and desktop: the dashboard's own frame (user, 2026-12-09: "the
+                    // shared thing from now on"): profile card + collapse tile at the sidebar
+                    // foot, same top bar and profile menu. Phones keep the bottom bar
+                    // (teachers and guardians work on phones).
+                    final branchName = LocalStorageService.getBranchName(widget.branchId);
+                    final user = DashboardFrame.activeUser(fallbackName: _displayUsername);
+                    final urdu = context.isUrdu;
+                    void openPage(String q) {
+                      final s = q.trim().toLowerCase();
+                      if (s.isEmpty) return;
+                      final i = navTitles.indexWhere((t) => t.toLowerCase().contains(s));
+                      if (i >= 0) _goToIndex(i);
+                    }
+                    return DashboardFrame(
+                      header: AppSidebarHeader(
+                        brand: GBrand.gmwf,
+                        title: urdu ? 'مدرسہ' : 'Madrassa',
+                        subtitle: 'Madrassa · $branchName',
+                        version: 'v${AutoUpdateService.currentVersion}',
+                      ),
+                      items: [
+                        GNavItem.section(urdu ? 'مدرسہ' : 'Madrassa'),
+                        for (var i = 0; i < navTitles.length; i++)
+                          GNavItem(id: 'm/$i', label: navTitles[i], icon: navActiveIcons[i]),
+                        GNavItem.section(urdu ? 'ورک اسپیس' : 'Workspace'),
+                        if (_effectiveIsAdmin)
+                          GNavItem(id: 'm/register_teacher', label: urdu ? 'نیا استاد درج کریں' : 'Register teacher', icon: GIcons.memberAdd),
+                        GNavItem(id: 'm/tasks', label: urdu ? 'میرے کام' : 'My tasks', icon: GIcons.checklist),
+                        GNavItem(id: 'm/appearance', label: urdu ? 'ظاہری شکل' : 'Appearance', icon: GIcons.palette),
+                        GNavItem(id: 'm/account', label: urdu ? 'اکاؤنٹ' : 'Account', icon: GIcons.profile),
+                      ],
+                      selectedId: 'm/$_selectedIndex',
+                      onSelect: (id) {
+                        switch (id) {
+                          case 'm/register_teacher':
+                            _openRegisterTeacherDialog();
+                          case 'm/tasks':
+                            MyTasks.showForActiveUser(context);
+                          case 'm/appearance':
+                            AppearanceDialog.show(context);
+                          case 'm/account':
+                            _openProfileDialog();
+                          default:
+                            final i = int.tryParse(id.split('/').last);
+                            if (i != null) {
+                              HapticFeedback.selectionClick();
+                              _goToIndex(i);
+                            }
+                        }
+                      },
+                      title: navTitles[_selectedIndex],
+                      subtitle: 'Madrassa · $branchName',
+                      userName: user.name,
+                      role: widget.role,
+                      branchLabel: branchName,
+                      photoUrl: user.photo,
+                      version: AutoUpdateService.currentVersion,
+                      onAccount: _openProfileDialog,
+                      onSupport: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SupportPage())),
+                      onLogout: () async {
+                        final navigator = Navigator.of(context);
+                        if (!await confirmLogout(context, urdu: urdu)) return;
+                        try {
+                          await AuthService().signOut();
+                        } catch (e) {
+                          debugPrint('[MadrassaDashboard] Sign out error: $e');
+                        }
+                        navigator.pushNamedAndRemoveUntil('/login', (_) => false);
+                      },
+                      searchHint: urdu ? 'صفحہ تلاش کریں' : 'Search Madrassa pages',
+                      onSearchSubmitted: openPage,
+                      actions: [
+                        _buildLanguageBtn(context),
+                        const SizedBox(width: 4),
+                        _buildSyncBtn(context, isDark),
+                      ],
+                      body: Column(children: [
+                        // The active screen's own controls (e.g. Daily Log date and leave bell).
+                        ValueListenableBuilder<Widget?>(
+                          valueListenable: MadrassaHubSlot.toolbar,
+                          builder: (context, slot, _) => slot == null
+                              ? const SizedBox.shrink()
+                              : Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                                  decoration: BoxDecoration(color: c.surface, border: Border(bottom: BorderSide(color: borderColor))),
+                                  child: Align(alignment: AlignmentDirectional.centerStart, child: slot),
+                                ),
+                        ),
+                        Expanded(
+                          child: Stack(fit: StackFit.expand, children: [
+                            _buildIslamicWatermark(isDark),
+                            Align(
+                              alignment: Alignment.topCenter,
+                              child: Container(
+                                constraints: const BoxConstraints(maxWidth: 1280),
+                                child: AnimatedSwitcher(
+                                  duration: const Duration(milliseconds: 250),
+                                  child: KeyedSubtree(
+                                    key: ValueKey(_selectedIndex),
+                                    child: MadrassaHubSlot(child: views[_selectedIndex]),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ]),
+                        ),
+                      ]),
+                    );
                   },
                 );
                 },
@@ -702,497 +706,6 @@ class _MadrassaDashboardState extends State<MadrassaDashboard> {
     );
   }
 
-  // --- Tablet App Bar ---
-  PreferredSizeWidget _buildTabletAppBar(
-    BuildContext context, {
-    required bool isDark,
-    required Color cardBg,
-    required Color borderColor,
-    required Color textPrimary,
-    required Color textMuted,
-    required String currentTitle,
-  }) {
-    return PreferredSize(
-      preferredSize: const Size.fromHeight(64),
-      child: Container(
-        decoration: BoxDecoration(
-          color: cardBg,
-          border: Border(bottom: BorderSide(color: borderColor, width: 1)),
-        ),
-        child: SafeArea(
-          bottom: false,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
-            child: Row(
-              children: [
-                Image.asset('assets/logo/gmwf-1.webp', height: 34),
-                const SizedBox(width: 12),
-                Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Gulzar Madina Madrassa',
-                      style: context.urduStyle(
-                        style: TextStyle(
-                          color: textPrimary,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 16,
-                        ),
-                      ),
-                    ),
-                    Text(
-                      '${widget.branchId.toUpperCase()} • $_displayUsername (${widget.role})',
-                      style: TextStyle(color: textMuted, fontSize: 11.5, fontWeight: FontWeight.w500),
-                    ),
-                  ],
-                ),
-                const Spacer(),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: context.comfort.brand.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: context.comfort.brand.withValues(alpha: 0.2)),
-                  ),
-                  child: Text(
-                    currentTitle,
-                    style: context.urduStyle(
-                      style: TextStyle(
-                        color: context.comfort.brand,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 12.5,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                _buildSyncBtn(context, isDark),
-                const SizedBox(width: 4),
-                _buildMoreMenu(context, isDark: isDark, cardBg: cardBg, borderColor: borderColor, textMuted: textMuted),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  // --- Tablet Sidebar Navigation Rail ---
-  Widget _buildTabletSidebar(
-    BuildContext context, {
-    required bool isDark,
-    required Color cardBg,
-    required Color borderColor,
-    required Color textMuted,
-    required List<IconData> navIcons,
-    required List<IconData> navActiveIcons,
-    required List<String> navTitles,
-  }) {
-    return Container(
-      width: 72,
-      color: cardBg,
-      child: NavigationRail(
-        backgroundColor: cardBg,
-        selectedIndex: _selectedIndex,
-        onDestinationSelected: (i) => setState(() => _selectedIndex = i),
-        labelType: NavigationRailLabelType.none,
-        selectedIconTheme: IconThemeData(color: context.comfort.brand, size: 24),
-        unselectedIconTheme: IconThemeData(color: textMuted, size: 22),
-        indicatorColor: context.comfort.brand.withValues(alpha: 0.14),
-        destinations: List.generate(navTitles.length, (idx) {
-          return NavigationRailDestination(
-            icon: Icon(navIcons[idx]),
-            selectedIcon: Icon(navActiveIcons[idx]),
-            label: Text(navTitles[idx]),
-          );
-        }),
-      ),
-    );
-  }
-
-  // --- Desktop Top Bar ---
-  Widget _buildDesktopTopBar(
-    BuildContext context, {
-    required bool isDark,
-    required Color cardBg,
-    required Color borderColor,
-    required Color textPrimary,
-    required Color textMuted,
-    required String currentTitle,
-  }) {
-    return Container(
-      height: 64,
-      padding: const EdgeInsets.symmetric(horizontal: 24),
-      decoration: BoxDecoration(
-        color: cardBg,
-        border: Border(bottom: BorderSide(color: borderColor, width: 1)),
-      ),
-      child: Row(
-        children: [
-          // Section Title pill badge
-          Builder(
-            builder: (ctx) {
-              final brand = Theme.of(ctx).colorScheme.primary;
-              return Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                decoration: BoxDecoration(
-                  color: brand.withValues(alpha: isDark ? 0.18 : 0.09),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: brand.withValues(alpha: 0.25),
-                    width: 1,
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 8,
-                      height: 8,
-                      decoration: BoxDecoration(
-                        color: brand,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      currentTitle,
-                      style: context.urduStyle(
-                        style: TextStyle(
-                          color: brand,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 14,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
-          const SizedBox(width: 16),
-          // The active screen's own controls (e.g. Daily Log date and leave bell).
-          Expanded(
-            child: ValueListenableBuilder<Widget?>(
-              valueListenable: MadrassaHubSlot.toolbar,
-              builder: (context, slot, _) => slot ?? const SizedBox.shrink(),
-            ),
-          ),
-          const SizedBox(width: 12),
-          // Branch info pill
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            decoration: BoxDecoration(
-              color: context.comfort.surfaceSunken,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: borderColor),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.location_on_outlined, size: 14, color: context.comfort.brand),
-                const SizedBox(width: 4),
-                Text(
-                  widget.branchId.toUpperCase(),
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    color: textPrimary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 12),
-          // Sync stays visible; language, theme, dark mode and account are in ⋮.
-          _buildSyncBtn(context, isDark),
-          const SizedBox(width: 4),
-          _buildMoreMenu(context, isDark: isDark, cardBg: cardBg, borderColor: borderColor, textMuted: textMuted),
-        ],
-      ),
-    );
-  }
-
-  // --- Executive Desktop Sidebar ---
-  Widget _buildDesktopSidebar(
-    BuildContext context, {
-    required bool isDark,
-    required Color cardBg,
-    required Color borderColor,
-    required Color textPrimary,
-    required Color textMuted,
-    required Color emeraldPrimary,
-    required Color emeraldLight,
-    required List<IconData> navIcons,
-    required List<IconData> navActiveIcons,
-    required List<String> navTitles,
-  }) {
-    return Container(
-      width: 240,
-      decoration: BoxDecoration(
-        color: cardBg,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.3 : 0.03),
-            blurRadius: 10,
-            offset: const Offset(2, 0),
-          ),
-        ],
-      ),
-      child: Column(
-        children: [
-          // Sidebar Brand Header
-          Container(
-            padding: const EdgeInsets.fromLTRB(18, 24, 18, 20),
-            decoration: BoxDecoration(
-              border: Border(bottom: BorderSide(color: borderColor, width: 1)),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  padding: const EdgeInsets.all(7),
-                  decoration: BoxDecoration(
-                    color: context.comfort.surfaceSunken,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: context.comfort.brand.withValues(alpha: 0.35),
-                      width: 1.2,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: context.comfort.brand.withValues(alpha: 0.2),
-                        blurRadius: 8,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
-                  ),
-                  child: Image.asset('assets/logo/gmwf-1.webp', fit: BoxFit.contain),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Madrassa',
-                        style: context.urduStyle(
-                          style: TextStyle(
-                            color: context.comfort.brand,
-                            fontWeight: FontWeight.w900,
-                            fontSize: 16,
-                            letterSpacing: -0.3,
-                          ),
-                        ),
-                      ),
-                      Text(
-                        'Management Hub',
-                        style: TextStyle(
-                          color: textMuted,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          // Sidebar Navigation Items
-          Expanded(
-            child: ListView.separated(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
-              itemCount: navTitles.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 4),
-              itemBuilder: (context, idx) {
-                final isSelected = _selectedIndex == idx;
-                return _SidebarNavItem(
-                  title: navTitles[idx],
-                  icon: navIcons[idx],
-                  activeIcon: navActiveIcons[idx],
-                  isSelected: isSelected,
-                  isDark: isDark,
-                  onTap: () {
-                    HapticFeedback.selectionClick();
-                    setState(() => _selectedIndex = idx);
-                  },
-                );
-              },
-            ),
-          ),
-
-          // Register Teacher button (principal / chairman / hq / admin)
-          if (_effectiveIsAdmin)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-              child: _buildRegisterTeacherBtn(compact: false),
-            ),
-          // User Profile Card at Bottom
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-            decoration: BoxDecoration(
-              color: context.comfort.surfaceSunken,
-              border: Border(top: BorderSide(color: borderColor, width: 1)),
-            ),
-            child: Row(
-              children: [
-                // Avatar Circle & User Details (Tappable)
-                Expanded(
-                  child: InkWell(
-                    onTap: _openProfileDialog,
-                    borderRadius: BorderRadius.circular(10),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 36,
-                            height: 36,
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                colors: [context.comfort.brand, context.comfort.brandStrong],
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
-                              ),
-                              shape: BoxShape.circle,
-                              boxShadow: [
-                                BoxShadow(
-                                  color: context.comfort.brand.withValues(alpha: 0.3),
-                                  blurRadius: 6,
-                                  offset: const Offset(0, 2),
-                                ),
-                              ],
-                            ),
-                            child: Center(
-                              child: Text(
-                                _displayUsername.isNotEmpty ? _displayUsername[0].toUpperCase() : 'M',
-                                style: TextStyle(
-                                  color: context.comfort.onBrand,
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 14,
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        _displayUsername,
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                          fontSize: 12,
-                                          color: textPrimary,
-                                        ),
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                    Icon(
-                                      Icons.edit_outlined,
-                                      size: 13,
-                                      color: context.comfort.brand.withValues(alpha: 0.7),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 1),
-                                Text(
-                                  widget.isAdmin
-                                      ? 'Principal / Admin'
-                                      : widget.role,
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    color: textMuted,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 4),
-                // Sign Out Button
-                GmwfLogoutButton(
-                  compact: true,
-                  urdu: context.isUrdu,
-                  onPressed: () async {
-                    final navigator = Navigator.of(context);
-                    if (!await confirmLogout(context, urdu: context.isUrdu)) return;
-                    try {
-                      await AuthService().signOut();
-                    } catch (e) {
-                      debugPrint('[MadrassaDashboard] Sign out error: $e');
-                    }
-                    navigator.pushNamedAndRemoveUntil('/login', (_) => false);
-                  },
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // --- Register Teacher Button ---
-  Widget _buildRegisterTeacherBtn({required bool compact}) {
-    if (compact) {
-      // Icon-only for app bars
-      return Container(
-        width: 36,
-        height: 36,
-        decoration: BoxDecoration(
-          color: context.comfort.brand.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: context.comfort.brand.withValues(alpha: 0.3), width: 1),
-        ),
-        child: IconButton(
-          padding: EdgeInsets.zero,
-          icon: Icon(Icons.person_add_rounded, size: 18, color: context.comfort.brand),
-          tooltip: 'Register New Teacher',
-          onPressed: _openRegisterTeacherDialog,
-        ),
-      );
-    }
-    // Full-width button for desktop sidebar
-    final c = context.comfort;
-    return SizedBox(
-      width: double.infinity,
-      height: 40,
-      child: ElevatedButton.icon(
-        style: ElevatedButton.styleFrom(
-          backgroundColor: c.brand,
-          foregroundColor: c.onBrand,
-          elevation: 2,
-          shadowColor: c.brand.withValues(alpha: 0.35),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-        ),
-        icon: const Icon(Icons.person_add_rounded, size: 17),
-        label: const Text(
-          'Register Teacher',
-          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
-        ),
-        onPressed: _openRegisterTeacherDialog,
-      ),
-    );
-  }
-
-
   // --- The one ⋮ menu (phone, tablet, desktop) ---
   // Language, theme and dark mode live here with the account items, so the top
   // bar keeps only Sync beside it (user request, 2026-11-21).
@@ -1279,6 +792,16 @@ class _MadrassaDashboardState extends State<MadrassaDashboard> {
   }
 
 
+  // --- Language switch (labelled, one tap) ---
+  Widget _buildLanguageBtn(BuildContext context) {
+    final urdu = context.isUrdu;
+    return OutlinedButton.icon(
+      onPressed: () => Provider.of<MadrassaLanguageProvider>(context, listen: false).setLanguage(urdu ? 'en' : 'ur'),
+      icon: const Icon(Icons.translate_rounded, size: 16),
+      label: Text(urdu ? 'English' : 'اردو'),
+    );
+  }
+
   // --- Sync Cloud Data Button ---
   Widget _buildSyncBtn(BuildContext context, bool isDark) {
     return Container(
@@ -1343,126 +866,6 @@ class _MadrassaDashboardState extends State<MadrassaDashboard> {
             );
           }
         },
-      ),
-    );
-  }
-}
-
-// ==========================================
-// DESKTOP SIDEBAR NAV ITEM (With Hover Effects)
-// ==========================================
-class _SidebarNavItem extends StatefulWidget {
-  final String title;
-  final IconData icon;
-  final IconData activeIcon;
-  final bool isSelected;
-  final bool isDark;
-  final VoidCallback onTap;
-
-  const _SidebarNavItem({
-    required this.title,
-    required this.icon,
-    required this.activeIcon,
-    required this.isSelected,
-    required this.isDark,
-    required this.onTap,
-  });
-
-  @override
-  State<_SidebarNavItem> createState() => _SidebarNavItemState();
-}
-
-class _SidebarNavItemState extends State<_SidebarNavItem> {
-  final ValueNotifier<bool> _hoverNotifier = ValueNotifier<bool>(false);
-
-  @override
-  void dispose() {
-    _hoverNotifier.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.comfort;
-    final brand = c.brand;
-    final activeBg = LinearGradient(
-      colors: [brand, c.brandStrong],
-      begin: Alignment.centerLeft,
-      end: Alignment.centerRight,
-    );
-
-    final hoverBg = c.surfaceSunken;
-
-    return MouseRegion(
-      onEnter: (_) => _hoverNotifier.value = true,
-      onExit: (_) => _hoverNotifier.value = false,
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        onTap: widget.onTap,
-        child: ValueListenableBuilder<bool>(
-          valueListenable: _hoverNotifier,
-          builder: (context, isHovered, _) {
-            return AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
-              curve: Curves.easeOut,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(
-                gradient: widget.isSelected ? activeBg : null,
-                color: widget.isSelected ? null : (isHovered ? hoverBg : Colors.transparent),
-                borderRadius: BorderRadius.circular(12),
-                boxShadow: widget.isSelected
-                    ? [
-                        BoxShadow(
-                          color: brand.withValues(alpha: 0.24),
-                          blurRadius: 8,
-                          offset: const Offset(0, 2),
-                        ),
-                      ]
-                    : null,
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    widget.isSelected ? widget.activeIcon : widget.icon,
-                    size: 20,
-                    color: widget.isSelected
-                        ? c.onBrand
-                        : (isHovered
-                            ? brand
-                            : c.textMuted),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      widget.title,
-                      style: context.urduStyle(
-                        style: TextStyle(
-                          color: widget.isSelected
-                              ? c.onBrand
-                              : (isHovered
-                                  ? c.textPrimary
-                                  : c.textSecondary),
-                          fontWeight: widget.isSelected ? FontWeight.bold : FontWeight.w500,
-                          fontSize: 13,
-                        ),
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  if (widget.isSelected)
-                    Container(
-                      width: 6,
-                      height: 6,
-                      decoration: BoxDecoration(
-                        color: brand,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                ],
-              ),
-            );
-          },
-        ),
       ),
     );
   }
