@@ -60,7 +60,7 @@ class UpdateDownloadResult {
 
 class AutoUpdateService {
   /// Default fallback version of the GMWF application if PackageInfo is unavailable.
-  static const String fallbackVersion = '1.6.7';
+  static const String fallbackVersion = '1.6.7.2';
 
   /// Dynamically retrieves current installed application version (from pubspec.yaml via PackageInfo).
   /// Falls back to [fallbackVersion] if not yet resolved.
@@ -83,13 +83,24 @@ class AutoUpdateService {
 
   static String _cachedVersion = '';
 
+  /// Version with its patch number (user, 2026-12-09: small fixes ship as patches of the same
+  /// version, not as a new version). pubspec `version: 1.6.7+2` = patch 2 of 1.6.7, shown and
+  /// compared as "1.6.7.2"; the GitHub release tag is `v1.6.7.2`. Build number empty or 1 =
+  /// no patch ("1.6.7"): Android gives build 1 when pubspec has none.
+  static String withPatch(String version, String buildNumber) {
+    final v = version.trim();
+    final b = int.tryParse(buildNumber.trim()) ?? 0;
+    if (v.isEmpty || b <= 1) return v;
+    return '$v.$b';
+  }
+
   /// Dynamically retrieves current installed application version from package_info_plus (pubspec.yaml).
   static Future<String> getAppVersion() async {
     if (_cachedVersion.isNotEmpty) return _cachedVersion;
     try {
       final info = await PackageInfo.fromPlatform();
       if (info.version.isNotEmpty) {
-        _cachedVersion = info.version;
+        _cachedVersion = withPatch(info.version, info.buildNumber);
         return _cachedVersion;
       }
     } catch (e) {
@@ -98,15 +109,29 @@ class AutoUpdateService {
     return fallbackVersion;
   }
 
-  /// Compares two semver strings (e.g. "1.2.4" vs "1.2.5").
+  /// Version parts with the patch as a 4th part: "1.6.7+2" and "v1.6.7.2" both → [1, 6, 7, 2];
+  /// "1.6.7", "1.6.7+1" → [1, 6, 7] (see [withPatch]).
+  static List<int> versionParts(String v) {
+    final raw = v.trim().replaceAll(RegExp(r'^[vV]'), '');
+    final plus = raw.split('+');
+    final base = plus.first.split('-').first.trim();
+    final parts = base.split('.').where((s) => s.isNotEmpty).map((s) => int.tryParse(s) ?? 0).toList();
+    if (plus.length > 1) {
+      final b = int.tryParse(plus[1].split('-').first.trim()) ?? 0;
+      while (parts.length < 3) {
+        parts.add(0);
+      }
+      if (parts.length == 3 && b > 1) parts.add(b);
+    }
+    return parts;
+  }
+
+  /// Compares two versions (e.g. "1.2.4" vs "1.2.5", "1.6.7" vs "1.6.7.2" = patch 2).
   /// Returns 1 if v2 > v1 (update available), -1 if v1 > v2, 0 if equal.
   static int compareVersions(String v1, String v2) {
     try {
-      final cleanV1 = v1.split('+').first.split('-').first.replaceAll(RegExp(r'^[vV]'), '').trim();
-      final cleanV2 = v2.split('+').first.split('-').first.replaceAll(RegExp(r'^[vV]'), '').trim();
-
-      final parts1 = cleanV1.split('.').where((s) => s.isNotEmpty).map((s) => int.tryParse(s) ?? 0).toList();
-      final parts2 = cleanV2.split('.').where((s) => s.isNotEmpty).map((s) => int.tryParse(s) ?? 0).toList();
+      final parts1 = versionParts(v1);
+      final parts2 = versionParts(v2);
 
       final maxLength = parts1.length > parts2.length ? parts1.length : parts2.length;
       for (int i = 0; i < maxLength; i++) {
@@ -182,7 +207,7 @@ class AutoUpdateService {
         final content = response.body;
         final match = RegExp(r'version:\s*([\d.]+)(?:\+(\d+))?').firstMatch(content);
         if (match != null) {
-          final rawVer = match.group(1)?.trim() ?? '';
+          final rawVer = withPatch(match.group(1)?.trim() ?? '', match.group(2) ?? '');
           if (rawVer.isNotEmpty) {
             final installedVer = await getAppVersion();
             if (compareVersions(installedVer, rawVer) > 0) {
