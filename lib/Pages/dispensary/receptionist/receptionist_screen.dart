@@ -2501,16 +2501,37 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
               isCompactHybrid: isCompactHybrid,
               onPatientRegistered: _onPatientRegistered,
             )
-          : TokenScreen(
-              key: _tokenKey,
-              branchId: widget.branchId,
-              receptionistId: widget.receptionistId,
-              receptionistName: widget.receptionistName,
-              initialCnic: _pendingCnic,
-              targetPatientId: _pendingPatientId,
-              isCompactHybrid: isCompactHybrid,
-              onPatientNotFound: _handlePatientNotFound,
+          : _tokenPane(
+              isCompactHybrid,
+              TokenScreen(
+                key: _tokenKey,
+                branchId: widget.branchId,
+                receptionistId: widget.receptionistId,
+                receptionistName: widget.receptionistName,
+                initialCnic: _pendingCnic,
+                targetPatientId: _pendingPatientId,
+                isCompactHybrid: isCompactHybrid,
+                onPatientNotFound: _handlePatientNotFound,
+              ),
             ),
+    );
+  }
+
+  /// Hybrid (user, 2026-12-09): the token pane gets its own Navigator, so the Enter
+  /// Vitals dialog (`useRootNavigator: false` in TokenScreen) opens and dims only
+  /// this pane; Today's Tokens and the Dispense pane stay visible and usable.
+  /// The pages API passes new TokenScreen props through on every rebuild.
+  /// Other TokenScreen dialogs still open on the root navigator, as before.
+  Widget _tokenPane(bool isCompactHybrid, Widget tokenScreen) {
+    if (!isCompactHybrid) return tokenScreen;
+    return ClipRect(
+      key: const ValueKey('hybrid-token-pane'),
+      child: Navigator(
+        pages: [
+          MaterialPage<void>(key: const ValueKey('token'), child: tokenScreen),
+        ],
+        onDidRemovePage: (_) {},
+      ),
     );
   }
 

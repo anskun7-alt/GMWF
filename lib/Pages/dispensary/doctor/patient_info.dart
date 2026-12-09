@@ -7,6 +7,7 @@ import 'package:hive/hive.dart';
 import 'package:gmwf/design/components/flushbar_compat.dart';
 import '../../../services/local_storage_service.dart';
 import '../../../services/staff_patient_link_service.dart';
+import '../../../services/vitals_temp_unit.dart';
 import '../../../realtime/realtime_manager.dart';
 import '../../../realtime/realtime_events.dart';
 import 'package:gmwf/design/design_system.dart';
@@ -170,15 +171,16 @@ class PatientInfo extends StatelessWidget {
     final val = double.tryParse(cleanStr);
     if (val == null) {
       return VitalEvaluation(
-        displayValue: s.replaceAll('°F', '°C'),
+        displayValue: s,
         status: VitalStatus.neutral,
         color: c.textPrimary,
       );
     }
 
-    // Clinical thresholds handle Celsius (<= 50) and legacy numeric entries (> 50), always displaying °C
+    // Shown in the unit it was entered in (the receptionist picks °C / °F,
+    // user 2026-12-09). A body temperature above 50 can only be °F.
     final isCelsius = val <= 50.0;
-    final displayVal = '$val°C';
+    final displayVal = '$val${isCelsius ? '°C' : '°F'}';
 
     bool isCritical = false;
     bool isWarning = false;
@@ -411,7 +413,7 @@ class PatientInfo extends StatelessWidget {
             : (c.textSecondary));
 
     // Strip unit from displayValue if we render unit separately for clean hierarchy
-    String mainVal = eval.displayValue.replaceAll('°F', '°C');
+    String mainVal = eval.displayValue;
     if (unit.isNotEmpty && mainVal.endsWith(unit)) {
       mainVal = mainVal.substring(0, mainVal.length - unit.length).trim();
     }
@@ -555,6 +557,8 @@ class PatientInfo extends StatelessWidget {
 
     final recBp = recVitals['bp'] ?? vitals['bp'] ?? 'N/A';
     final recTemp = recVitals['temp'] ?? vitals['temp'] ?? 'N/A';
+    // The doctor edits in the unit the receptionist used for this token.
+    final tokenTempUnit = VitalsTempUnit.unitFor(vitals['temp'], storedUnit: vitals['tempUnit']);
     final recBy = recVitals['addedBy'] ?? patient['createdByName'] ?? 'Receptionist';
 
     showDialog(
@@ -595,7 +599,7 @@ class PatientInfo extends StatelessWidget {
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          'BP: $recBp | Temp: $recTemp°C | Weight: ${recVitals['weight'] ?? 'N/A'} kg',
+                          'BP: $recBp | Temp: ${VitalsTempUnit.label(recTemp, storedUnit: recVitals['tempUnit'] ?? vitals['tempUnit'])} | Weight: ${recVitals['weight'] ?? 'N/A'} kg',
                           style: TextStyle(fontSize: 12, color: c.textPrimary),
                         ),
                       ],
@@ -625,7 +629,7 @@ class PatientInfo extends StatelessWidget {
                           ),
                           const SizedBox(height: 6),
                           Text(
-                            'BP: ${docVitals['bp'] ?? 'N/A'} | Temp: ${docVitals['temp'] ?? 'N/A'}°C',
+                            'BP: ${docVitals['bp'] ?? 'N/A'} | Temp: ${VitalsTempUnit.label(docVitals['temp'] ?? 'N/A', storedUnit: docVitals['tempUnit'])}',
                             style: TextStyle(fontSize: 12, color: c.textPrimary),
                           ),
                         ],
@@ -685,8 +689,8 @@ class PatientInfo extends StatelessWidget {
                     LengthLimitingTextInputFormatter(5),
                   ],
                   decoration: InputDecoration(
-                    labelText: 'Temperature (°C)',
-                    hintText: 'e.g. 37.0',
+                    labelText: 'Temperature (${VitalsTempUnit.symbol(tokenTempUnit)})',
+                    hintText: tokenTempUnit == VitalsTempUnit.fahrenheit ? 'e.g. 98.6' : 'e.g. 37.0',
                     prefixIcon: const Icon(Icons.thermostat),
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                     contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -750,6 +754,7 @@ class PatientInfo extends StatelessWidget {
               final dia = diaCtrl.text.trim();
               final bpVal = (sys.isNotEmpty && dia.isNotEmpty) ? '$sys/$dia' : (sys.isNotEmpty ? sys : 'N/A');
               final tempVal = tempCtrl.text.trim().isNotEmpty ? tempCtrl.text.trim() : 'N/A';
+              final tempUnitVal = VitalsTempUnit.unitFor(tempVal, storedUnit: tokenTempUnit);
               final sugarVal = sugarCtrl.text.trim();
               final weightVal = weightCtrl.text.trim().isNotEmpty ? weightCtrl.text.trim() : 'N/A';
               final nowIso = DateTime.now().toIso8601String();
@@ -768,17 +773,20 @@ class PatientInfo extends StatelessWidget {
                 'at': nowIso,
                 'bp': bpVal,
                 'temp': tempVal,
+                'tempUnit': tempUnitVal,
                 'weight': weightVal,
                 if (sugarVal.isNotEmpty) 'sugar': sugarVal,
               });
 
               vitals['bp'] = bpVal;
               vitals['temp'] = tempVal;
+              vitals['tempUnit'] = tempUnitVal;
               vitals['weight'] = weightVal;
               if (sugarVal.isNotEmpty) vitals['sugar'] = sugarVal;
               vitals['doctorVitals'] = {
                 'bp': bpVal,
                 'temp': tempVal,
+                'tempUnit': tempUnitVal,
                 'weight': weightVal,
                 if (sugarVal.isNotEmpty) 'sugar': sugarVal,
                 'updatedBy': docName,
@@ -927,8 +935,10 @@ class PatientInfo extends StatelessWidget {
           'flex': 10,
           'eval': tempEval,
           'icon': Icons.thermostat_rounded,
-          'unit': '°C',
-          'sub': hasDocUpdate && recTemp != null && recTemp.toString() != vitals['temp']?.toString() ? 'Rec: $recTemp°C' : null,
+          'unit': VitalsTempUnit.symbol(VitalsTempUnit.unitFor(vitals['temp'], storedUnit: vitals['tempUnit'])),
+          'sub': hasDocUpdate && recTemp != null && recTemp.toString() != vitals['temp']?.toString()
+              ? 'Rec: ${VitalsTempUnit.label(recTemp, storedUnit: recVitals['tempUnit'] ?? vitals['tempUnit'])}'
+              : null,
         },
         {
           'label': 'Sugar',

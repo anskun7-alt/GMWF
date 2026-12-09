@@ -3177,7 +3177,8 @@ class _PatientFormState extends State<PatientForm> {
           label: 'TEMP',
           eval: tempEval,
           icon: Icons.thermostat_rounded,
-          unit: '°C',
+          // In the unit the receptionist entered (°C / °F).
+          unit: tempEval.displayValue.endsWith('°F') ? '°F' : '°C',
           subValue: subTemp,
           isDark: isDark,
           isMobile: isMobile,
@@ -3270,12 +3271,12 @@ class _PatientFormState extends State<PatientForm> {
         ? tagColor
         : (isNormal ? c.brand : c.textMuted);
 
-    String mainVal = eval.displayValue.replaceAll('°F', '°C');
+    String mainVal = eval.displayValue;
     String resolvedUnit = unit;
     if (resolvedUnit.isNotEmpty && mainVal.endsWith(resolvedUnit)) {
       mainVal = mainVal.substring(0, mainVal.length - resolvedUnit.length).trim();
-    } else if (resolvedUnit.isEmpty && mainVal.endsWith('°C')) {
-      resolvedUnit = '°C';
+    } else if (resolvedUnit.isEmpty && (mainVal.endsWith('°C') || mainVal.endsWith('°F'))) {
+      resolvedUnit = mainVal.substring(mainVal.length - 2);
       mainVal = mainVal.substring(0, mainVal.length - 2).trim();
     }
 

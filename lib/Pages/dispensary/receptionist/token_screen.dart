@@ -18,6 +18,8 @@ import 'package:gmwf/services/today_tokens_cache.dart';
 import 'package:gmwf/services/patient_record_rules.dart';
 import 'package:gmwf/services/family_name_rules.dart';
 import 'package:gmwf/services/branch_desk_settings.dart';
+import 'package:gmwf/services/vitals_temp_unit.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:gmwf/services/camp_session_service.dart';
 import 'package:gmwf/services/network_health_service.dart';
 import 'package:gmwf/services/sync_service.dart';
@@ -493,12 +495,16 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
         (widget.targetPatientId != oldWidget.targetPatientId ||
          widget.initialCnic != oldWidget.initialCnic)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _closeVitalsDialogForNewPatient();
         selectPatientDirectly(widget.targetPatientId!, cnicFallback: widget.initialCnic);
       });
     } else if (widget.initialCnic != null &&
         widget.initialCnic!.isNotEmpty &&
         widget.initialCnic != oldWidget.initialCnic) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _closeVitalsDialogForNewPatient();
         focusAndFillCnic(widget.initialCnic!);
       });
     }
@@ -1565,23 +1571,30 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
   Future<void> _generateToken({
     required String bp,
     required String temp,
+    String tempUnit = VitalsTempUnit.celsius,
     required String sugar,
     required String weight,
     int suggestedDays = 1,
     bool isVitalsOnly = false,
+    /// The patient the vitals were typed for (the one the dialog showed). The token
+    /// is pinned to this record, so a CNIC picked meanwhile (Hybrid: the other panes
+    /// stay usable while the dialog is open) can never receive these vitals.
+    Map<String, dynamic>? forPatient,
   }) async {
     if (_isLoading) {
       debugPrint('[TokenScreen] Guard triggered: _isLoading is true, returning immediately.');
       return;
     }
-    if (_patientData == null || _nextSerial == null) return;
+    final Map<String, dynamic>? pinned = forPatient ?? _patientData;
+    if (pinned == null || _nextSerial == null) return;
+    final Map<String, dynamic> patient = pinned;
 
-    final patientId = _patientData!['patientId'] as String?;
+    final patientId = patient['patientId'] as String?;
     if (patientId == null || patientId.isEmpty) {
       throw Exception('Missing patientId');
     }
 
-    final resolvedPid = LocalStorageService.resolveIndividualPatientId(_patientData);
+    final resolvedPid = LocalStorageService.resolveIndividualPatientId(patient);
     final effectivePid = resolvedPid.isNotEmpty ? resolvedPid : patientId;
     final cleanPid = effectivePid.replaceAll(LocalStorageService.nonIdChars, '').toLowerCase();
 
@@ -1601,7 +1614,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
     } else {
       bool isAlreadyIssued = _issuedTokenKeysThisSession.contains(idempotencyKey);
       if (!isAlreadyIssued) {
-        final exists = await _tokenExistsToday(effectivePid, patient: _patientData, isVitalsOnly: isVitalsOnly);
+        final exists = await _tokenExistsToday(effectivePid, patient: patient, isVitalsOnly: isVitalsOnly);
         if (exists) {
           isAlreadyIssued = true;
         }
@@ -1622,7 +1635,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
 
     if (mounted) setState(() => _isLoading = true);
     try {
-      final rawName = LocalStorageService.resolveCanonicalPatientName(_patientData);
+      final rawName = LocalStorageService.resolveCanonicalPatientName(patient);
       final patientName = rawName.isNotEmpty ? rawName : 'Unknown Patient';
 
       if (!hasException && await _tokenExistsToday(patientId, isVitalsOnly: isVitalsOnly)) {
@@ -1644,7 +1657,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
 
       // Medicine restriction only blocks Regular tokens (prescribing medicines), not vitals-only checkups
       if (!isVitalsOnly && !hasException) {
-        _checkMedicineRestriction(_patientData!);
+        _checkMedicineRestriction(patient);
         final restriction = _medicineRestriction;
         if (restriction != null) {
           if (mounted) {
@@ -1666,7 +1679,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
       final activeCamp = _capturedDispensaryId ?? CampSessionService.getActiveCamp(widget.branchId);
       final dispTag = CampSessionService.getDispensaryKeyword(activeCamp, branchId: widget.branchId);
 
-      final rawStatus = _patientData!['status']?.toString();
+      final rawStatus = patient['status']?.toString();
       var queueType = _resolveQueueType(rawStatus);
       if (_isKarachi && queueType == 'non-zakat') {
         queueType = 'zakat';
@@ -1674,11 +1687,11 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
 
       // Records from the cloud often carry only a date of birth; `age ?? 0` then put age 0
       // on the token and the age vanished on the doctor / dispenser screens.
-      final rawTokenAge = _patientData!['age'] ?? _patientData!['patientAge'];
+      final rawTokenAge = patient['age'] ?? patient['patientAge'];
       var tokenAge = rawTokenAge is num
           ? rawTokenAge.toInt()
           : (int.tryParse(rawTokenAge?.toString() ?? '') ?? 0);
-      final tokenDob = _patientData!['dob'] ?? _patientData!['dateOfBirth'];
+      final tokenDob = patient['dob'] ?? patient['dateOfBirth'];
       if (tokenAge <= 0 && tokenDob != null) {
         final fromDob = LocalStorageService.calculateAgeFromDob(tokenDob);
         if (fromDob > 0) tokenAge = fromDob;
@@ -1689,15 +1702,16 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
           ? <String, dynamic>{
               'bp': bp.isNotEmpty ? bp : 'N/A',
               'temp': temp.isNotEmpty ? temp : 'N/A',
-              'tempUnit': 'C',
+              'tempUnit': tempUnit,
               'weight': weight.isNotEmpty ? weight : 'N/A',
               'sugar': sugar.isNotEmpty ? sugar : 'N/A',
               'age':        tokenAge,
-              'gender':     _patientData!['gender']     ?? 'Unknown',
-              'bloodGroup': _patientData!['bloodGroup'] ?? 'N/A',
+              'gender':     patient['gender']     ?? 'Unknown',
+              'bloodGroup': patient['bloodGroup'] ?? 'N/A',
               'receptionistVitals': {
                 'bp': bp.isNotEmpty ? bp : 'N/A',
                 'temp': temp.isNotEmpty ? temp : 'N/A',
+                'tempUnit': tempUnit,
                 'weight': weight.isNotEmpty ? weight : 'N/A',
                 'sugar': sugar.isNotEmpty ? sugar : 'N/A',
                 'addedBy': widget.receptionistName,
@@ -1713,6 +1727,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                   'at': now.toIso8601String(),
                   'bp': bp.isNotEmpty ? bp : 'N/A',
                   'temp': temp.isNotEmpty ? temp : 'N/A',
+                  'tempUnit': tempUnit,
                   'weight': weight.isNotEmpty ? weight : 'N/A',
                   if (sugar.isNotEmpty) 'sugar': sugar,
                 }
@@ -1720,13 +1735,13 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
             }
           : null;
 
-      String? resolvedGuardianName = _patientData!['guardianName']?.toString().trim();
+      String? resolvedGuardianName = patient['guardianName']?.toString().trim();
       if ((resolvedGuardianName == null || resolvedGuardianName.isEmpty) &&
-          _patientData!['guardianCnic'] != null &&
-          _patientData!['guardianCnic'].toString().trim().isNotEmpty) {
+          patient['guardianCnic'] != null &&
+          patient['guardianCnic'].toString().trim().isNotEmpty) {
         try {
           final gList = LocalStorageService.searchPatientsByCnicOrGuardian(
-              _patientData!['guardianCnic'].toString().trim(),
+              patient['guardianCnic'].toString().trim(),
               branchId: widget.branchId);
           for (final gp in gList) {
             final isAdult = gp['isAdult'] == true ||
@@ -1742,10 +1757,10 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
         } catch (_) {}
       }
 
-      final resolvedPidForEntry = LocalStorageService.resolveIndividualPatientId(_patientData);
+      final resolvedPidForEntry = LocalStorageService.resolveIndividualPatientId(patient);
       final effectivePidForEntry = resolvedPidForEntry.isNotEmpty ? resolvedPidForEntry : patientId;
-      final isChildPatient = _patientData!['isAdult'] == false ||
-          (_patientData!['guardianCnic']?.toString().trim().isNotEmpty == true) ||
+      final isChildPatient = patient['isAdult'] == false ||
+          (patient['guardianCnic']?.toString().trim().isNotEmpty == true) ||
           effectivePidForEntry.contains('_child_');
 
       final baseData = <String, dynamic>{
@@ -1759,20 +1774,20 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
         'isAdult':       !isChildPatient,
         'age':           tokenAge,
         'patientAge':    tokenAge,
-        'gender':        _patientData!['gender'] ?? 'Unknown',
-        'patientGender': _patientData!['gender'] ?? 'Unknown',
-        'bloodGroup':    _patientData!['bloodGroup'] ?? 'N/A',
-        if (_patientData!['dob'] != null) 'dob': _patientData!['dob'],
-        if (_patientData!['dob'] != null || _patientData!['dateOfBirth'] != null)
-          'dateOfBirth': _patientData!['dob'] ?? _patientData!['dateOfBirth'],
-        if (_patientData!['phone']?.toString().trim().isNotEmpty == true)
-          'phone': _patientData!['phone'].toString().trim(),
+        'gender':        patient['gender'] ?? 'Unknown',
+        'patientGender': patient['gender'] ?? 'Unknown',
+        'bloodGroup':    patient['bloodGroup'] ?? 'N/A',
+        if (patient['dob'] != null) 'dob': patient['dob'],
+        if (patient['dob'] != null || patient['dateOfBirth'] != null)
+          'dateOfBirth': patient['dob'] ?? patient['dateOfBirth'],
+        if (patient['phone']?.toString().trim().isNotEmpty == true)
+          'phone': patient['phone'].toString().trim(),
         'isVitalsOnly':  isVitalsOnly,
         'vitalsOnly':    isVitalsOnly,
         'visitReason':   isVitalsOnly ? 'Vitals Inspection Only' : 'Regular Visit',
-        'patientCnic': (_patientData!['cnic']?.toString().trim().isNotEmpty == true
-            ? _patientData!['cnic'].toString().trim()
-            : _patientData!['guardianCnic']?.toString().trim() ?? ''),
+        'patientCnic': (patient['cnic']?.toString().trim().isNotEmpty == true
+            ? patient['cnic'].toString().trim()
+            : patient['guardianCnic']?.toString().trim() ?? ''),
         'createdAt':     now.toIso8601String(),
         'status':        'waiting',
         if (vitals != null) 'vitals': vitals,
@@ -1784,10 +1799,10 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
         'createdByName': widget.receptionistName,
         'performedBy':   widget.receptionistName,
         'suggestedDays': suggestedDays,
-        if (_patientData!['cnic']?.toString().trim().isNotEmpty == true)
-          'cnic': _patientData!['cnic'].toString().trim(),
-        if (_patientData!['guardianCnic']?.toString().trim().isNotEmpty == true)
-          'guardianCnic': _patientData!['guardianCnic'].toString().trim(),
+        if (patient['cnic']?.toString().trim().isNotEmpty == true)
+          'cnic': patient['cnic'].toString().trim(),
+        if (patient['guardianCnic']?.toString().trim().isNotEmpty == true)
+          'guardianCnic': patient['guardianCnic'].toString().trim(),
         if (resolvedGuardianName != null && resolvedGuardianName.isNotEmpty)
           'guardianName': resolvedGuardianName,
       };
@@ -1872,8 +1887,8 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
       }
 
       if (weight.isNotEmpty && weight != 'N/A') {
-        _patientData!['lastWeight'] = weight;
-        _patientData!['weight'] = weight;
+        patient['lastWeight'] = weight;
+        patient['weight'] = weight;
         try {
           if (Hive.isBoxOpen(LocalStorageService.patientsBox)) {
             final pBox = Hive.box(LocalStorageService.patientsBox);
@@ -2561,22 +2576,33 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
   // ── Vitals dialog ──────────────────────────────────────────────────────────
   void _showVitalsDialog() async {
     if (_isVitalsDialogOpen || !mounted) return;
-    final hasVitalsToday = _hasVitalsTokenToday(_patientData);
-    final hasRegularToday = _hasRegularTokenToday(_patientData);
+    final dialogPatient = _patientData;
+    if (dialogPatient == null) return;
+    final hasVitalsToday = _hasVitalsTokenToday(dialogPatient);
+    final hasRegularToday = _hasRegularTokenToday(dialogPatient);
 
+    // Hybrid: open inside the token pane's own Navigator (receptionist_screen
+    // `_tokenPane`), so the other panes stay visible (user, 2026-12-09).
+    final navigator = Navigator.of(context, rootNavigator: !widget.isCompactHybrid);
     _isVitalsDialogOpen = true;
     try {
-      await showDialog(
+      final route = DialogRoute<void>(
         context: context,
         barrierDismissible: true,
+        barrierColor: Colors.black54,
+        barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+        themes: InheritedTheme.capture(from: context, to: navigator.context),
         builder: (_) => _VitalsInputDialog(
-          patientData: _patientData,
+          inPane: widget.isCompactHybrid,
+          patientData: dialogPatient,
           hasVitalsToday: hasVitalsToday,
           hasRegularToday: hasRegularToday,
           allowVitalsToken: _isVitalsTokenAllowed,
+          userId: widget.receptionistId,
           onSubmitted: ({
             required String bp,
             required String temp,
+            required String tempUnit,
             required String sugar,
             required String weight,
             required int suggestedDays,
@@ -2585,17 +2611,48 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
             _generateToken(
               bp: bp,
               temp: temp,
+              tempUnit: tempUnit,
               sugar: sugar,
               weight: weight,
               suggestedDays: suggestedDays,
               isVitalsOnly: isVitalsOnly,
+              forPatient: dialogPatient,
             );
           },
         ),
       );
+      _vitalsRoute = route;
+      _vitalsNavigator = navigator;
+      await navigator.push(route);
     } finally {
       _isVitalsDialogOpen = false;
+      _vitalsRoute = null;
+      _vitalsNavigator = null;
     }
+  }
+
+  DialogRoute<void>? _vitalsRoute;
+  NavigatorState? _vitalsNavigator;
+
+  /// A different patient is being loaded while Enter Vitals is open (Hybrid: the
+  /// other panes stay usable). Close the dialog so its vitals are never taken for
+  /// the new patient; the receptionist opens it again for the new one.
+  void _closeVitalsDialogForNewPatient() {
+    final route = _vitalsRoute;
+    final nav = _vitalsNavigator;
+    if (route == null || nav == null || !route.isActive) return;
+    if (route.isCurrent) {
+      nav.pop();
+    } else {
+      nav.removeRoute(route);
+      _isVitalsDialogOpen = false;
+      _vitalsRoute = null;
+      _vitalsNavigator = null;
+    }
+    AppToast.showSnackBar(context, const SnackBar(
+      content: Text('Enter Vitals was closed because another patient was opened. Nothing was issued.'),
+      duration: Duration(seconds: 4),
+    ));
   }
 
   Future<void> _requestTokenException() async {
@@ -3939,9 +3996,14 @@ class _VitalsInputDialog extends StatefulWidget {
   final bool hasVitalsToday;
   final bool hasRegularToday;
   final bool allowVitalsToken;
+  /// The receptionist: their °C / °F choice is remembered for them.
+  final String? userId;
+  /// Shown inside the Hybrid token pane (smaller margins).
+  final bool inPane;
   final void Function({
     required String bp,
     required String temp,
+    required String tempUnit,
     required String sugar,
     required String weight,
     required int suggestedDays,
@@ -3953,6 +4015,8 @@ class _VitalsInputDialog extends StatefulWidget {
     required this.hasVitalsToday,
     required this.hasRegularToday,
     this.allowVitalsToken = true,
+    this.userId,
+    this.inPane = false,
     required this.onSubmitted,
   });
 
@@ -3976,10 +4040,37 @@ class _VitalsInputDialogState extends State<_VitalsInputDialog> {
   int suggestedDays = 1;
   bool isIssuingInDialog = false;
   String? _vitalsError; // shown inside the dialog (a SnackBar would appear behind it)
+  /// 'C' / 'F'; starts at this receptionist's last choice (user, 2026-12-09).
+  late String _tempUnit;
+
+  void _setTempUnit(String unit) {
+    if (unit == _tempUnit) return;
+    setState(() => _tempUnit = unit);
+    VitalsTempUnit.saveDefault(unit, userId: widget.userId);
+  }
+
+  /// Enter / Numpad Enter. The dialog-wide shortcut sees the key BEFORE the text
+  /// fields do, so the fields' own onSubmitted never ran and Enter issued the token
+  /// from the first box. Here Enter moves to the next box; from the last box (or
+  /// from outside the boxes) it presses the main issue button.
+  void _onEnter() {
+    if (systolicFocus.hasFocus) {
+      diastolicFocus.requestFocus();
+    } else if (diastolicFocus.hasFocus) {
+      tempFocus.requestFocus();
+    } else if (tempFocus.hasFocus) {
+      sugarFocus.requestFocus();
+    } else if (sugarFocus.hasFocus) {
+      weightFocus.requestFocus();
+    } else {
+      _submitPrimary();
+    }
+  }
 
   @override
   void initState() {
     super.initState();
+    _tempUnit = VitalsTempUnit.savedDefault(userId: widget.userId);
     final lastWeight = LocalStorageService.getLastRecordedWeight(widget.patientData);
     if (lastWeight != null && lastWeight.isNotEmpty && lastWeight != 'N/A') {
       weightCtrl.text = lastWeight;
@@ -4077,8 +4168,13 @@ class _VitalsInputDialogState extends State<_VitalsInputDialog> {
 
     if (temp.isNotEmpty) {
       final tempVal = double.tryParse(temp);
-      if (tempVal == null || tempVal < 30.0 || tempVal > 110.0) {
-        setState(() => _vitalsError = 'Please enter a valid Temperature (°C).');
+      if (tempVal == null || !VitalsTempUnit.isPlausible(tempVal, _tempUnit)) {
+        final other = _tempUnit == VitalsTempUnit.celsius ? VitalsTempUnit.fahrenheit : VitalsTempUnit.celsius;
+        final hint = (tempVal != null && VitalsTempUnit.isPlausible(tempVal, other))
+            ? ' $temp looks like ${VitalsTempUnit.symbol(other)}: change the unit next to the box.'
+            : (_tempUnit == VitalsTempUnit.fahrenheit ? ' (86–113 °F)' : ' (30–45 °C)');
+        setState(() => _vitalsError =
+            'Please enter a valid Temperature in ${VitalsTempUnit.symbol(_tempUnit)}.$hint');
         return;
       }
     }
@@ -4100,6 +4196,7 @@ class _VitalsInputDialogState extends State<_VitalsInputDialog> {
     widget.onSubmitted(
       bp: bpString,
       temp: temp,
+      tempUnit: _tempUnit,
       sugar: sugar,
       weight: weight,
       suggestedDays: suggestedDays,
@@ -4129,15 +4226,18 @@ class _VitalsInputDialogState extends State<_VitalsInputDialog> {
         ? rawGuardianName
         : null;
 
-    // Enter (focus outside a field) = the main issue button; Esc closes (Dialog default).
+    // Enter = next box (BP → BP → Temp → Sugar → Weight), then the main issue button;
+    // Esc closes (Dialog default).
     return CallbackShortcuts(
       bindings: {
-        const SingleActivator(LogicalKeyboardKey.enter): _submitPrimary,
-        const SingleActivator(LogicalKeyboardKey.numpadEnter): _submitPrimary,
+        const SingleActivator(LogicalKeyboardKey.enter): _onEnter,
+        const SingleActivator(LogicalKeyboardKey.numpadEnter): _onEnter,
       },
       child: Dialog(
       backgroundColor: dialogBg,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      insetPadding: widget.inPane
+          ? const EdgeInsets.all(8)
+          : const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
         // 560 wide so Cancel + both issue buttons fit on one line on a desk.
@@ -4309,23 +4409,49 @@ class _VitalsInputDialogState extends State<_VitalsInputDialog> {
                 ],
               ),
               const SizedBox(height: 12),
-              TextField(
-                controller: tempCtrl,
-                focusNode: tempFocus,
-                textInputAction: TextInputAction.next,
-                onSubmitted: (_) => sugarFocus.requestFocus(),
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                inputFormatters: [
-                  FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
-                  LengthLimitingTextInputFormatter(5),
+              // °C / °F beside the box; the choice is this receptionist's default
+              // from now on, and the doctor sees the value in this unit.
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: tempCtrl,
+                      focusNode: tempFocus,
+                      textInputAction: TextInputAction.next,
+                      onSubmitted: (_) => sugarFocus.requestFocus(),
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      inputFormatters: [
+                        FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
+                        LengthLimitingTextInputFormatter(5),
+                      ],
+                      onChanged: (_) => _formatTemperatureAutoDot(tempCtrl),
+                      style: TextStyle(color: textColor, fontSize: 14, fontWeight: FontWeight.w600),
+                      decoration: _vitalsDecoration(
+                          'Temperature (${VitalsTempUnit.symbol(_tempUnit)}) *',
+                          Icons.thermostat,
+                          isDark,
+                          hint: _tempUnit == VitalsTempUnit.fahrenheit ? 'e.g. 98.6' : 'e.g. 37.0'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  GmwfSelect<String>(
+                    label: 'Unit',
+                    showLabel: false,
+                    height: 46,
+                    menuWidth: 180,
+                    icon: Icons.straighten_rounded,
+                    value: _tempUnit,
+                    items: const [
+                      GmwfSelectItem(VitalsTempUnit.celsius, '°C  Celsius'),
+                      GmwfSelectItem(VitalsTempUnit.fahrenheit, '°F  Fahrenheit'),
+                    ],
+                    onChanged: (u) {
+                      _setTempUnit(u);
+                      tempFocus.requestFocus();
+                    },
+                  ),
                 ],
-                onChanged: (_) => _formatTemperatureAutoDot(tempCtrl),
-                style: TextStyle(color: textColor, fontSize: 14, fontWeight: FontWeight.w600),
-                decoration: _vitalsDecoration(
-                    'Temperature (°C)',
-                    Icons.thermostat,
-                    isDark,
-                    hint: 'e.g. 37.0'),
               ),
               const SizedBox(height: 12),
               TextField(

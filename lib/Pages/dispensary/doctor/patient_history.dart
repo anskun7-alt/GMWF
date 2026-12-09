@@ -2,6 +2,7 @@
 
 import 'package:gmwf/widgets/gmwf_loading.dart';
 import 'package:gmwf/utils/quiet_log.dart';
+import 'package:gmwf/services/vitals_temp_unit.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:gmwf_ui/gmwf_ui.dart' show GEmptyIllustration, GEmptyIllustrationKind;
@@ -2473,7 +2474,7 @@ class _CompactLatestCard extends StatelessWidget {
           const SizedBox(height: 3),
           Wrap(spacing: 5, runSpacing: 4, children: [
             if (recVitals['bp'] != null && recVitals['bp'] != 'N/A') _vitalChip('BP', recVitals['bp'].toString(), c.danger),
-            if (recVitals['temp'] != null && recVitals['temp'] != 'N/A') _vitalChip('Temp', '${recVitals['temp']}°C', c.warning),
+            if (recVitals['temp'] != null && recVitals['temp'] != 'N/A') _vitalChip('Temp', VitalsTempUnit.label(recVitals['temp'], storedUnit: recVitals['tempUnit']), c.warning),
             if (recVitals['sugar'] != null && recVitals['sugar'].toString().isNotEmpty) _vitalChip('Sugar', recVitals['sugar'].toString(), c.info),
             if (recVitals['weight'] != null && recVitals['weight'] != 'N/A') _vitalChip('Wt', '${recVitals['weight']} kg', c.success),
           ]),
@@ -2487,7 +2488,7 @@ class _CompactLatestCard extends StatelessWidget {
           const SizedBox(height: 3),
           Wrap(spacing: 5, runSpacing: 4, children: [
             if (docVitals['bp'] != null && docVitals['bp'] != 'N/A') _vitalChip('BP', docVitals['bp'].toString(), c.danger),
-            if (docVitals['temp'] != null && docVitals['temp'] != 'N/A') _vitalChip('Temp', '${docVitals['temp']}°C', c.warning),
+            if (docVitals['temp'] != null && docVitals['temp'] != 'N/A') _vitalChip('Temp', VitalsTempUnit.label(docVitals['temp'], storedUnit: docVitals['tempUnit']), c.warning),
             if (docVitals['sugar'] != null && docVitals['sugar'].toString().isNotEmpty) _vitalChip('Sugar', docVitals['sugar'].toString(), c.info),
             if (docVitals['weight'] != null && docVitals['weight'] != 'N/A') _vitalChip('Wt', '${docVitals['weight']} kg', c.success),
           ]),
@@ -2499,7 +2500,7 @@ class _CompactLatestCard extends StatelessWidget {
       if (vitals['bp'] != null && vitals['bp'] != 'N/A' && vitals['bp'].toString().trim().isNotEmpty)
         _vitalChip('BP', vitals['bp'].toString(), c.danger),
       if (vitals['temp'] != null && vitals['temp'] != 'N/A' && vitals['temp'].toString().trim().isNotEmpty)
-        _vitalChip('Temp', '${vitals['temp']}${vitals['tempUnit'] ?? ''}', c.warning),
+        _vitalChip('Temp', VitalsTempUnit.label(vitals['temp'], storedUnit: vitals['tempUnit']), c.warning),
       if (vitals['sugar'] != null && vitals['sugar'] != 'N/A' && vitals['sugar'].toString().trim().isNotEmpty)
         _vitalChip('Sugar', vitals['sugar'].toString(), c.info),
       if (vitals['weight'] != null && vitals['weight'] != 'N/A' && vitals['weight'].toString().trim().isNotEmpty)
@@ -3129,7 +3130,7 @@ class _HistoryCardState extends State<_HistoryCard> {
 
     final temp = merged['temp'] ?? merged['temperature'] ?? merged['Temp'];
     if (temp != null && temp.toString().trim().isNotEmpty && temp != 'N/A') {
-      chips.add(_microVitalChip('Temp', '${temp.toString().replaceAll('°C', '')}°C', context.comfort.warning, isDark));
+      chips.add(_microVitalChip('Temp', VitalsTempUnit.label(temp, storedUnit: merged['tempUnit']), context.comfort.warning, isDark));
     }
 
     final sugar = merged['sugar'] ?? merged['bloodSugar'] ?? merged['Sugar'] ?? merged['glucose'] ?? merged['rbs'];

@@ -1,6 +1,7 @@
 // lib/pages/branches.dart
 
 import 'package:gmwf/utils/quiet_log.dart';
+import 'package:gmwf/services/vitals_temp_unit.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:gmwf_ui/gmwf_ui.dart'
@@ -2917,7 +2918,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
         OfficeErpFacts(title: 'Recorded vitals', facts: [
           ('Blood Pressure', bp != null ? '$bp mmHg' : ''),
           ('Blood Sugar', sugar != null ? '$sugar mg/dL' : ''),
-          ('Temperature', temp != null ? '$temp °C' : ''),
+          ('Temperature', temp != null ? VitalsTempUnit.label(temp) : ''),
           ('Weight', weight != null ? '$weight kg' : ''),
           ('Pulse', pulse != null ? '$pulse bpm' : ''),
         ]),
