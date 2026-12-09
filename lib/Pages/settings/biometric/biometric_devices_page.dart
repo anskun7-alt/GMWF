@@ -204,7 +204,7 @@ class _BiometricDevicesPageState extends State<BiometricDevicesPage> {
         final c = context.comfort;
 
         final page = OfficeErpPage(
-          title: 'Biometric devices',
+          title: 'Attendance devices',
           subtitle: 'ZKTeco fingerprint readers · read by the branch PC on port 4370',
           icon: GIcons.fingerprint,
           breadcrumbs: const ['Account', 'Attendance'],
@@ -226,7 +226,7 @@ class _BiometricDevicesPageState extends State<BiometricDevicesPage> {
               ),
           ],
           tabs: OfficeErpTabs(
-            labels: const ['Devices', 'PINs', 'Punches', 'Sync', 'Engine', 'Setup guide'],
+            labels: const ['Devices', 'PINs', 'Punches', 'Sending', 'Reader service', 'Setup guide'],
             icons: const [GIcons.fingerprint, GIcons.users, GIcons.history, GIcons.sync, GIcons.cpu, GIcons.info],
             counts: [scoped.length, unknownPins == 0 ? null : unknownPins, null, null, null, null],
             selected: _tab,

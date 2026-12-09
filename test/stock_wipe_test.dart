@@ -16,7 +16,7 @@ import 'package:gmwf/services/stock/stock_movement.dart';
 import 'package:gmwf/services/stock/stock_pool.dart';
 import 'package:gmwf/services/stock/stock_sync.dart';
 import 'package:gmwf/services/stock/stock_wipe_service.dart';
-import 'package:gmwf/widgets/nexus_server_dashboard/nexus_more_views.dart';
+import 'package:gmwf/widgets/server_screen/server_settings_view.dart';
 
 void main() {
   late Directory tmpDir;
@@ -366,19 +366,10 @@ void main() {
     await tester.pumpWidget(
       const MaterialApp(
         home: Scaffold(
-          body: NexusSettingsView(
-            branchId: 'karachi',
-            multiServerControl: SizedBox.shrink(),
-            biometricDeviceManager: SizedBox.shrink(),
-            pythonTerminal: SizedBox.shrink(),
-            dataVaultViewer: SizedBox.shrink(),
-          ),
+          body: SingleChildScrollView(child: ServerStockWipePanel(branchId: 'karachi')),
         ),
       ),
     );
-
-    // Switch to Inventory Wipe sub-tab
-    await tester.tap(find.text('Inventory Wipe'));
     await tester.pumpAndSettle();
 
     // Only ONE password field — Confirm Password must NOT exist
@@ -388,17 +379,17 @@ void main() {
 
     // Wrong password shows error
     await tester.enterText(find.byType(TextFormField), 'wrongpass');
-    await tester.tap(find.text('Verify & Unlock Wipe'));
+    await tester.tap(find.text('Check password'));
     await tester.pumpAndSettle();
     expect(find.text('Incorrect password.'), findsOneWidget);
-    expect(find.text('🗑  WIPE ALL INVENTORY DETAILS'), findsNothing);
+    expect(find.text('Wipe this stock pool'), findsNothing);
 
     // Correct password 'admin123' unlocks wipe immediately
     await tester.enterText(find.byType(TextFormField), 'admin123');
-    await tester.tap(find.text('Verify & Unlock Wipe'));
+    await tester.tap(find.text('Check password'));
     await tester.pumpAndSettle();
     expect(find.text('Incorrect password.'), findsNothing);
-    expect(find.text('🗑  WIPE ALL INVENTORY DETAILS'), findsOneWidget);
+    expect(find.text('Wipe this stock pool'), findsOneWidget);
   });
 
   testWidgets('Doctor InventoryPage exposes Refresh action in empty state, AppBar, and toolbar', (tester) async {

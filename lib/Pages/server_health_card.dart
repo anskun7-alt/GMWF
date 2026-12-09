@@ -18,6 +18,7 @@ import 'package:path_provider/path_provider.dart';
 import '../services/local_storage_service.dart';
 import '../services/quota_service.dart';
 import '../services/sync_service.dart';
+import '../widgets/erp/office_erp.dart';
 
 class ServerHealthCard extends StatefulWidget {
   const ServerHealthCard({super.key, required this.connectedDesks});
@@ -100,29 +101,14 @@ class _ServerHealthCardState extends State<ServerHealthCard> {
 
   @override
   Widget build(BuildContext context) {
-    final fmt = DateFormat('dd MMM HH:mm:ss');
-    final t = Theme.of(context).textTheme;
-    Widget row(String k, String v) => Padding(
-          padding: const EdgeInsets.symmetric(vertical: 2),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            SizedBox(width: 150, child: Text(k, style: t.bodySmall)),
-            Expanded(child: Text(v, style: t.bodySmall?.copyWith(fontWeight: FontWeight.w600))),
-          ]),
-        );
-    return Card(
-      margin: const EdgeInsets.all(8),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Server health', style: t.titleSmall),
-          const SizedBox(height: 6),
-          row('Waiting to upload', '$_queue'),
-          row('Last upload', _lastUpload == null ? 'none since start' : fmt.format(_lastUpload!)),
-          row('Daily limit pause', _pausedUntil == null ? 'no' : 'until ${fmt.format(_pausedUntil!.toLocal())}'),
-          row('Connected desks', '$_desks'),
-          row('Last screen freeze', _lastStall),
-        ]),
-      ),
-    );
+    // Look of the 2026-12-09 server redesign: label / value rows of the Office ERP kit.
+    final fmt = DateFormat('dd-MM-yyyy, HH:mm:ss');
+    return OfficeErpFacts(title: 'Uploads and health', facts: [
+      ('Waiting to upload', '$_queue'),
+      ('Last upload', _lastUpload == null ? 'None since start' : fmt.format(_lastUpload!)),
+      ('Daily limit pause', _pausedUntil == null ? 'No' : 'Until ${fmt.format(_pausedUntil!.toLocal())}'),
+      ('Connected desks', '$_desks'),
+      ('Last screen freeze', _lastStall),
+    ]);
   }
 }

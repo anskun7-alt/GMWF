@@ -148,7 +148,7 @@ class _BiometricEngineViewState extends State<BiometricEngineView> {
     ]);
 
     final log = OfficeErpCard(
-      title: 'Engine log',
+      title: 'Reader service log',
       toolbar: Row(children: [
         Expanded(
           child: SizedBox(

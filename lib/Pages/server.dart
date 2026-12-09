@@ -29,7 +29,7 @@ import 'package:gmwf/services/branch_records.dart';
 import '../utils/ui_stall_monitor.dart';
 import '../services/branch_scope.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
-import 'package:gmwf_ui/gmwf_ui.dart' show GIcons;
+import 'package:gmwf_ui/gmwf_ui.dart' show GIcons, GFonts, GEmptyIllustrationKind;
 import '../widgets/lazy_indexed_stack.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -40,15 +40,12 @@ import 'package:gmwf/design/components/app_toast.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:intl/intl.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 
 import 'server_data_viewer.dart';
-import 'server_health_card.dart';
 import 'settings/biometric_device_manager_page.dart';
-import 'settings/python_terminal_screen.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
 import '../realtime/lan_server.dart';
@@ -100,18 +97,16 @@ import '../main.dart' show AuthHomeWrapper;
 import 'login_page.dart';
 import '../constants/navigator_key.dart';
 import '../services/offline_auth_service.dart';
-import '../widgets/nexus_server_dashboard/nexus_colors.dart';
-import '../widgets/nexus_server_dashboard/nexus_performance_chart.dart';
-import '../widgets/nexus_server_dashboard/nexus_devices_table.dart';
-import '../widgets/nexus_server_dashboard/nexus_top_header.dart';
-import '../widgets/nexus_server_dashboard/nexus_sidebar.dart';
-import '../widgets/nexus_server_dashboard/nexus_views.dart';
-import '../widgets/nexus_server_dashboard/nexus_more_views.dart';
-import '../widgets/nexus_server_dashboard/server_erp_views.dart';
-import '../widgets/nexus_server_dashboard/server_erp_theme.dart';
 import '../widgets/erp/office_erp.dart';
-import '../widgets/nexus_server_dashboard/server_theme.dart';
-import '../widgets/nexus_server_dashboard/server_theme_selector.dart';
+import '../widgets/gmwf_dialog.dart';
+import '../widgets/gmwf_empty_state.dart';
+import '../widgets/gmwf_select.dart';
+import '../widgets/lan_hardware_status_widget.dart';
+import '../widgets/server_screen/server_models.dart';
+import '../widgets/server_screen/server_overview_view.dart';
+import '../widgets/server_screen/server_settings_view.dart';
+import '../widgets/server_screen/server_shell.dart';
+import '../widgets/server_screen/server_views.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Connected client model
@@ -227,7 +222,9 @@ class _ServerDashboardWithSyncState
   bool _isAutoStarting  = false;
   bool _userStoppedServer = false;
   bool _isLoggingOut    = false;
-  int  _selectedTab     = 0;
+  ServerSection _section = ServerSection.overview;
+  /// Tab picked inside a section that merges several pages (Desks & staff, Network, Settings).
+  final Map<ServerSection, int> _subTab = {};
   String? _serverIp;
   DateTime? _startTime;
   final List<String> _activityLog = [];
@@ -249,7 +246,7 @@ class _ServerDashboardWithSyncState
   StreamSubscription? _healthSub;
   // [epoch ms, total LAN messages (in + out), total LAN bytes (in + out)] sampled every 5 s.
   final List<List<num>> _lanSamples = [];
-  final List<NexusTelemetryPoint> _telemetryHistory = [];
+  final List<ServerTelemetryPoint> _telemetryHistory = [];
   bool _isFirewallBannerDismissed = false;
   bool _isFirewallBannerExpanded = false;
 
@@ -351,65 +348,50 @@ class _ServerDashboardWithSyncState
             .toList();
         if (camp != null && !campIds.contains(camp)) camp = null;
         final tk = ctx.comfort;
-        return _ServerDialogShell(
+        final locked = _lockedBranch != null;
+        return GmwfDialog(
           icon: GIcons.location,
-          tone: tk.brand,
           title: 'Server location',
-          maxWidth: 440,
-          body: SizedBox(
-            width: double.infinity,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Which branch and camp does this server PC serve? Desks on this network connect to it as that branch.',
-                  style: TextStyle(color: tk.textSecondary, fontSize: 12.5),
-                ),
-                if (suggested != null && suggested != branch) ...[
-                  const SizedBox(height: 8),
-                  Text('Connected desks are from ${LocalStorageService.getBranchName(suggested)}.',
-                      style: TextStyle(color: tk.warning, fontSize: 12, fontWeight: FontWeight.w600)),
-                ],
-                const SizedBox(height: 14),
-                DropdownButtonFormField<String>(
-                  initialValue: branch,
-                  style: TextStyle(color: tk.textPrimary),
-                  decoration: InputDecoration(
-                    labelText: 'Branch',
-                    border: const OutlineInputBorder(),
-                    helperText: _lockedBranch != null
-                        ? 'Locked to the branch of the account signed in on this PC.'
-                        : null,
-                  ),
-                  items: branches
-                      .map((b) => DropdownMenuItem(value: b, child: Text(LocalStorageService.getBranchName(b))))
-                      .toList(),
-                  onChanged: _lockedBranch != null
-                      ? null
-                      : (v) => setD(() {
-                            branch = v ?? branch;
-                            camp = null;
-                          }),
-                ),
-                if (campIds.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String?>(
-                    initialValue: camp,
-                    style: TextStyle(color: tk.textPrimary),
-                    decoration: const InputDecoration(labelText: 'Camp', border: OutlineInputBorder()),
-                    items: [
-                      const DropdownMenuItem<String?>(value: null, child: Text('All camps')),
-                      ...campIds.map((id) => DropdownMenuItem<String?>(
-                            value: id,
-                            child: Text(CampSessionService.getCampLabel(id, branch)),
-                          )),
-                    ],
-                    onChanged: (v) => setD(() => camp = v),
-                  ),
-                ],
+          subtitle: 'Desks on this network connect to it as this branch',
+          maxWidth: 460,
+          body: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (suggested != null && suggested != branch) ...[
+                Text('Connected desks are from ${LocalStorageService.getBranchName(suggested)}.', style: GText.body2Bold(tk.warning)),
+                const SizedBox(height: Gsp.sp3),
               ],
-            ),
+              if (locked)
+                OfficeErpFacts(title: 'Branch', facts: [
+                  (LocalStorageService.getBranchName(branch), 'Locked to the branch of the account signed in on this PC'),
+                ])
+              else
+                GmwfSelect<String>(
+                  label: 'Branch',
+                  value: branch,
+                  expand: true,
+                  items: [for (final b in branches) GmwfSelectItem(b, LocalStorageService.getBranchName(b))],
+                  onChanged: (v) => setD(() {
+                    branch = v;
+                    camp = null;
+                  }),
+                ),
+              if (campIds.isNotEmpty) ...[
+                const SizedBox(height: Gsp.sp3),
+                // '' = all camps (the picker has no empty choice).
+                GmwfSelect<String>(
+                  label: 'Camp',
+                  value: camp ?? '',
+                  expand: true,
+                  items: [
+                    const GmwfSelectItem('', 'All camps'),
+                    for (final id in campIds) GmwfSelectItem(id, CampSessionService.getCampLabel(id, branch)),
+                  ],
+                  onChanged: (v) => setD(() => camp = v.isEmpty ? null : v),
+                ),
+              ],
+            ],
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
@@ -455,23 +437,24 @@ class _ServerDashboardWithSyncState
                 ? e.key
                 : '${e.key} (${LocalStorageService.getBranchName(e.value.branch)})')
             .join(', ');
+        final c = context.comfort;
         return Container(
           width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
+          padding: const EdgeInsets.symmetric(horizontal: Gsp.sp4, vertical: Gsp.sp2 + 2),
           decoration: BoxDecoration(
-            color: NexusColors.errorMuted,
-            border: Border(bottom: BorderSide(color: NexusColors.errorBorder)),
+            color: c.dangerBg,
+            border: Border(bottom: BorderSide(color: c.danger.withValues(alpha: 0.4))),
           ),
           child: Row(
             children: [
-              Icon(Icons.dns_rounded, color: NexusColors.error, size: 20),
-              const SizedBox(width: 12),
+              Icon(GIcons.server, color: c.danger, size: 20),
+              const SizedBox(width: Gsp.sp3),
               Expanded(
                 child: Text(
                   'Another GMWF server is running on this network: $list. '
                   'Desks will split between the two servers and tokens will go missing. '
                   'Keep only ONE server — close GMWF (or stop the server) on the other PC.',
-                  style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w600, color: NexusColors.textMain),
+                  style: GText.body2Bold(c.textPrimary),
                 ),
               ),
             ],
@@ -667,7 +650,7 @@ class _ServerDashboardWithSyncState
       if (mounted) {
         // Only real CPU readings go on the chart (the first sample only sets the baseline).
         if (snap.cpuKnown) {
-          _telemetryHistory.add(NexusTelemetryPoint(
+          _telemetryHistory.add(ServerTelemetryPoint(
             timestamp: snap.timestamp,
             cpuPercent: snap.cpuPercent,
             ramPercent: snap.ramPercent,
@@ -1306,7 +1289,7 @@ exit 0
                     clients > 0
                         ? 'LAN Catch-Up Complete: Pushed $entries tokens, $stock stock items, $requests requests to $clients workstation(s).'
                         : 'Catch-Up Complete: Server cache reset. Synced with Cloud Firestore.',
-                    style: GoogleFonts.inter(fontWeight: FontWeight.w600, fontSize: 13),
+                    style: GText.body2Bold(context.comfort.onBrand),
                   ),
                 ),
               ],
@@ -1333,10 +1316,11 @@ exit 0
 
   void _showQueueManagementDialog() {
     if (_syncManager == null) {
-      _showError('Server is not running');
+      _showError('Start the server first: the upload queue belongs to the running server.');
       return;
     }
 
+    // Redesign 2026-12-09: shared GmwfDialog; same queue actions as before.
     showDialog(
       context: context,
       builder: (ctx) {
@@ -1346,246 +1330,123 @@ exit 0
             final total = _syncManager!.queueSize;
             final breakdown = _syncManager!.getQueueBreakdown();
 
-            return Dialog(
-              insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-              clipBehavior: Clip.antiAlias,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 640),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-              // Header
-              Container(
-                padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
-                decoration: BoxDecoration(
-                  border: Border(bottom: BorderSide(color: tk.border)),
-                ),
-                child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+            Future<void> optimize() async {
+              final removed = await _syncManager!.purgeInvalidQueue(force: true);
+              if (!mounted) return;
+              _addLog('🧹 Auto-compacted & cleaned $removed stale/redundant items from sync queue');
+              try {
+                setDialogState(() {});
+              } catch (e, st) { logQuiet(e, st, 'server#18'); } // dialog closed while the purge ran
+              setState(() => _syncQueueSize = _syncManager!.queueSize);
+              _showSuccess('Queue tidied. Items left: ${_syncManager!.queueSize}');
+            }
+
+            Future<void> clearFlooded() async {
+              final confirm = await confirmGmwf(
+                ctx,
+                title: 'Clear stuck items?',
+                message: 'This removes:\n'
+                    '• items that failed 5 times or more (kept in the dead-letter list)\n'
+                    '• attendance items older than 24 hours\n'
+                    '• heartbeat / ping items\n'
+                    '• items that failed 3 times and are older than 12 hours\n'
+                    '• empty items\n\n'
+                    'Real records that are not uploaded yet stay in the queue.',
+                confirmLabel: 'Clear stuck items',
+                danger: true,
+              );
+              if (!confirm || !mounted) return;
+              final removed = await _syncManager!.clearFloodedQueueEntries();
+              _addLog('🔥 Flood-cleared $removed stale/redundant items. Queue: ${_syncManager!.queueSize} remaining');
+              if (mounted) {
+                try {
+                  setDialogState(() {});
+                } catch (e, st) { logQuiet(e, st, 'server#18b'); }
+                setState(() => _syncQueueSize = _syncManager!.queueSize);
+                _showSuccess('Removed $removed items. Left: ${_syncManager!.queueSize}');
+              }
+            }
+
+            return GmwfDialog(
+              icon: GIcons.upload,
+              title: 'Upload queue',
+              subtitle: 'Records of this server that still have to reach the cloud',
+              maxWidth: 620,
+              body: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Container(
-                    width: 32,
-                    height: 32,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: tk.brand.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(8),
+                  OfficeErpStatStrip([
+                    OfficeErpStat(
+                      label: 'Waiting to upload',
+                      value: '$total',
+                      color: total > 0 ? tk.warning : tk.success,
+                      icon: GIcons.upload,
                     ),
-                    child: Icon(Icons.auto_awesome, color: tk.brand, size: 18),
+                    OfficeErpStat(label: 'Kinds of record', value: '${breakdown.length}', icon: GIcons.layers),
+                  ]),
+                  const SizedBox(height: Gsp.sp3),
+                  Text(
+                    'Heartbeats are dropped and repeated token updates are joined into the newest one by themselves.',
+                    style: GText.caption(tk.textMuted),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Autonomous Sync Engine',
-                          style: Theme.of(dialogCtx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: tk.textPrimary),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          'Zero-maintenance background synchronization & self-healing',
-                          style: TextStyle(fontSize: 12, color: tk.textSecondary),
-                        ),
-                      ],
+                  const SizedBox(height: Gsp.sp3),
+                  if (breakdown.isEmpty)
+                    const GmwfEmptyState(
+                      illustration: GEmptyIllustrationKind.general,
+                      title: 'Everything is uploaded',
+                      compact: true,
+                    )
+                  else
+                    Container(
+                      constraints: const BoxConstraints(maxHeight: 220),
+                      decoration: BoxDecoration(borderRadius: Gr.input, border: Border.all(color: tk.border)),
+                      child: ListView.builder(
+                        shrinkWrap: true,
+                        itemCount: breakdown.length,
+                        itemBuilder: (_, i) {
+                          final e = breakdown.entries.elementAt(i);
+                          return Container(
+                            padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),
+                            decoration: BoxDecoration(border: i == 0 ? null : Border(top: BorderSide(color: tk.border))),
+                            child: Row(children: [
+                              Expanded(
+                                child: Text(e.key, overflow: TextOverflow.ellipsis, style: GFonts.mono(size: 12, color: tk.textPrimary)),
+                              ),
+                              const SizedBox(width: Gsp.sp3),
+                              Text('${e.value}', style: GText.body2Bold(tk.textPrimary)),
+                            ]),
+                          );
+                        },
+                      ),
                     ),
-                  ),
-                  IconButton(
-                    onPressed: () => Navigator.of(ctx).pop(),
-                    icon: Icon(Icons.close_rounded, color: tk.textSecondary),
-                  ),
+                  const SizedBox(height: Gsp.sp3),
+                  Wrap(spacing: Gsp.sp2, runSpacing: Gsp.sp2, children: [
+                    OutlinedButton.icon(
+                      icon: const Icon(GIcons.maintenance, size: 16),
+                      label: const Text('Tidy the queue'),
+                      onPressed: optimize,
+                    ),
+                    OutlinedButton.icon(
+                      icon: Icon(GIcons.delete, size: 16, color: tk.danger),
+                      label: Text('Clear stuck items', style: TextStyle(color: tk.danger)),
+                      onPressed: clearFlooded,
+                    ),
+                  ]),
                 ],
               ),
-              ),
-              // Body
-              Flexible(
-                child: SingleChildScrollView(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Autonomous engine status banner
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: tk.success.withValues(alpha: 0.10),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: tk.success.withValues(alpha: 0.35)),
-                      ),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Icon(Icons.verified_user_rounded, color: tk.success, size: 18),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Smart Auto-Healing Active',
-                                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12, color: tk.textPrimary),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  'Heartbeats and noise are automatically dropped. Duplicate token updates are auto-compacted into the latest state without manual intervention.',
-                                  style: TextStyle(fontSize: 12, height: 1.4, color: tk.textSecondary),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Expanded(
-                            child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('Queued For Cloud Sync:', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: tk.textPrimary)),
-                              Text('Legitimate offline operations buffered for Firestore', style: TextStyle(fontSize: 12, color: tk.textSecondary)),
-                            ],
-                          ),
-                          ),
-                          const SizedBox(width: 12),
-                          Text('$total items', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: total > 0 ? tk.info : tk.success)),
-                        ],
-                    ),
-                    const SizedBox(height: 16),
-                    Text('Buffered Operations Breakdown:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: tk.textSecondary)),
-                    const SizedBox(height: 4),
-                    if (breakdown.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                        child: Row(
-                          children: [
-                            Icon(Icons.check_circle_rounded, color: tk.success, size: 16),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text('All local operations are synchronized with the cloud.', style: TextStyle(fontSize: 13, color: tk.textSecondary)),
-                            ),
-                          ],
-                        ),
-                      )
-                    else
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(maxHeight: 180),
-                        child: ListView(
-                          shrinkWrap: true,
-                          children: breakdown.entries.map((e) {
-                            return Container(
-                              padding: const EdgeInsets.symmetric(vertical: 7),
-                              decoration: BoxDecoration(
-                                border: Border(bottom: BorderSide(color: tk.border)),
-                              ),
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                        e.key,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: GoogleFonts.firaCode(fontSize: 12, color: tk.textPrimary),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Text('${e.value}', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: tk.textPrimary)),
-                                ],
-                              ),
-                            );
-                          }).toList(),
-                        ),
-                      ),
-                  ],
-                ),
-                ),
-              ),
-              // Footer
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                decoration: BoxDecoration(
-                  border: Border(top: BorderSide(color: tk.border)),
-                ),
-                child: Wrap(
-                alignment: WrapAlignment.end,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                TextButton.icon(
-                  icon: const Icon(Icons.auto_fix_high_rounded, size: 16),
-                  label: const Text('Auto-Optimize Queue'),
-                  onPressed: () async {
-                    final removed = await _syncManager!.purgeInvalidQueue(force: true);
-                    if (!mounted) return;
-                    _addLog('🧹 Auto-compacted & cleaned $removed stale/redundant items from sync queue');
-                    try {
-                      setDialogState(() {});
-                    } catch (e, st) { logQuiet(e, st, 'server#18'); } // dialog closed while the purge ran
-                    setState(() => _syncQueueSize = _syncManager!.queueSize);
-                    _showSuccess('Queue optimized. Clean queue size: ${_syncManager!.queueSize}');
-                  },
-                ),
-                TextButton.icon(
-                  icon: const Icon(Icons.local_fire_department_rounded, size: 16),
-                  label: const Text('Clear Flooded Queue'),
-                  style: TextButton.styleFrom(foregroundColor: tk.danger),
-                  onPressed: () async {
-                    final confirm = await showDialog<bool>(
-                      context: ctx,
-                      builder: (c) => _ServerDialogShell(
-                        icon: GIcons.warning,
-                        tone: c.comfort.warning,
-                        title: 'Clear Flooded Queue?',
-                        body: Text(
-                          'This will remove:\n'
-                          '  • Items with ≥5 failed attempts (→ dead letter)\n'
-                          '  • Attendance records older than 24h\n'
-                          '  • All heartbeat/ping entries\n'
-                          '  • Failed items with ≥3 retries older than 12h\n'
-                          '  • Phantom items with no data\n\n'
-                          'Legitimate unsynced records are kept safe.',
-                          style: TextStyle(fontSize: 13, color: c.comfort.textSecondary),
-                        ),
-                        actions: [
-                          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-                          FilledButton(
-                            style: FilledButton.styleFrom(backgroundColor: c.comfort.danger, foregroundColor: c.comfort.onBrand),
-                            onPressed: () => Navigator.pop(c, true),
-                            child: const Text('Clear Flooded'),
-                          ),
-                        ],
-                      ),
-                    );
-                    if (confirm != true || !mounted) return;
-                    final removed = await _syncManager!.clearFloodedQueueEntries();
-                    _addLog('🔥 Flood-cleared $removed stale/redundant items. Queue: ${_syncManager!.queueSize} remaining');
-                    if (mounted) {
-                      setDialogState(() {});
-                      setState(() => _syncQueueSize = _syncManager!.queueSize);
-                      _showSuccess('Flood cleared: $removed items removed. Remaining: ${_syncManager!.queueSize}');
-                    }
-                  },
-                ),
-                TextButton(
-                  onPressed: () => Navigator.of(ctx).pop(),
-                  child: const Text('Close'),
-                ),
+              actions: [
                 OutlinedButton.icon(
-                  icon: const Icon(Icons.bolt_rounded, size: 16),
-                  label: const Text('Catch-Up LAN Devices'),
+                  icon: const Icon(GIcons.sync, size: 16),
+                  label: const Text('Check desks'),
                   onPressed: () async {
                     Navigator.of(ctx).pop();
                     await _triggerCatchUpAndFixMismatch();
                   },
                 ),
                 FilledButton.icon(
-                  icon: const Icon(Icons.cloud_upload_outlined, size: 16),
-                  label: const Text('Force Cloud Sync'),
+                  icon: const Icon(GIcons.upload, size: 16),
+                  label: const Text('Send uploads now'),
                   onPressed: () async {
                     _addLog('🚀 Triggered Cloud Sync from Queue Manager');
                     Navigator.of(ctx).pop();
@@ -1593,11 +1454,6 @@ exit 0
                   },
                 ),
               ],
-                ),
-              ),
-                  ],
-                ),
-              ),
             );
           },
         );
@@ -1803,126 +1659,112 @@ exit 0
     if (kIsWeb) return _buildWebUnsupportedMessage();
     if (!_isAuthenticated) return _buildNotAuthenticatedMessage();
 
-    final (breadcrumbSection, breadcrumbPage) = _getBreadcrumbs();
     final snap = SystemMetricsService().currentSnapshot;
     final staffCount = _connectedClients.values.map((c) => c.username).where((u) => u != null && u.isNotEmpty).toSet().length;
+    final c = context.comfort;
+    final width = MediaQuery.sizeOf(context).width;
+    final drawerMode = width < 720;
+    final collapsed = width < 1100;
+    final branchLabel = _resolveBranchAndCampDisplay();
+    final tabs = _sectionTabs();
+    final logWarnings = _activityLog.where((l) {
+      final t = ServerLogLine.parse(l).type;
+      return t == ServerLogType.warn || t == ServerLogType.error;
+    }).length;
 
-    return ListenableBuilder(
-      listenable: ServerThemeController.instance,
-      builder: (context, _) {
-        return Scaffold(
-          backgroundColor: NexusColors.mainBg,
-          body: Row(
-            children: [
-              // ── 1. Fixed Dark Sidebar (260px) ──────────────────────────────────
-              NexusSidebar(
-                selectedIndex: _selectedTab,
-                onSelectTab: (idx) => setState(() => _selectedTab = idx),
-                isRunning: _isRunning,
-                serverIp: _serverIp ?? '127.0.0.1',
-                port: AppNetwork.websocketPort,
-                connectedDevicesCount: _connectedClients.length,
-                activeUsersCount: staffCount > 0 ? staffCount : (_isRunning ? 1 : 0),
-                pendingEventsCount: _syncQueueSize,
-                cpuLoadPercent: snap.cpuPercent,
-                adminName: 'Server Control Panel',
-                onToggleServer: _isRunning ? _stopServer : _startServer,
-                onCatchUp: _isRunning ? _triggerCatchUpAndFixMismatch : null,
-                onCloudSync: _isOnline ? _manualSync : null,
-                isCatchingUp: _isCatchingUp,
-                isSyncing: _isManualSyncing,
-              ),
-
-              // ── 2. Main Content Canvas ──────────────────────────────────────────
-              Expanded(
-                child: Column(
-                  children: [
-                    // Top Navigation Bar
-                    NexusTopHeader(
-                      breadcrumbSection: breadcrumbSection,
-                      breadcrumbPage: breadcrumbPage,
-                      isRunning: _isRunning,
-                      isOnline: _isOnline,
-                      syncedToday: _syncedToday,
-                      queueSize: _syncQueueSize,
-                      isCatchingUp: _isCatchingUp,
-                      isSyncing: _isManualSyncing,
-                      onRefresh: () {
-                        _manualSync();
-                        SystemMetricsService().startMonitoring();
-                        setState(() {});
-                      },
-                      onCatchUp: _isRunning ? _triggerCatchUpAndFixMismatch : null,
-                      onCloudSync: _isOnline ? _manualSync : null,
-                      onOpenQueueDialog: _showQueueManagementDialog,
-                      adminName: 'Server Control Panel',
-                      branchDisplay: _resolveBranchAndCampDisplay(),
-                      onLocationTap: _showServerLocationDialog,
-                      onLogout: () => _showLogoutDialog(context),
-                      locationWarning: _locationMismatch
-                          ? 'Desks on this network are from ' + LocalStorageService.getBranchName(_desksBranchFamily() ?? '') + ' — click to set this server\'s location'
-                          : (!_hasSiteLocation ? 'Location taken from the logged-in account — click to confirm' : null),
-                    ),
-
-                    // Another GMWF server on this network splits the desks between two servers.
-                    _buildOtherServerAlert(),
-
-                    // Content View for Selected Navigation Tab (Truly Lazy Initialized)
-                    Expanded(
-                      child: Container(
-                        color: NexusColors.mainBg,
-                        // The top bar above already shows the page title, so the
-                        // Office ERP pages below show only their tabs and actions.
-                        // Pages inside use the server theme's colours (Midnight Plum /
-                        // Nexus Core) through gmwf_ui, so they match the sidebar.
-                        child: Theme(
-                         data: serverErpTheme(ServerThemeController.instance.currentTokens),
-                         child: OfficeErpOuterHeader(
-                         child: LazyIndexedStack(
-                          index: _selectedTab,
-                          children: [
-                            _buildNexusOverviewView(), // Tab 0: Overview
-                            DepartmentActivityWidget(branchId: _serverBranch), // Tab 1: Department Activity
-                            _buildNexusDevicesView(),  // Tab 2: Connected Devices
-                            _buildNexusUsersView(),    // Tab 3: Users & Sessions
-                            BiometricDeviceManagerPage( // Tab 4: Biometrics
-                              branchId: _serverBranch,
-                              isEmbedded: true,
-                              onBack: null,
-                            ),
-                            PythonTerminalScreen(      // Tab 5: Python Sync Engine
-                              isEmbedded: true,
-                              onBack: null,
-                            ),
-                            _buildNexusResourcesView(),// Tab 6: Resource Monitoring
-                            _buildNexusLogsView(),     // Tab 7: System Logs
-                            _buildNexusNetworkView(),  // Tab 8: Network & Interfaces
-                            MultiServerControlWidget(  // Tab 9: Multi-Server Mesh
-                              branchId: _serverBranch,
-                              onTriggerSync: _manualSync,
-                            ),
-                            ServerDataViewer(branchId: _serverBranch, isEmbedded: true), // Tab 10: Data Vault
-                            _buildNexusSettingsView(), // Tab 11: Settings (firewall is under Network & Interfaces)
-                          ],
-                         ),
-                         ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
+    // Redesign 2026-12-09: the app's own sidebar + home-shell top bar; colours follow the
+    // signed-in user's theme (no separate server theme).
+    Widget sidebar({required bool inDrawer}) => ServerSidebar(
+          selected: _section,
+          onSelect: (s) {
+            if (inDrawer) _serverScaffoldKey.currentState?.closeDrawer();
+            setState(() => _section = s);
+          },
+          collapsed: inDrawer ? false : collapsed,
+          branchLabel: branchLabel,
+          version: 'v${AutoUpdateService.currentVersion}',
+          isRunning: _isRunning,
+          serverAddress: '${_serverIp ?? '127.0.0.1'}:${AppNetwork.websocketPort}',
+          onToggleServer: _isRunning ? _stopServer : _startServer,
+          deskCount: _connectedClients.length,
+          logWarnings: logWarnings,
         );
-      },
+
+    final page = Column(
+      children: [
+        ServerTopBar(
+          title: _section.label,
+          subtitle: '$branchLabel · ${_section.blurb}',
+          branchLabel: branchLabel,
+          branchWarning: _locationMismatch
+              ? 'Desks on this network are from ${LocalStorageService.getBranchName(_desksBranchFamily() ?? '')}. Click to check this server\'s location.'
+              : (!_hasSiteLocation ? 'Location taken from the signed-in account. Click to confirm it.' : null),
+          onBranchTap: _showServerLocationDialog,
+          queueSize: _syncQueueSize,
+          isOnline: _isOnline,
+          isSyncing: _isManualSyncing,
+          isCatchingUp: _isCatchingUp,
+          onOpenQueue: _showQueueManagementDialog,
+          onSendNow: _isOnline ? _manualSync : null,
+          onCheckDesks: _isRunning ? _triggerCatchUpAndFixMismatch : null,
+          onLogout: () => _showLogoutDialog(context),
+          onMenu: drawerMode ? () => _serverScaffoldKey.currentState?.openDrawer() : null,
+          tabs: tabs == null
+              ? null
+              : OfficeErpTabs(
+                  labels: tabs.$1,
+                  icons: tabs.$2,
+                  selected: _subTab[_section] ?? 0,
+                  onChanged: (i) => setState(() => _subTab[_section] = i),
+                ),
+        ),
+
+        // Another GMWF server on this network splits the desks between two servers.
+        _buildOtherServerAlert(),
+
+        // The top bar shows the page title, so the Office ERP pages below show only
+        // their tabs, filters and actions (OfficeErpOuterHeader).
+        Expanded(
+          child: OfficeErpOuterHeader(
+            child: LazyIndexedStack(
+              index: _section.index,
+              children: [
+                _buildOverviewView(snap, staffCount),
+                _buildDesksSection(),
+                BiometricDeviceManagerPage(branchId: _serverBranch, isEmbedded: true),
+                _buildNetworkSection(),
+                ServerDataViewer(branchId: _serverBranch, isEmbedded: true),
+                ServerActivityLog(rawLogs: _activityLog, onClearLogs: () => setState(() => _activityLog.clear())),
+                _buildSettingsSection(branchLabel),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+
+    if (drawerMode) {
+      return Scaffold(
+        key: _serverScaffoldKey,
+        backgroundColor: c.background,
+        // The sidebar paints its own background.
+        drawer: Drawer(width: 288, child: sidebar(inDrawer: true)),
+        body: SafeArea(child: page),
+      );
+    }
+    return Scaffold(
+      key: _serverScaffoldKey,
+      backgroundColor: c.background,
+      body: Row(children: [sidebar(inDrawer: false), Expanded(child: page)]),
     );
   }
 
-  // ── Nexus Dashboard View Helpers ───────────────────────────────────────────
-  List<NexusDeviceItem> _buildNexusDeviceItems() {
+  // ── Server screen pages ────────────────────────────────────────────────────
+  final GlobalKey<ScaffoldState> _serverScaffoldKey = GlobalKey<ScaffoldState>();
+
+  List<ServerDeskItem> _buildDeskItems() {
     return _connectedClients.values.map((c) {
-      return NexusDeviceItem(
+      return ServerDeskItem(
         id: c.socketId,
         name: c.username?.isNotEmpty == true ? c.username! : c.displayName,
         role: c.role,
@@ -1935,23 +1777,16 @@ exit 0
     }).toList();
   }
 
-  (String, String) _getBreadcrumbs() {
-    return switch (_selectedTab) {
-      0 => ('Workspace', 'Overview'),
-      1 => ('Workspace', 'Department Activity'),
-      2 => ('Workspace', 'Connected Devices'),
-      3 => ('Workspace', 'Users & Sessions'),
-      4 => ('Engines & Hardware', 'Biometric Devices'),
-      5 => ('Engines & Hardware', 'Python Sync Engine'),
-      6 => ('Observability', 'Resource Monitoring'),
-      7 => ('Observability', 'System Logs'),
-      8 => ('Observability', 'Network & Interfaces'),
-      9 => ('Storage & Clustering', 'Multi-Server Mesh'),
-      10 => ('Storage & Clustering', 'Data Vault'),
-      11 => ('System', 'Settings'),
-      _ => ('Workspace', 'Overview'),
-    };
-  }
+  /// Tabs shown in the top bar for the sections that merge several pages.
+  (List<String>, List<IconData>)? _sectionTabs() => switch (_section) {
+        ServerSection.desks => (
+            const ['Desks', 'Staff', 'By department', 'Other LAN devices'],
+            const [GIcons.desktop, GIcons.users, GIcons.office, GIcons.network],
+          ),
+        ServerSection.network => (const ['This server', 'Server PCs'], const [GIcons.server, GIcons.layers]),
+        ServerSection.settings => (ServerSettingsView.tabLabels, ServerSettingsView.tabIcons),
+        _ => null,
+      };
 
   void _openStressTestDirectly() {
     final server = _server;
@@ -1967,37 +1802,20 @@ exit 0
   }
 
   Future<void> _runDatabaseRepairSuite() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => _ServerDialogShell(
-        icon: Icons.healing_rounded,
-        tone: ctx.comfort.brand,
-        title: 'Database Repair & Deduplication',
-        maxWidth: 520,
-        body: Text(
-          'This will execute the following automated maintenance repairs:\n\n'
-          '• Deduplicate & purge bloated sync queue items\n'
-          '• Flatten nested prescription records\n'
-          '• Heal and restore missing patient CNICs & remove phantom tokens\n'
-          '• Compact local Hive database caches on disk\n\n'
-          'All operations run safely in the background with zero data loss.',
-          style: TextStyle(fontSize: 13, color: ctx.comfort.textSecondary, height: 1.4),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton.icon(
-            onPressed: () => Navigator.pop(ctx, true),
-            icon: const Icon(Icons.check_circle_outline_rounded, size: 16),
-            label: const Text('Run Repairs Now'),
-          ),
-        ],
-      ),
+    final confirmed = await confirmGmwf(
+      context,
+      icon: GIcons.maintenance,
+      title: 'Repair data?',
+      message: 'This runs, in the background:\n\n'
+          '• removes repeated items from the upload queue\n'
+          '• flattens nested prescription records\n'
+          '• restores missing patient CNICs and removes empty tokens\n'
+          '• compacts the local storage on disk\n\n'
+          'Desks can keep working while it runs.',
+      confirmLabel: 'Repair now',
     );
 
-    if (confirmed == true && mounted) {
+    if (confirmed && mounted) {
       AppToast.showSnackBar(context, const SnackBar(content: Text('⏳ Running database repair suite in background...'), duration: Duration(seconds: 2)));
       final purged = await LocalStorageService.purgeBloatedSyncQueue(force: true);
       final flattened = await LocalStorageService.healNestedPrescriptions();
@@ -2020,116 +1838,94 @@ exit 0
     }
   }
 
-  Widget _buildNexusOverviewView() {
-    final snap = SystemMetricsService().currentSnapshot;
-    final devices = _buildNexusDeviceItems();
-    final onlineCount = devices.where((d) => DateTime.now().difference(d.lastActive).inMinutes < 2).length;
-    final staffUsersCount = _connectedClients.values.map((c) => c.username).where((u) => u != null && u.isNotEmpty).toSet().length;
+  Widget _buildOverviewView(SystemSnapshot snap, int staffCount) {
     final showFirewall = !kIsWeb && io.Platform.isWindows && _firewallBlocked && !_isFirewallBannerDismissed;
-
-    final overview = NexusOverviewView(
-      totalDevices: devices.length,
-      onlineDevices: onlineCount,
-      activeUsers: staffUsersCount > 0 ? staffUsersCount : (_isRunning ? 1 : 0),
-      branchDisplay: _resolveBranchAndCampDisplay(),
-      cpuPercent: snap.cpuPercent,
-      cpuKnown: snap.cpuKnown,
-      cpuStatus: snap.cpuStatus,
-      ramPercent: snap.ramPercent,
-      ramKnown: snap.ramKnown,
-      usedRamGb: snap.usedRamGb,
-      totalRamGb: snap.totalRamGb,
-      appProcessRamMb: snap.appProcessRamMb,
-      diskPercent: snap.diskPercent,
-      diskKnown: snap.diskKnown,
-      usedDiskGb: snap.usedDiskGb,
-      totalDiskGb: snap.totalDiskGb,
-      diskDrive: snap.diskDrive,
+    return ServerOverviewView(
+      isRunning: _isRunning,
+      load: ServerPcLoad(
+        cpuPercent: snap.cpuPercent,
+        cpuKnown: snap.cpuKnown,
+        cpuStatus: snap.cpuStatus,
+        ramPercent: snap.ramPercent,
+        ramKnown: snap.ramKnown,
+        usedRamGb: snap.usedRamGb,
+        totalRamGb: snap.totalRamGb,
+        appProcessRamMb: snap.appProcessRamMb,
+        diskPercent: snap.diskPercent,
+        diskKnown: snap.diskKnown,
+        usedDiskGb: snap.usedDiskGb,
+        totalDiskGb: snap.totalDiskGb,
+        diskDrive: snap.diskDrive,
+      ),
       lanThroughput: _lanStats().text,
-      telemetryHistory: _telemetryHistory,
-      devices: devices,
+      telemetry: _telemetryHistory,
+      devices: _buildDeskItems(),
+      staffCount: staffCount,
       rawLogs: _activityLog,
+      queueSize: _syncQueueSize,
+      connectedDesks: () => _connectedClients.length,
       firewallMissing: showFirewall,
       onFixFirewall: _openFirewallPort,
-      onTriggerCatchUp: _manualSync,
-      onRepairDatabase: _runDatabaseRepairSuite,
-      onStressTest: _openStressTestDirectly,
-      onOpenQueueDialog: _showQueueManagementDialog,
-      queuedSyncCount: _syncQueueSize,
-      onRefresh: () {
-        _manualSync();
-        SystemMetricsService().startMonitoring();
-        setState(() {});
-      },
-      onViewAllDevices: () => setState(() => _selectedTab = 2),
-      onViewAllLogs: () => setState(() => _selectedTab = 7),
-    );
-    return Column(children: [
-      ServerHealthCard(connectedDesks: () => _connectedClients.length),
-      Expanded(child: overview),
-    ]);
-  }
-
-  Widget _buildNexusDevicesView() {
-    final devices = _buildNexusDeviceItems();
-    return ServerDevicesView(devices: devices);
-  }
-
-  Widget _buildNexusUsersView() {
-    final devices = _buildNexusDeviceItems();
-    // Department activity has its own tab (1); it is no longer repeated here.
-    return ServerUsersView(
-      devices: devices,
-      branchDisplay: _resolveBranchAndCampDisplay(),
+      onOpenQueue: _showQueueManagementDialog,
+      onSeeDesks: () => setState(() {
+        _section = ServerSection.desks;
+        _subTab[ServerSection.desks] = 0;
+      }),
+      onSeeLog: () => setState(() => _section = ServerSection.log),
+      onRepair: _runDatabaseRepairSuite,
+      onSpeedTest: _openStressTestDirectly,
+      onStartServer: _isRunning ? null : _startServer,
     );
   }
 
-  Widget _buildNexusResourcesView() {
-    final snap = SystemMetricsService().currentSnapshot;
-    return ServerResourcesView(
-      cpuPercent: snap.cpuPercent,
-      cpuKnown: snap.cpuKnown,
-      cpuStatus: snap.cpuStatus,
-      ramPercent: snap.ramPercent,
-      ramKnown: snap.ramKnown,
-      usedRamGb: snap.usedRamGb,
-      totalRamGb: snap.totalRamGb,
-      appProcessRamMb: snap.appProcessRamMb,
-      diskPercent: snap.diskPercent,
-      diskKnown: snap.diskKnown,
-      usedDiskGb: snap.usedDiskGb,
-      totalDiskGb: snap.totalDiskGb,
-      diskDrive: snap.diskDrive,
-      lanThroughput: _lanStats().text,
+  /// Desks & staff: Desks · Staff · By department · Other LAN devices (tabs in the top bar).
+  Widget _buildDesksSection() {
+    final devices = _buildDeskItems();
+    return LazyIndexedStack(
+      index: (_subTab[ServerSection.desks] ?? 0).clamp(0, 3),
+      children: [
+        ServerDesksView(devices: devices),
+        ServerStaffView(devices: devices, branchDisplay: _resolveBranchAndCampDisplay()),
+        DepartmentActivityWidget(branchId: _serverBranch),
+        const OfficeErpPage(title: 'Other LAN devices', icon: GIcons.network, child: LanHardwareStatusWidget()),
+      ],
     );
   }
 
-  Widget _buildNexusLogsView() {
-    return ServerLogsView(
-      rawLogs: _activityLog,
-      onClearLogs: () {
-        setState(() => _activityLog.clear());
-      },
-    );
-  }
-
-  Widget _buildNexusNetworkView() {
+  /// Network: This server · Server PCs.
+  Widget _buildNetworkSection() {
     final showFirewall = !kIsWeb && io.Platform.isWindows && _firewallBlocked && !_isFirewallBannerDismissed;
-    return ServerNetworkView(
-      serverIp: _serverIp ?? '127.0.0.1',
-      port: AppNetwork.websocketPort,
-      lanThroughput: _lanStats().text,
-      connectedClientsCount: _connectedClients.length,
-      otherServers: _otherServers,
-      firewallMissing: showFirewall,
-      onFixFirewall: _openFirewallPort,
+    return LazyIndexedStack(
+      index: (_subTab[ServerSection.network] ?? 0).clamp(0, 1),
+      children: [
+        ServerNetworkView(
+          serverIp: _serverIp ?? '127.0.0.1',
+          port: AppNetwork.websocketPort,
+          lanThroughput: _lanStats().text,
+          connectedClientsCount: _connectedClients.length,
+          otherServers: _otherServers,
+          firewallMissing: showFirewall,
+          onFixFirewall: _openFirewallPort,
+        ),
+        MultiServerControlWidget(branchId: _serverBranch, onTriggerSync: _manualSync),
+      ],
     );
   }
 
-  Widget _buildNexusSettingsView() {
-    // Multi-server mesh, biometric devices, Python engine and data vault each have
-    // their own sidebar tab, so Settings no longer repeats them as sub-tabs.
-    return NexusSettingsView(branchId: _serverBranch);
+  /// Settings: Appearance · Server location · Stock wipe.
+  Widget _buildSettingsSection(String branchLabel) {
+    return ServerSettingsView(
+      tab: (_subTab[ServerSection.settings] ?? 0).clamp(0, 2),
+      branchId: _serverBranch,
+      branchLabel: branchLabel,
+      locationSource: _lockedBranch != null
+          ? 'The account signed in on this PC (the branch cannot change; the camp can)'
+          : (_readSetting(_siteBranchKey) != null ? 'Set on this PC' : 'The signed-in account (not confirmed yet)'),
+      locationWarning: _locationMismatch
+          ? 'Desks on this network are from ${LocalStorageService.getBranchName(_desksBranchFamily() ?? '')}.'
+          : null,
+      onChangeLocation: _showServerLocationDialog,
+    );
   }
 
   /// How many connected devices per role group (devices with several roles count in each).
@@ -2375,101 +2171,6 @@ class _ServerNoticePage extends StatelessWidget {
               ),
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Dialog shell of `lib/pages/office/offboard_dialog.dart`: icon tile + title +
-/// close in a bordered header, scrolling body, bordered footer with
-/// the buttons at the end. Colours come from the active theme only.
-class _ServerDialogShell extends StatelessWidget {
-  final IconData icon;
-  final Color tone;
-  final String title;
-  final Widget body;
-  final List<Widget> actions;
-  final double maxWidth;
-
-  const _ServerDialogShell({
-    required this.icon,
-    required this.tone,
-    required this.title,
-    required this.body,
-    required this.actions,
-    this.maxWidth = 460,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.comfort;
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      clipBehavior: Clip.antiAlias,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: maxWidth),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 12, 14),
-              decoration: BoxDecoration(
-                border: Border(bottom: BorderSide(color: c.border)),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    width: 32,
-                    height: 32,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: tone.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Icon(icon, color: tone, size: 18),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          title,
-                          style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: () => Navigator.pop(context),
-                    icon: Icon(GIcons.close, color: c.textSecondary),
-                  ),
-                ],
-              ),
-            ),
-            Flexible(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(20),
-                child: body,
-              ),
-            ),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-              decoration: BoxDecoration(
-                border: Border(top: BorderSide(color: c.border)),
-              ),
-              child: Wrap(
-                alignment: WrapAlignment.end,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 12,
-                runSpacing: 8,
-                children: actions,
-              ),
-            ),
-          ],
         ),
       ),
     );
