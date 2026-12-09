@@ -9,9 +9,9 @@
 
 <IfModule mod_rewrite.c>
   RewriteEngine On
-  RewriteBase /new/
+  RewriteBase /
 
-  # Rewrite clean paths for Hostinger folders
+  # erp.gmwf.pk serves the app from the site root (2026-12-09; the old /new/ folder is retired)
   RewriteRule ^patients/?$ patients/index.html [L,QSA]
   RewriteRule ^verify/?$ verify/index.html [L,QSA]
 
@@ -20,8 +20,8 @@
   RewriteCond %{REQUEST_FILENAME} -d
   RewriteRule ^ - [L]
 
-  # All other requests inside /new/ go to /new/index.html
-  RewriteRule . /new/index.html [L]
+  # All other requests go to the app
+  RewriteRule . /index.html [L]
 </IfModule>
 
 # Cache static assets for high performance
