@@ -1,8 +1,8 @@
 // lib/widgets/server_screen/server_shell.dart
 //
-// Frame of the LAN server screen (redesign 2026-12-09, user: "does not match the whole
-// app"): the app's own sidebar (gmwf_ui AppSidebar, like the home shell) and a top bar
-// in the home-shell style. Colours come only from the signed-in user's theme
+// Pieces of the LAN server screen (redesign 2026-12-09). The frame itself is the shared
+// DashboardFrame (lib/pages/home/shell_chrome.dart, user: "exactly like the dashboard");
+// this file gives its sidebar items and top-bar controls. Colours come only from the signed-in user's theme
 // (context.comfort); there is no separate server theme any more.
 
 import 'package:gmwf/design/components/app_toast.dart' as toast; // the app's notifications
@@ -10,7 +10,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 
-import '../gmwf_logout.dart';
 import '../gmwf_menu_button.dart';
 
 /// The seven parts of the server screen (12 menu items before 2026-12-09).
@@ -71,296 +70,128 @@ extension ServerSectionPages on ServerSection {
       };
 }
 
-// ── Sidebar ─────────────────────────────────────────────────────────────────
+// ── Sidebar items (for the shared DashboardFrame) ───────────────────────────
 
-class ServerSidebar extends StatelessWidget {
-  const ServerSidebar({
-    super.key,
-    required this.selected,
-    required this.page,
-    required this.onSelect,
-    required this.branchLabel,
-    required this.version,
-    required this.isRunning,
-    required this.serverAddress,
-    required this.onToggleServer,
-    this.deskCount = 0,
-    this.logWarnings = 0,
-    this.unknownPins = 0,
-    this.alert,
-    this.collapsed = false,
-    this.onToggleCollapsed,
-  });
-
-  final ServerSection selected;
-
-  /// Page inside [selected] (0 when the section has no pages).
-  final int page;
-  final void Function(ServerSection section, int page) onSelect;
-  final String branchLabel;
-  final String version;
-  final bool isRunning;
-  final String serverAddress;
-  final VoidCallback? onToggleServer;
-  final int deskCount;
-  final int logWarnings;
-  final int unknownPins;
-
-  /// Short problem shown in red on the status card (e.g. another server on the network).
-  final String? alert;
-  final bool collapsed;
-  final VoidCallback? onToggleCollapsed;
+/// The server screen's sidebar items, built for `DashboardFrame` (user, 2026-12-09: the
+/// server screen looks exactly like the dashboard). Sections with pages are drop-down groups.
+class ServerNav {
+  ServerNav._();
 
   static String idOf(ServerSection s, int page) => s.pages.isEmpty ? s.name : '${s.name}:$page';
 
-  GNavItem _item(ServerSection s, {int? badge}) {
-    final pages = s.pages;
-    if (pages.isEmpty) return GNavItem(id: s.name, label: s.label, icon: s.icon, badge: badge);
-    return GNavItem(id: '${s.name}:group', label: s.label, icon: s.icon, badge: badge, children: [
-      for (final (i, (label, icon)) in pages.indexed)
-        GNavItem(
-          id: idOf(s, i),
-          label: label,
-          icon: icon,
-          badge: s == ServerSection.attendance && i == 1 && unknownPins > 0 ? unknownPins : null,
-        ),
-    ]);
+  /// Section + page of a sidebar id.
+  static (ServerSection, int) parse(String id) {
+    final parts = id.split(':');
+    final s = ServerSection.values.firstWhere((x) => x.name == parts.first, orElse: () => ServerSection.overview);
+    return (s, parts.length > 1 ? (int.tryParse(parts[1]) ?? 0) : 0);
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return AppSidebar(
-      collapsed: collapsed,
-      onToggleCollapsed: onToggleCollapsed,
-      expandedWidth: 256,
-      selectedId: idOf(selected, page),
-      onSelect: (id) {
-        final parts = id.split(':');
-        final s = ServerSection.values.firstWhere((x) => x.name == parts.first, orElse: () => ServerSection.overview);
-        onSelect(s, parts.length > 1 ? (int.tryParse(parts[1]) ?? 0) : 0);
-      },
-      header: AppSidebarHeader(brand: GBrand.gmwf, title: 'GMWF Server', subtitle: branchLabel, version: version),
-      items: [
-        const GNavItem.section('Today'),
-        _item(ServerSection.overview),
-        _item(ServerSection.desks, badge: deskCount > 0 ? deskCount : null),
-        _item(ServerSection.attendance),
-        const GNavItem.section('Server'),
-        _item(ServerSection.network),
-        _item(ServerSection.records),
-        _item(ServerSection.log, badge: logWarnings > 0 ? logWarnings : null),
-        _item(ServerSection.settings),
-      ],
-      footer: _ServerStatusCard(
-        isRunning: isRunning,
-        address: serverAddress,
-        onToggle: onToggleServer,
-        compact: collapsed,
-        alert: alert,
-      ),
-    );
+  /// First section / page whose name contains [query] (top-bar search), or null.
+  static (ServerSection, int)? find(String query) {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) return null;
+    for (final s in ServerSection.values) {
+      for (final (i, (label, _)) in s.pages.indexed) {
+        if (label.toLowerCase().contains(q)) return (s, i);
+      }
+      if (s.label.toLowerCase().contains(q)) return (s, 0);
+    }
+    return null;
+  }
+
+  static List<GNavItem> items({int deskCount = 0, int logWarnings = 0, int unknownPins = 0}) {
+    GNavItem item(ServerSection s, {int? badge}) {
+      final pages = s.pages;
+      if (pages.isEmpty) return GNavItem(id: s.name, label: s.label, icon: s.icon, badge: badge);
+      return GNavItem(id: '${s.name}:group', label: s.label, icon: s.icon, badge: badge, children: [
+        for (final (i, (label, icon)) in pages.indexed)
+          GNavItem(
+            id: idOf(s, i),
+            label: label,
+            icon: icon,
+            badge: s == ServerSection.attendance && i == 1 && unknownPins > 0 ? unknownPins : null,
+          ),
+      ]);
+    }
+
+    return [
+      const GNavItem.section('Today'),
+      item(ServerSection.overview),
+      item(ServerSection.desks, badge: deskCount > 0 ? deskCount : null),
+      item(ServerSection.attendance),
+      const GNavItem.section('Server'),
+      item(ServerSection.network),
+      item(ServerSection.records),
+      item(ServerSection.log, badge: logWarnings > 0 ? logWarnings : null),
+      item(ServerSection.settings),
+    ];
   }
 }
 
-/// Foot of the sidebar: running / stopped, the address desks use, Start / Stop, and in red
-/// any problem the server has right now (another server on the network).
-class _ServerStatusCard extends StatelessWidget {
-  const _ServerStatusCard({required this.isRunning, required this.address, required this.onToggle, required this.compact, this.alert});
+// ── Top-bar controls (DashboardFrame `actions`) ─────────────────────────────
 
-  final String? alert;
+/// Running / stopped + the address desks use, in one pill. The menu copies the address and
+/// starts / stops the server. Red with "Two servers" while another server is heard.
+class ServerStatusPill extends StatelessWidget {
+  const ServerStatusPill({super.key, required this.isRunning, required this.address, required this.onToggle, this.alert});
+
   final bool isRunning;
   final String address;
   final VoidCallback? onToggle;
-  final bool compact;
-
-  void _copy() {
-    Clipboard.setData(ClipboardData(text: address));
-    toast.AppToast.fromSnackBar(SnackBar(content: Text('Server address $address copied'), duration: const Duration(seconds: 2)));
-  }
+  final String? alert;
 
   @override
   Widget build(BuildContext context) {
     final c = context.comfort;
     final tone = alert != null ? c.danger : (isRunning ? c.success : c.warning);
-    final label = isRunning ? 'Stop server' : 'Start server';
-    final icon = isRunning ? GIcons.pause : GIcons.play;
-    if (compact) {
-      return Tooltip(
-        message: '${alert ?? (isRunning ? 'Server running' : 'Server stopped')} · $label',
-        child: IconButton.filled(
-          onPressed: onToggle,
-          style: IconButton.styleFrom(backgroundColor: isRunning ? c.danger : c.brand, foregroundColor: c.onBrand),
-          icon: Icon(icon, size: 18),
-        ),
-      );
-    }
-    return Container(
-      padding: const EdgeInsets.all(Gsp.sp3),
-      decoration: BoxDecoration(
-        color: alert != null ? c.danger.withValues(alpha: 0.18) : c.sidebarTextActive.withValues(alpha: 0.06),
-        borderRadius: Gr.card,
-        border: Border.all(color: alert != null ? c.danger : c.sidebarBorder, width: alert != null ? 1.5 : 1),
-      ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-        if (alert != null) ...[
-          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Icon(GIcons.warning, size: 16, color: c.danger),
+    final bg = alert != null ? c.dangerBg : (isRunning ? c.successBg : c.warningBg);
+    final text = alert ?? (isRunning ? 'Server running' : 'Server stopped');
+    return PopupMenuButton<int>(
+      tooltip: 'Server: $address',
+      position: PopupMenuPosition.under,
+      onSelected: (v) {
+        if (v == 0) {
+          Clipboard.setData(ClipboardData(text: address));
+          toast.AppToast.fromSnackBar(SnackBar(content: Text('Server address $address copied'), duration: const Duration(seconds: 2)));
+        } else {
+          onToggle?.call();
+        }
+      },
+      itemBuilder: (_) => [
+        PopupMenuItem(value: 0, child: Row(children: [const Icon(GIcons.copy, size: 18), const SizedBox(width: Gsp.sp2), Text('Copy address $address')])),
+        PopupMenuItem(
+          value: 1,
+          enabled: onToggle != null,
+          child: Row(children: [
+            Icon(isRunning ? GIcons.pause : GIcons.play, size: 18, color: isRunning ? c.danger : c.brand),
             const SizedBox(width: Gsp.sp2),
-            Expanded(child: Text(alert!, style: GText.body2Bold(c.sidebarTextActive))),
+            Text(isRunning ? 'Stop server' : 'Start server', style: TextStyle(color: isRunning ? c.danger : c.brand)),
           ]),
-          const SizedBox(height: Gsp.sp2),
-        ],
-        Row(children: [
-          Container(width: 8, height: 8, decoration: BoxDecoration(color: tone, shape: BoxShape.circle)),
+        ),
+      ],
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),
+        decoration: BoxDecoration(color: bg, borderRadius: Gr.button, border: Border.all(color: tone.withValues(alpha: alert != null ? 1 : 0.4))),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          if (alert != null)
+            Icon(GIcons.warning, size: 16, color: tone)
+          else
+            Container(width: 8, height: 8, decoration: BoxDecoration(color: tone, shape: BoxShape.circle)),
           const SizedBox(width: Gsp.sp2),
-          Expanded(
-            child: Text(isRunning ? 'Server running' : 'Server stopped',
-                style: GText.body2Bold(c.sidebarTextActive), maxLines: 1, overflow: TextOverflow.ellipsis),
-          ),
+          Text(text, style: GText.label(alert != null ? tone : c.textPrimary)),
+          const SizedBox(width: Gsp.sp2),
+          Text(address, style: GFonts.mono(size: 12, color: c.textSecondary)),
+          const SizedBox(width: Gsp.sp1),
+          Icon(GIcons.chevronDown, size: 16, color: c.textSecondary),
         ]),
-        const SizedBox(height: Gsp.sp1),
-        Tooltip(
-          message: 'Copy the address desks use',
-          child: InkWell(
-            onTap: _copy,
-            borderRadius: Gr.button,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: Gsp.sp1),
-              child: Row(children: [
-                Expanded(child: Text(address, style: GFonts.mono(size: 12, color: c.sidebarText), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                Icon(GIcons.copy, size: 14, color: c.sidebarText),
-              ]),
-            ),
-          ),
-        ),
-        const SizedBox(height: Gsp.sp2),
-        FilledButton.icon(
-          onPressed: onToggle,
-          style: FilledButton.styleFrom(
-            backgroundColor: isRunning ? c.danger : c.brand,
-            foregroundColor: c.onBrand,
-            minimumSize: const Size(0, 36),
-          ),
-          icon: Icon(icon, size: 16),
-          label: Text(label),
-        ),
-      ]),
-    );
-  }
-}
-
-// ── Top bar ─────────────────────────────────────────────────────────────────
-
-class ServerTopBar extends StatelessWidget {
-  const ServerTopBar({
-    super.key,
-    required this.title,
-    required this.subtitle,
-    required this.branchLabel,
-    required this.onBranchTap,
-    required this.queueSize,
-    required this.isOnline,
-    required this.onOpenQueue,
-    required this.onSendNow,
-    required this.onCheckDesks,
-    required this.onLogout,
-    this.branchWarning,
-    this.isSyncing = false,
-    this.isCatchingUp = false,
-    this.onMenu,
-  });
-
-  final String title;
-  final String subtitle;
-  final String branchLabel;
-  final String? branchWarning;
-  final VoidCallback onBranchTap;
-  final int queueSize;
-  final bool isOnline;
-  final bool isSyncing;
-  final bool isCatchingUp;
-  final VoidCallback onOpenQueue;
-
-  /// Null = disabled (offline).
-  final VoidCallback? onSendNow;
-
-  /// Null = disabled (server stopped).
-  final VoidCallback? onCheckDesks;
-  final VoidCallback onLogout;
-
-  /// Opens the menu drawer on narrow windows.
-  final VoidCallback? onMenu;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.comfort;
-    return Container(
-      decoration: BoxDecoration(color: c.surface, border: Border(bottom: BorderSide(color: c.border))),
-      padding: const EdgeInsets.fromLTRB(Gsp.sp4, Gsp.sp3, Gsp.sp4, Gsp.sp3),
-      child: LayoutBuilder(builder: (context, box) {
-        final wide = box.maxWidth >= 1180;
-        final mid = box.maxWidth >= 760;
-        final busySpin = SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: c.brand));
-        final actions = <Widget>[
-          _BranchChip(label: branchLabel, warning: branchWarning, onTap: onBranchTap),
-          _UploadsPill(queueSize: queueSize, isOnline: isOnline, onTap: onOpenQueue),
-          if (wide) ...[
-            OutlinedButton.icon(
-              onPressed: isSyncing ? null : onSendNow,
-              icon: isSyncing ? busySpin : const Icon(GIcons.upload, size: 16),
-              label: const Text('Send uploads now'),
-            ),
-            OutlinedButton.icon(
-              onPressed: isCatchingUp ? null : onCheckDesks,
-              icon: isCatchingUp ? busySpin : const Icon(GIcons.sync, size: 16),
-              label: const Text('Check desks'),
-            ),
-          ] else
-            GmwfMenuButton<int>(
-              items: [
-                GmwfMenuItem(0, 'Send uploads now', icon: GIcons.upload, enabled: !isSyncing && onSendNow != null),
-                GmwfMenuItem(1, 'Check desks', icon: GIcons.sync, enabled: !isCatchingUp && onCheckDesks != null),
-              ],
-              onSelected: (v) => v == 0 ? onSendNow?.call() : onCheckDesks?.call(),
-            ),
-          GmwfLogoutButton(onPressed: onLogout, compact: true),
-        ];
-
-        final head = Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-          if (onMenu != null) ...[
-            IconButton.outlined(tooltip: 'Menu', onPressed: onMenu, icon: Icon(GIcons.menu, color: c.textSecondary)),
-            const SizedBox(width: Gsp.sp3),
-          ],
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              Text(title, style: GText.h3(c.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis),
-              Text(subtitle, style: GText.caption(c.textMuted), maxLines: 1, overflow: TextOverflow.ellipsis),
-            ]),
-          ),
-          if (mid) ...[
-            const SizedBox(width: Gsp.sp3),
-            Wrap(spacing: Gsp.sp2, runSpacing: Gsp.sp2, crossAxisAlignment: WrapCrossAlignment.center, children: actions),
-          ],
-        ]);
-
-        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-          head,
-          if (!mid) ...[
-            const SizedBox(height: Gsp.sp2),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(children: [for (final (i, a) in actions.indexed) ...[if (i > 0) const SizedBox(width: Gsp.sp2), a]]),
-            ),
-          ],
-        ]);
-      }),
+      ),
     );
   }
 }
 
 /// Branch (+ camp) of this server; opens Server location. Amber when it needs a look.
-class _BranchChip extends StatelessWidget {
-  const _BranchChip({required this.label, required this.warning, required this.onTap});
+class ServerBranchChip extends StatelessWidget {
+  const ServerBranchChip({super.key, required this.label, required this.warning, required this.onTap});
   final String label;
   final String? warning;
   final VoidCallback onTap;
@@ -395,39 +226,43 @@ class _BranchChip extends StatelessWidget {
   }
 }
 
-/// "n waiting to upload" / "All uploaded" / "Offline · n waiting"; opens the upload queue.
-class _UploadsPill extends StatelessWidget {
-  const _UploadsPill({required this.queueSize, required this.isOnline, required this.onTap});
+/// "More ▾": the upload queue, send uploads now, check desks. The upload count itself is
+/// NOT shown in the top bar (user, 2026-12-09: the Windows status bar already shows it).
+class ServerMoreMenu extends StatelessWidget {
+  const ServerMoreMenu({
+    super.key,
+    required this.queueSize,
+    required this.onOpenQueue,
+    required this.onSendNow,
+    required this.onCheckDesks,
+    this.isSyncing = false,
+    this.isCatchingUp = false,
+  });
+
   final int queueSize;
-  final bool isOnline;
-  final VoidCallback onTap;
+  final VoidCallback onOpenQueue;
+
+  /// Null = disabled (offline).
+  final VoidCallback? onSendNow;
+
+  /// Null = disabled (server stopped).
+  final VoidCallback? onCheckDesks;
+  final bool isSyncing;
+  final bool isCatchingUp;
 
   @override
   Widget build(BuildContext context) {
-    final c = context.comfort;
-    final (tone, bg, icon, text) = !isOnline
-        ? (c.danger, c.dangerBg, GIcons.cloudOff, queueSize > 0 ? 'Offline · $queueSize waiting' : 'Offline')
-        : queueSize > 0
-            ? (c.warning, c.warningBg, GIcons.upload, '$queueSize waiting to upload')
-            : (c.success, c.successBg, GIcons.checkCircle, 'All uploaded');
-    return Tooltip(
-      message: 'Open the upload queue',
-      child: Material(
-        color: bg,
-        shape: RoundedRectangleBorder(borderRadius: Gr.button, side: BorderSide(color: tone.withValues(alpha: 0.4))),
-        child: InkWell(
-          borderRadius: Gr.button,
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(icon, size: 16, color: tone),
-              const SizedBox(width: Gsp.sp2),
-              Text(text, style: GText.label(tone)),
-            ]),
-          ),
-        ),
-      ),
+    return GmwfMenuButton<int>(
+      items: [
+        GmwfMenuItem(0, queueSize > 0 ? 'Upload queue ($queueSize)…' : 'Upload queue…', icon: GIcons.queue),
+        GmwfMenuItem(1, 'Send uploads now', icon: GIcons.upload, enabled: !isSyncing && onSendNow != null),
+        GmwfMenuItem(2, 'Check desks', icon: GIcons.sync, enabled: !isCatchingUp && onCheckDesks != null),
+      ],
+      onSelected: (v) => switch (v) {
+        0 => onOpenQueue(),
+        1 => onSendNow?.call(),
+        _ => onCheckDesks?.call(),
+      },
     );
   }
 }

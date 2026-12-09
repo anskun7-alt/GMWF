@@ -29,7 +29,7 @@ import 'package:gmwf/services/branch_records.dart';
 import '../utils/ui_stall_monitor.dart';
 import '../services/branch_scope.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
-import 'package:gmwf_ui/gmwf_ui.dart' show GIcons, GFonts, GEmptyIllustrationKind;
+import 'package:gmwf_ui/gmwf_ui.dart' show GIcons, GFonts, GEmptyIllustrationKind, AppSidebarHeader, GBrand;
 import '../widgets/lazy_indexed_stack.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -70,6 +70,8 @@ import '../realtime/school_lan_share.dart';
 import '../widgets/multi_server_control_widget.dart';
 import '../services/multi_server_service.dart';
 import '../services/zkteco_network_service.dart';
+import 'home/shell_chrome.dart' show DashboardFrame;
+import 'support_page.dart';
 import '../services/python_runner_service.dart';
 import '../services/biometric/biometric_engine.dart';
 import 'package:gmwf/design/design_system.dart';
@@ -1707,110 +1709,104 @@ exit 0
 
     final snap = SystemMetricsService().currentSnapshot;
     final staffCount = _connectedClients.values.map((c) => c.username).where((u) => u != null && u.isNotEmpty).toSet().length;
-    final c = context.comfort;
-    final width = MediaQuery.sizeOf(context).width;
-    final drawerMode = width < 720;
-    final collapsed = width < 1100;
     final branchLabel = _resolveBranchAndCampDisplay();
     final logWarnings = _activityLog.where((l) {
       final t = ServerLogLine.parse(l).type;
       return t == ServerLogType.warn || t == ServerLogType.error;
     }).length;
+    final page = (_subTab[_section] ?? 0).clamp(0, _section.pages.isEmpty ? 0 : _section.pages.length - 1);
+    final user = DashboardFrame.activeUser(fallbackName: 'Server');
+    final address = '${_serverIp ?? '127.0.0.1'}:${AppNetwork.websocketPort}';
 
-    // Redesign 2026-12-09: the app's own sidebar + home-shell top bar; colours follow the
-    // signed-in user's theme (no separate server theme).
-    Widget sidebar({required bool inDrawer}) => ValueListenableBuilder<Map<String, ({String branch, DateTime at})>>(
-        valueListenable: LanServer.otherServers,
-        builder: (context, _, __) => ServerSidebar(
-          selected: _section,
-          page: _subTab[_section] ?? 0,
-          onSelect: (s, page) {
-            if (inDrawer) _serverScaffoldKey.currentState?.closeDrawer();
-            setState(() {
-              _section = s;
-              _subTab[s] = page;
-            });
-          },
-          alert: _isRunning && LanServer.activeOtherServers.isNotEmpty ? 'Two servers on this network' : null,
-          collapsed: inDrawer ? false : collapsed,
-          branchLabel: branchLabel,
-          version: 'v${AutoUpdateService.currentVersion}',
-          isRunning: _isRunning,
-          serverAddress: '${_serverIp ?? '127.0.0.1'}:${AppNetwork.websocketPort}',
-          onToggleServer: _isRunning ? _stopServer : _startServer,
-          deskCount: _connectedClients.length,
-          logWarnings: logWarnings,
-          unknownPins: _unknownPinCount(),
-        ));
+    void go(ServerSection s, int p) => setState(() {
+          _section = s;
+          _subTab[s] = p;
+        });
 
-    final page = Column(
-      children: [
-        ServerTopBar(
-          title: _section.pages.isEmpty ? _section.label : '${_section.label} › ${_section.pages[(_subTab[_section] ?? 0).clamp(0, _section.pages.length - 1)].$1}',
-          subtitle: '$branchLabel · ${_section.blurb}',
-          branchLabel: branchLabel,
-          branchWarning: _locationMismatch
-              ? 'Desks on this network are from ${LocalStorageService.getBranchName(_desksBranchFamily() ?? '')}. Click to check this server\'s location.'
-              : (!_hasSiteLocation ? 'Location taken from the signed-in account. Click to confirm it.' : null),
-          onBranchTap: _showServerLocationDialog,
-          queueSize: _syncQueueSize,
-          onOpenQueue: _showQueueManagementDialog,
-          isOnline: _isOnline,
-          isSyncing: _isManualSyncing,
-          isCatchingUp: _isCatchingUp,
-          onSendNow: _isOnline ? _manualSync : null,
-          onCheckDesks: _isRunning ? _triggerCatchUpAndFixMismatch : null,
-          onLogout: () => _showLogoutDialog(context),
-          onMenu: drawerMode ? () => _serverScaffoldKey.currentState?.openDrawer() : null,
-        ),
-
-        // Another GMWF server on this network splits the desks between two servers.
-        _buildOtherServerAlert(),
-
-        // The top bar shows the page title, so the Office ERP pages below show only
-        // their tabs, filters and actions (OfficeErpOuterHeader).
-        Expanded(
-          child: OfficeErpOuterHeader(
-            child: LazyIndexedStack(
-              index: _section.index,
-              children: [
-                _buildOverviewView(snap, staffCount),
-                _buildDesksSection(),
-                BiometricDeviceManagerPage(
-                  branchId: _serverBranch,
-                  isEmbedded: true,
-                  tab: (_subTab[ServerSection.attendance] ?? 0).clamp(0, 5),
-                  onTabChanged: (i) => setState(() => _subTab[ServerSection.attendance] = i),
-                ),
-                _buildNetworkSection(),
-                ServerDataViewer(branchId: _serverBranch, isEmbedded: true),
-                ServerActivityLog(rawLogs: _activityLog, onClearLogs: () => setState(() => _activityLog.clear())),
-                _buildSettingsSection(branchLabel),
-              ],
+    // User, 2026-12-09: the server screen is the dashboard's own frame (DashboardFrame:
+    // sidebar, profile card + collapse tile at the foot, top bar, profile menu with Log out).
+    return ValueListenableBuilder<Map<String, ({String branch, DateTime at})>>(
+      valueListenable: LanServer.otherServers,
+      builder: (context, _, __) => DashboardFrame(
+        header: AppSidebarHeader(brand: GBrand.gmwf, title: 'GMWF Server', subtitle: branchLabel, version: 'v${AutoUpdateService.currentVersion}'),
+        items: ServerNav.items(deskCount: _connectedClients.length, logWarnings: logWarnings, unknownPins: _unknownPinCount()),
+        selectedId: ServerNav.idOf(_section, page),
+        onSelect: (id) {
+          final (s, p) = ServerNav.parse(id);
+          go(s, p);
+        },
+        title: _section.pages.isEmpty ? _section.label : '${_section.label} › ${_section.pages[page].$1}',
+        subtitle: '$branchLabel · ${_section.blurb}',
+        searchHint: 'Search server pages',
+        onSearchSubmitted: (q) {
+          final hit = ServerNav.find(q);
+          if (hit != null) go(hit.$1, hit.$2);
+        },
+        userName: user.name,
+        photoUrl: user.photo,
+        role: 'Server',
+        branchLabel: branchLabel,
+        version: 'v${AutoUpdateService.currentVersion}',
+        accountSelected: _section == ServerSection.settings,
+        onAccount: () => go(ServerSection.settings, 0),
+        onSupport: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SupportPage())),
+        onLogout: () => _showLogoutDialog(context),
+        actions: [
+          ServerBranchChip(
+            label: branchLabel,
+            warning: _locationMismatch
+                ? 'Desks on this network are from ${LocalStorageService.getBranchName(_desksBranchFamily() ?? '')}. Click to check this server\'s location.'
+                : (!_hasSiteLocation ? 'Location taken from the signed-in account. Click to confirm it.' : null),
+            onTap: _showServerLocationDialog,
+          ),
+          const SizedBox(width: Gsp.sp2),
+          ServerStatusPill(
+            isRunning: _isRunning,
+            address: address,
+            onToggle: _isRunning ? _stopServer : _startServer,
+            alert: _isRunning && LanServer.activeOtherServers.isNotEmpty ? 'Two servers on this network' : null,
+          ),
+          const SizedBox(width: Gsp.sp2),
+          ServerMoreMenu(
+            queueSize: _syncQueueSize,
+            onOpenQueue: _showQueueManagementDialog,
+            isSyncing: _isManualSyncing,
+            isCatchingUp: _isCatchingUp,
+            onSendNow: _isOnline ? _manualSync : null,
+            onCheckDesks: _isRunning ? _triggerCatchUpAndFixMismatch : null,
+          ),
+        ],
+        body: Column(children: [
+          // Another GMWF server on this network splits the desks between two servers.
+          _buildOtherServerAlert(),
+          // The top bar shows the page title, so the Office ERP pages below show only
+          // their filters and actions (OfficeErpOuterHeader).
+          Expanded(
+            child: OfficeErpOuterHeader(
+              child: LazyIndexedStack(
+                index: _section.index,
+                children: [
+                  _buildOverviewView(snap, staffCount),
+                  _buildDesksSection(),
+                  BiometricDeviceManagerPage(
+                    branchId: _serverBranch,
+                    isEmbedded: true,
+                    tab: (_subTab[ServerSection.attendance] ?? 0).clamp(0, 5),
+                    onTabChanged: (i) => setState(() => _subTab[ServerSection.attendance] = i),
+                  ),
+                  _buildNetworkSection(),
+                  ServerDataViewer(branchId: _serverBranch, isEmbedded: true),
+                  ServerActivityLog(rawLogs: _activityLog, onClearLogs: () => setState(() => _activityLog.clear())),
+                  _buildSettingsSection(branchLabel),
+                ],
+              ),
             ),
           ),
-        ),
-      ],
-    );
-
-    if (drawerMode) {
-      return Scaffold(
-        key: _serverScaffoldKey,
-        backgroundColor: c.background,
-        // The sidebar paints its own background.
-        drawer: Drawer(width: 288, child: sidebar(inDrawer: true)),
-        body: SafeArea(child: page),
-      );
-    }
-    return Scaffold(
-      key: _serverScaffoldKey,
-      backgroundColor: c.background,
-      body: Row(children: [sidebar(inDrawer: false), Expanded(child: page)]),
+        ]),
+      ),
     );
   }
-
   // ── Server screen pages ────────────────────────────────────────────────────
-  final GlobalKey<ScaffoldState> _serverScaffoldKey = GlobalKey<ScaffoldState>();
 
   List<ServerDeskItem> _buildDeskItems() {
     return _connectedClients.values.map((c) {
