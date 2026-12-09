@@ -5,6 +5,8 @@ import 'package:gmwf/widgets/gmwf_logout.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf/services/auto_update_service.dart';
 import 'views/school_people_views.dart';
+import 'views/school_student_management_view.dart';
+import 'views/school_teacher_management_view.dart';
 import 'views/school_library_view.dart';
 import 'views/school_audit_log_view.dart';
 import 'views/school_grading_view.dart';
@@ -73,7 +75,7 @@ class _SchoolDashboardState extends State<SchoolDashboard> {
   /// The pages this role may open, in sidebar order.
   List<SchoolPage> _pages = const [];
 
-  /// Which half (Students 0 / Teachers 1) Registration and Attendance open on.
+  /// Which half (Students 0 / Teachers 1) Attendance opens on.
   bool _staffFirst = false;
 
   /// The sidebar's "Account" item is open (profile, appearance, sync, devices).
@@ -169,9 +171,13 @@ class _SchoolDashboardState extends State<SchoolDashboard> {
         const _NavItem(label: 'Dashboard', icon: GIcons.dashboard, group: 'Overview'),
         () => SchoolErpDashboardView(branchId: b, userName: u, userRole: r),
       ),
-      SchoolPage.registration: (
-        _NavItem(label: _isTeacher ? 'My class' : 'Registration', icon: GIcons.student, group: 'Academics'),
-        () => SchoolRegistrationView(branchId: b, userRole: r, userName: u, showStaff: SchoolRoles.seesStaff(_role), staffFirst: _staffFirst),
+      SchoolPage.students: (
+        _NavItem(label: _isTeacher ? 'My class' : 'Students', icon: GIcons.student, group: 'Academics'),
+        () => SchoolStudentManagementView(branchId: b, userRole: r, userName: u),
+      ),
+      SchoolPage.faculty: (
+        const _NavItem(label: 'Faculty', icon: GIcons.teacher, group: 'Academics'),
+        () => SchoolTeacherManagementView(branchId: b, userRole: r, userName: u),
       ),
       SchoolPage.attendance: (
         const _NavItem(label: 'Attendance', icon: GIcons.attendance, group: 'Academics'),

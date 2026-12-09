@@ -37,6 +37,15 @@ class DailyLogTabState extends State<DailyLogTab> {
   final Map<String, SchoolDayEntry> _changes = {};
   bool _saving = false;
 
+  /// Find a student by name, roll or admission no. (classes can hold hundreds).
+  final _search = TextEditingController();
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
   bool get hasChanges => _changes.isNotEmpty;
 
   DailyContext get _c => widget.ctx;
@@ -150,7 +159,21 @@ class DailyLogTabState extends State<DailyLogTab> {
     final unmarked = count((e) => !e.isMarked);
     final late = count((e) => e.attendance == SchoolAttendance.present && !SchoolDailyRules.isOnTime(e, _c.calendar.settings));
 
-    final toolbar = Wrap(spacing: Gsp.sp2, runSpacing: Gsp.sp2, crossAxisAlignment: WrapCrossAlignment.center, children: [
+    final q = _search.text.trim().toLowerCase();
+    final shownIdx = [
+      for (var i = 0; i < students.length; i++)
+        if (q.isEmpty ||
+            students[i].name.toLowerCase().contains(q) ||
+            students[i].rollNo.toLowerCase() == q ||
+            students[i].admissionNo.toLowerCase().contains(q))
+          i,
+    ];
+
+    final toolbar = SchoolErpToolbar(
+      search: _search,
+      searchHint: 'Find a student…',
+      onSearch: (_) => setState(() {}),
+      filters: [
       DailyStepper(
         label: dailyDayLabel(date),
         onPrev: () => _goTo(date.subtract(const Duration(days: 1))),
@@ -181,6 +204,8 @@ class DailyLogTabState extends State<DailyLogTab> {
           if (await confirmDiscard()) setState(() => _section = v);
         },
       ),
+      ],
+      trailing: [
       // Where today's marks are: uploaded / waiting to upload.
       SchoolDayUploadChip(SchoolStore.get(SchoolCollection.attendance, _c.branchId, SchoolDailyRules.ymd(date))),
       if (!readOnly && unmarked > 0)
@@ -197,7 +222,8 @@ class DailyLogTabState extends State<DailyLogTab> {
           busyLabel: 'Saving…',
           onPressed: _changes.isEmpty ? null : _save,
         ),
-    ]);
+      ],
+    );
 
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (block != null) ...[
@@ -235,9 +261,10 @@ class DailyLogTabState extends State<DailyLogTab> {
                     const _DayHeader(),
                     Expanded(
                       child: ListView.builder(
-                        itemCount: students.length,
+                        itemCount: shownIdx.length,
                         itemExtent: 52,
-                        itemBuilder: (context, i) {
+                        itemBuilder: (context, row) {
+                          final i = shownIdx[row];
                           final s = students[i];
                           final e = entries[i];
                           return _DayRow(

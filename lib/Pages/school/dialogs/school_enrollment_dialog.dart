@@ -36,12 +36,17 @@ class SchoolEnrollmentDialog extends StatefulWidget {
   /// Principal / School Admin may correct an admission number.
   final bool canEditAdmissionNo;
 
+  /// The classes this person may admit into (a teacher: their own classes).
+  /// Empty = every class.
+  final List<String> allowedGrades;
+
   const SchoolEnrollmentDialog({
     super.key,
     required this.branchId,
     this.studentToEdit,
     this.editorName = 'User',
     this.canEditAdmissionNo = false,
+    this.allowedGrades = const [],
   });
 
   @override
@@ -86,6 +91,15 @@ class _SchoolEnrollmentDialogState extends State<SchoolEnrollmentDialog> {
 
   bool _isSaving = false;
 
+  /// Class choices: all classes, or only the allowed ones (plus the student's
+  /// current class when editing, so it is never shown blank).
+  List<String> get _gradeOptions {
+    final allowed = widget.allowedGrades.where(SchoolConstants.grades.contains).toSet();
+    if (allowed.isEmpty) return SchoolConstants.grades;
+    final current = widget.studentToEdit?.grade;
+    return [for (final g in SchoolConstants.grades) if (allowed.contains(g) || g == current) g];
+  }
+
   @override
   void initState() {
     super.initState();
@@ -112,6 +126,7 @@ class _SchoolEnrollmentDialogState extends State<SchoolEnrollmentDialog> {
         : '';
     _biometricPinCtrl = TextEditingController(text: initialPin);
 
+    if (st == null && _gradeOptions.isNotEmpty) _selectedGrade = _gradeOptions.first;
     if (st != null) {
       _selectedGrade = SchoolConstants.grades.contains(st.grade) ? st.grade : SchoolConstants.grades.first;
       _selectedSection = SchoolConstants.sections.contains(st.section) ? st.section : SchoolConstants.sections.first;
@@ -908,7 +923,7 @@ class _SchoolEnrollmentDialogState extends State<SchoolEnrollmentDialog> {
             value: _selectedGrade,
             height: 44,
             searchAfter: 20,
-            items: [for (final g in SchoolConstants.grades) GmwfSelectItem(g, g)],
+            items: [for (final g in _gradeOptions) GmwfSelectItem(g, g)],
             onChanged: (v) {
               setState(() {
                 _selectedGrade = v;

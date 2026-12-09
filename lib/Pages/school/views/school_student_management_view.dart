@@ -70,6 +70,16 @@ class _SchoolStudentManagementViewState extends State<SchoolStudentManagementVie
   /// Admissions and status changes: managers only (Principal, School admin, head office).
   bool get _canManage => SchoolAuthHelper.isAdminOrPrincipal(widget.userRole);
 
+  /// A teacher's own classes (from their homeroom / assignments).
+  List<String> get _myGrades => _isTeacher
+      ? SchoolAuthHelper.getTeacherAssignedGrades(widget.branchId, widget.userRole, widget.userName)
+      : const [];
+
+  /// New admissions and edits: managers, and teachers for their own classes
+  /// (user, 2026-12-09: teachers add and manage their students). Status changes
+  /// (left, suspended, void…) stay with managers.
+  bool get _canAdmit => _canManage || (_isTeacher && _myGrades.isNotEmpty);
+
   /// A teacher sees only their own classes (none when no teacher record matches the login).
   StudentRoster _scoped(StudentRoster roster) {
     if (!_isTeacher) return roster;
@@ -157,6 +167,7 @@ class _SchoolStudentManagementViewState extends State<SchoolStudentManagementVie
         studentToEdit: student,
         editorName: widget.userName,
         canEditAdmissionNo: _isPrincipal,
+        allowedGrades: _canManage ? const [] : _myGrades,
       ),
     );
     if (ok == true && mounted) setState(() {});
@@ -179,6 +190,7 @@ class _SchoolStudentManagementViewState extends State<SchoolStudentManagementVie
           branchId: widget.branchId,
           studentId: s.id,
           canManage: _canManage,
+          canEdit: _canAdmit,
           isPrincipal: _isPrincipal,
           editorName: widget.userName,
           onEdit: (st) async {
@@ -277,8 +289,8 @@ class _SchoolStudentManagementViewState extends State<SchoolStudentManagementVie
       onRowTap: _open,
       minWidth: 820,
       empty: GmwfEmptyState(illustration: GEmptyIllustrationKind.search, title: roster.students.isEmpty ? 'No students yet' : 'No students match', message: roster.students.isEmpty
-            ? (_canManage ? 'Add the first admission to start the roster.' : 'Students appear here once admitted.')
-            : 'Try another search, class or status.', action: roster.students.isEmpty && _canManage
+            ? (_canAdmit ? 'Add the first admission to start the roster.' : 'Students appear here once admitted.')
+            : 'Try another search, class or status.', action: roster.students.isEmpty && _canAdmit
             ? FilledButton.icon(icon: const Icon(GIcons.add), label: const Text('New admission'), onPressed: () => _openForm())
             : null),
       columns: [
@@ -353,7 +365,7 @@ class _SchoolStudentManagementViewState extends State<SchoolStudentManagementVie
               }
             },
           ),
-        if (_canManage) FilledButton.icon(icon: const Icon(GIcons.add), label: const Text('New admission'), onPressed: () => _openForm()),
+        if (_canAdmit) FilledButton.icon(icon: const Icon(GIcons.add), label: const Text('New admission'), onPressed: () => _openForm()),
       ],
       tabs: SchoolErpTabs(
         labels: [for (final t in _tabs) _filterLabels[t]!],
@@ -378,6 +390,7 @@ class _SchoolStudentManagementViewState extends State<SchoolStudentManagementVie
                 studentId: selected.id,
                 roster: roster,
                 canManage: _canManage,
+                canEdit: _canAdmit,
                 isPrincipal: _isPrincipal,
                 editorName: widget.userName,
                 onEdit: _openForm,
@@ -482,6 +495,7 @@ class _StudentPanel extends StatelessWidget {
     required this.branchId,
     required this.studentId,
     required this.canManage,
+    required this.canEdit,
     required this.isPrincipal,
     required this.editorName,
     required this.onEdit,
@@ -495,6 +509,9 @@ class _StudentPanel extends StatelessWidget {
   final String studentId;
   final StudentRoster? roster;
   final bool canManage;
+
+  /// Edit the admission (managers; teachers for their own class).
+  final bool canEdit;
   final bool isPrincipal;
   final String editorName;
   final Future<void> Function(SchoolStudent) onEdit;
@@ -534,7 +551,7 @@ class _StudentPanel extends StatelessWidget {
         if (s.syncStatus == 'pending') const AppChip(label: 'Waiting to upload', state: AppChipState.warning, icon: GIcons.cloudOff),
       ],
       actions: [
-        if (canManage && !s.isVoid)
+        if (canEdit && !s.isVoid)
           FilledButton.icon(onPressed: () => onEdit(s), icon: const Icon(GIcons.edit, size: 16), label: const Text('Edit')),
         if (canManage && StudentRules.nextStatuses(StudentStatus.parse(s.status), isPrincipal: isPrincipal).isNotEmpty)
           OutlinedButton.icon(
@@ -546,7 +563,7 @@ class _StudentPanel extends StatelessWidget {
             label: const Text('Status'),
           ),
         OutlinedButton.icon(
-          onPressed: () => showStudentAdmissionSlip(context, s, onEdit: canManage && !s.isVoid ? () => onEdit(s) : null),
+          onPressed: () => showStudentAdmissionSlip(context, s, onEdit: canEdit && !s.isVoid ? () => onEdit(s) : null),
           icon: const Icon(GIcons.receipt, size: 16),
           label: const Text('Slip'),
         ),

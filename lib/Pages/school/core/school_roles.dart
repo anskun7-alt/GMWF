@@ -19,18 +19,19 @@ import '../utils/school_local_storage.dart';
 
 enum SchoolRole { executive, principal, schoolAdmin, accountant, librarian, teacher, none }
 
-/// The School pages, in sidebar order (2026-12-09: Students + Teachers are one
-/// Registration page, student daily log + staff attendance one Attendance page).
-enum SchoolPage { dashboard, registration, attendance, fees, library, grades, audit }
+/// The School pages, in sidebar order. Students and Faculty are separate pages
+/// (user, 2026-12-09: "separate them as faculty and the students"); student daily
+/// log + staff attendance stay one Attendance page.
+enum SchoolPage { dashboard, students, faculty, attendance, fees, library, grades, audit }
 
 /// The app's old section numbers (deep links, home cards, module registry):
 /// 0 dashboard, 1 students, 2 daily log, 3 staff attendance, 4 teachers, 5 fees,
 /// 6 library, 7 grades, 8 audit. Returns the page and whether its Teachers half opens.
 (SchoolPage, bool) schoolPageForSection(int section) => switch (section) {
-      1 => (SchoolPage.registration, false),
+      1 => (SchoolPage.students, false),
       2 => (SchoolPage.attendance, false),
       3 => (SchoolPage.attendance, true),
-      4 => (SchoolPage.registration, true),
+      4 => (SchoolPage.faculty, false),
       5 => (SchoolPage.fees, false),
       6 => (SchoolPage.library, false),
       7 => (SchoolPage.grades, false),
@@ -78,15 +79,15 @@ abstract final class SchoolRoles {
     return switch (r) {
       SchoolRole.accountant => p == SchoolPage.fees,
       SchoolRole.librarian => p == SchoolPage.library,
-      SchoolRole.teacher => p == SchoolPage.attendance || p == SchoolPage.grades || p == SchoolPage.registration || p == SchoolPage.library,
+      SchoolRole.teacher => p == SchoolPage.attendance || p == SchoolPage.grades || p == SchoolPage.students || p == SchoolPage.library,
       _ => false,
     };
   }
 
   static List<SchoolPage> pagesFor(SchoolRole r) => [for (final p in SchoolPage.values) if (canOpen(r, p)) p];
 
-  /// The Teachers half of Registration / Attendance (staff register, staff marks):
-  /// managers only. Teachers see their own class only.
+  /// Faculty and the Teachers half of Attendance (staff marks): managers only.
+  /// Teachers see their own class only.
   static bool seesStaff(SchoolRole r) => isManager(r);
 
   static String label(SchoolRole r) => switch (r) {
