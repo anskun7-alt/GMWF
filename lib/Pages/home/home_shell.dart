@@ -11,17 +11,13 @@
 // workspace items. The top bar carries search, sync, theme, notifications and
 // the profile menu. Modules still open as their own pages, exactly as before.
 
-import 'package:gmwf/widgets/gmwf_logout.dart';
-import 'dart:io';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:gmwf/services/branch_scope.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 
 import '../../models/module_registry.dart';
 import '../../services/auto_update_service.dart';
-import '../../services/image_upload_service.dart';
 import '../../services/user_theme_service.dart';
 import '../../widgets/dashboard_widgets.dart' show dashboardController;
 import '../../widgets/notification_bell_popover.dart';
@@ -34,6 +30,7 @@ import 'home_modules_page.dart';
 import 'home_sections.dart';
 import 'home_motion.dart';
 import 'home_nav.dart';
+import 'shell_chrome.dart';
 
 class HomeShell extends StatefulWidget {
   const HomeShell({
@@ -425,7 +422,7 @@ class _HomeShellState extends State<HomeShell> {
               selectedId: _selected == HomeDest.search ? null : _selected,
               expandedWidth: 268,
               header: AppSidebarHeader(brand: GBrand.gmwf, title: 'GMWF', subtitle: 'Gulzar Madina Welfare Foundation', version: 'v${AutoUpdateService.currentVersion}'),
-              footer: _SidebarUserCard(
+              footer: ShellUserCard(
                 name: widget.userName,
                 role: widget.role,
                 branch: widget.branchLabel,
@@ -451,7 +448,7 @@ class _HomeShellState extends State<HomeShell> {
         );
 
     final page = Column(children: [
-      _TopBar(
+      ShellTopBar(
         title: _titles.$1,
         subtitle: _titles.$2,
         menuTooltip: 'Menu',
@@ -585,7 +582,7 @@ class _HomeShellState extends State<HomeShell> {
           },
         ),
       const SizedBox(width: Gsp.sp1),
-      _ProfileMenu(
+      ShellProfileMenu(
         name: widget.userName,
         role: widget.role,
         version: widget.version,
@@ -601,424 +598,6 @@ class _HomeShellState extends State<HomeShell> {
   }
 }
 
-// ── Top bar ─────────────────────────────────────────────────────────────────
-
-class _TopBar extends StatelessWidget {
-  const _TopBar({
-    required this.title,
-    required this.subtitle,
-    required this.menuTooltip,
-    required this.onMenu,
-    required this.searchCtrl,
-    required this.onSearch,
-    required this.compactSearch,
-    required this.actions,
-    this.belowActions,
-  });
-
-  /// Phones: shown beside the search box on the second row (the branch picker).
-  final Widget? belowActions;
-
-  final String title;
-  final String subtitle;
-
-  /// Leading button: opens the drawer on phones, collapses/expands the sidebar elsewhere.
-  final String menuTooltip;
-  final VoidCallback? onMenu;
-  final TextEditingController searchCtrl;
-  final ValueChanged<String> onSearch;
-  final bool compactSearch;
-  final List<Widget> actions;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.comfort;
-    final search = SizedBox(
-      height: 38,
-      child: TextField(
-        controller: searchCtrl,
-        onChanged: onSearch,
-        style: GText.body2(c.textPrimary),
-        decoration: InputDecoration(
-          isDense: true,
-          hintText: 'Search modules',
-          hintStyle: GText.body2(c.textMuted),
-          prefixIcon: Icon(GIcons.search, size: GIconSize.md, color: c.textMuted),
-          suffixIcon: ListenableBuilder(
-            listenable: searchCtrl,
-            builder: (context, _) => searchCtrl.text.isEmpty
-                ? const SizedBox.shrink()
-                : IconButton(
-                    tooltip: 'Clear',
-                    icon: Icon(GIcons.close, size: GIconSize.sm, color: c.textMuted),
-                    onPressed: () {
-                      searchCtrl.clear();
-                      onSearch('');
-                    },
-                  ),
-          ),
-          filled: true,
-          fillColor: c.surfaceSunken,
-          contentPadding: const EdgeInsets.symmetric(horizontal: Gsp.sp3),
-          border: OutlineInputBorder(borderRadius: Gr.input, borderSide: BorderSide(color: c.border)),
-          enabledBorder: OutlineInputBorder(borderRadius: Gr.input, borderSide: BorderSide(color: c.border)),
-          focusedBorder: OutlineInputBorder(borderRadius: Gr.input, borderSide: BorderSide(color: c.brand, width: 1.5)),
-        ),
-      ),
-    );
-
-    final head = Row(children: [
-      if (onMenu != null) ...[
-        Tooltip(
-          message: menuTooltip,
-          child: Material(
-            color: c.surfaceSunken,
-            shape: RoundedRectangleBorder(borderRadius: Gr.button, side: BorderSide(color: c.border)),
-            child: InkWell(
-              borderRadius: Gr.button,
-              onTap: onMenu,
-              child: SizedBox(width: 38, height: 38, child: Icon(GIcons.menu, size: GIconSize.md, color: c.textSecondary)),
-            ),
-          ),
-        ),
-        const SizedBox(width: Gsp.sp3),
-      ],
-      Expanded(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-          Text(title, style: GText.h3(c.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis),
-          Text(subtitle, style: GText.caption(c.textMuted), maxLines: 1, overflow: TextOverflow.ellipsis),
-        ]),
-      ),
-      if (!compactSearch) ...[const SizedBox(width: Gsp.sp4), SizedBox(width: 300, child: search)],
-      const SizedBox(width: Gsp.sp2),
-      ...actions,
-    ]);
-
-    return Container(
-      padding: compactSearch
-          ? const EdgeInsets.fromLTRB(Gsp.sp3, Gsp.sp2, Gsp.sp3, Gsp.sp2)
-          : const EdgeInsets.fromLTRB(Gsp.sp4, Gsp.sp3, Gsp.sp4, Gsp.sp3),
-      decoration: BoxDecoration(color: c.surface, border: Border(bottom: BorderSide(color: c.border))),
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        head,
-        if (compactSearch) ...[
-          const SizedBox(height: Gsp.sp2),
-          belowActions == null
-              ? search
-              : Row(children: [
-                  Expanded(child: search),
-                  const SizedBox(width: Gsp.sp2),
-                  Flexible(child: belowActions!),
-                ]),
-        ],
-      ]),
-    );
-  }
-}
-
-// ── Avatar ──────────────────────────────────────────────────────────────────
-
-// Profile photos are stored as base64, a local file path or a URL. Memoised:
-// decoding base64 on every build re-created the MemoryImage and re-decoded it.
-String? _photoSrc;
-ImageProvider? _photoProvider;
-
-ImageProvider? _resolvePhoto(String raw) {
-  final s = raw.trim();
-  if (s == _photoSrc) return _photoProvider;
-  _photoSrc = s;
-  ImageProvider? p;
-  if (s.isNotEmpty) {
-    final bytes = ImageUploadService.decodeBase64ToBytes(s);
-    if (bytes != null) {
-      p = MemoryImage(bytes);
-    } else if (s.startsWith('http://') || s.startsWith('https://')) {
-      p = NetworkImage(s);
-    } else if (!kIsWeb && File(s).existsSync()) {
-      p = FileImage(File(s));
-    }
-  }
-  _photoProvider = p == null ? null : ResizeImage(p, width: 160, policy: ResizeImagePolicy.fit);
-  return _photoProvider;
-}
-
-class _Avatar extends StatelessWidget {
-  const _Avatar({required this.name, required this.photoUrl, this.size = 36, this.onSidebar = false});
-
-  final String name;
-  final String photoUrl;
-  final double size;
-  final bool onSidebar;
-
-  String get _initials {
-    final parts = name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
-    if (parts.isEmpty) return '?';
-    if (parts.length == 1) return parts.first.substring(0, 1).toUpperCase();
-    return (parts.first.substring(0, 1) + parts.last.substring(0, 1)).toUpperCase();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.comfort;
-    final bg = onSidebar ? c.sidebarActiveLine : c.brand;
-    final fg = onSidebar ? c.sidebarBg : c.onBrand;
-    final photo = _resolvePhoto(photoUrl);
-    return CircleAvatar(
-      radius: size / 2,
-      backgroundColor: bg,
-      foregroundImage: photo,
-      onForegroundImageError: photo == null ? null : (_, _) {},
-      child: Text(_initials, style: GText.label(fg)),
-    );
-  }
-}
-
-// ── Sidebar footer: who is signed in ────────────────────────────────────────
-
-class _SidebarUserCard extends StatelessWidget {
-  const _SidebarUserCard({
-    required this.name,
-    required this.role,
-    required this.branch,
-    required this.photoUrl,
-    required this.collapsed,
-    required this.onToggleCollapse,
-    required this.onOpen,
-    this.selected = false,
-  });
-
-  final String name;
-  final String role;
-  final String branch;
-  final String photoUrl;
-  final bool collapsed;
-  final VoidCallback? onToggleCollapse;
-
-  /// Opens Account.
-  final VoidCallback onOpen;
-  final bool selected;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.comfort;
-    return LayoutBuilder(builder: (context, box) {
-      final avatar = _Avatar(name: name, photoUrl: photoUrl, onSidebar: true);
-      final border = selected ? c.sidebarActiveLine : c.sidebarBorder;
-      final fill = selected ? c.sidebarActiveBg : c.sidebarTextActive.withValues(alpha: 0.06);
-
-      if (box.maxWidth < 150) {
-        // Rail: avatar opens account settings, expand icon sits right under it.
-        return Column(mainAxisSize: MainAxisSize.min, children: [
-          Tooltip(
-            message: 'Account · $name',
-            child: Material(
-              color: Colors.transparent,
-              shape: CircleBorder(side: BorderSide(color: border, width: selected ? 2 : 1)),
-              child: InkWell(customBorder: const CircleBorder(), onTap: onOpen, child: Padding(padding: const EdgeInsets.all(2), child: avatar)),
-            ),
-          ),
-          if (onToggleCollapse != null) ...[
-            const SizedBox(height: Gsp.sp2),
-            _SidebarCollapseButton(
-              collapsed: collapsed,
-              onTap: onToggleCollapse!,
-              width: 40,
-              height: 36,
-            ),
-          ],
-        ]);
-      }
-
-      return Row(children: [
-        Expanded(
-          child: Tooltip(
-            message: 'Account',
-            waitDuration: GMotion.slow,
-            child: Material(
-              color: fill,
-              shape: RoundedRectangleBorder(borderRadius: Gr.card, side: BorderSide(color: border)),
-              child: InkWell(
-                borderRadius: Gr.card,
-                onTap: onOpen,
-                child: Padding(
-                  padding: const EdgeInsets.all(Gsp.sp3),
-                  child: Row(children: [
-                    avatar,
-                    const SizedBox(width: Gsp.sp3),
-                    Expanded(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                        Text(name, style: GText.body2Bold(c.sidebarTextActive), maxLines: 1, overflow: TextOverflow.ellipsis),
-                        Text('${_title(role)} · $branch', style: GText.caption(c.sidebarText), maxLines: 1, overflow: TextOverflow.ellipsis),
-                      ]),
-                    ),
-                    Icon(GIcons.profile, size: GIconSize.sm, color: selected ? c.sidebarActiveLine : c.sidebarText),
-                  ]),
-                ),
-              ),
-            ),
-          ),
-        ),
-        if (onToggleCollapse != null) ...[
-          const SizedBox(width: Gsp.sp2),
-          _SidebarCollapseButton(
-            collapsed: collapsed,
-            onTap: onToggleCollapse!,
-            width: 44,
-            height: 62,
-          ),
-        ],
-      ]);
-    });
-  }
-}
-
-/// Collapse / expand toggle button sitting beside the sidebar user card.
-class _SidebarCollapseButton extends StatefulWidget {
-  const _SidebarCollapseButton({
-    required this.collapsed,
-    required this.onTap,
-    required this.width,
-    required this.height,
-  });
-
-  final bool collapsed;
-  final VoidCallback onTap;
-  final double width;
-  final double height;
-
-  @override
-  State<_SidebarCollapseButton> createState() => _SidebarCollapseButtonState();
-}
-
-class _SidebarCollapseButtonState extends State<_SidebarCollapseButton> {
-  bool _hover = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.comfort;
-    return Tooltip(
-      message: widget.collapsed ? 'Expand sidebar' : 'Collapse sidebar',
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hover = true),
-        onExit: (_) => setState(() => _hover = false),
-        child: GestureDetector(
-          onTap: widget.onTap,
-          child: AnimatedContainer(
-            duration: GMotion.fast,
-            width: widget.width,
-            height: widget.height,
-            decoration: BoxDecoration(
-              color: _hover ? c.sidebarActiveBg : c.sidebarTextActive.withValues(alpha: 0.06),
-              borderRadius: Gr.card,
-              border: Border.all(
-                color: _hover ? c.sidebarActiveLine : c.sidebarBorder,
-              ),
-            ),
-            child: Icon(
-              widget.collapsed ? Icons.chevron_right_rounded : Icons.chevron_left_rounded,
-              size: GIconSize.md,
-              color: _hover ? c.sidebarActiveLine : c.sidebarTextActive,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-String _title(String role) => role
-    .split(RegExp(r'[\s_]+'))
-    .where((p) => p.isNotEmpty)
-    .map((p) => p.length <= 3 && p == 'ceo' ? 'CEO' : p == 'hq' ? 'HQ' : '${p[0].toUpperCase()}${p.substring(1)}')
-    .join(' ');
-
-// ── Profile menu ────────────────────────────────────────────────────────────
-
-enum _ProfileAction { photo, settings, simulator, integrity, support, logout }
-
-class _ProfileMenu extends StatelessWidget {
-  const _ProfileMenu({
-    required this.name,
-    required this.role,
-    required this.version,
-    required this.photoUrl,
-    required this.onSettings,
-    required this.onSupport,
-    required this.onLogout,
-    this.onRoleSimulator,
-    this.onDataIntegrity,
-    this.onEditPhoto,
-  });
-
-  final String name;
-  final String role;
-  final String version;
-  final String photoUrl;
-  final VoidCallback? onEditPhoto;
-  final VoidCallback onSettings;
-  final VoidCallback onSupport;
-  final VoidCallback onLogout;
-  final VoidCallback? onRoleSimulator;
-  final VoidCallback? onDataIntegrity;
-
-  @override
-  Widget build(BuildContext context) {
-    PopupMenuItem<_ProfileAction> item(GComfortColors c, _ProfileAction v, IconData icon, String label, {bool danger = false}) => PopupMenuItem(
-          value: v,
-          child: Row(children: [
-            Icon(icon, size: GIconSize.md, color: danger ? c.danger : c.textSecondary),
-            const SizedBox(width: Gsp.sp3),
-            Text(label, style: GText.body2(danger ? c.danger : c.textPrimary)),
-          ]),
-        );
-
-    return PopupMenuButton<_ProfileAction>(
-      tooltip: 'Account',
-      position: PopupMenuPosition.under,
-      offset: const Offset(0, Gsp.sp2),
-      onSelected: (a) => switch (a) {
-        _ProfileAction.photo => onEditPhoto?.call(),
-        _ProfileAction.settings => onSettings(),
-        _ProfileAction.simulator => onRoleSimulator?.call(),
-        _ProfileAction.integrity => onDataIntegrity?.call(),
-        _ProfileAction.support => onSupport(),
-        _ProfileAction.logout => onLogout(),
-      },
-      itemBuilder: (context) {
-        // The menu's own context, so its colours follow the theme it is shown in.
-        final c = context.comfort;
-        return [
-        PopupMenuItem<_ProfileAction>(
-          enabled: false,
-          child: Row(children: [
-            _Avatar(name: name, photoUrl: photoUrl, size: 40),
-            const SizedBox(width: Gsp.sp3),
-            Flexible(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                Text(name, style: GText.body2Bold(c.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis),
-                Text('${_title(role)} · v$version', style: GText.caption(c.textMuted)),
-              ]),
-            ),
-          ]),
-        ),
-        const PopupMenuDivider(),
-        if (onEditPhoto != null) item(c, _ProfileAction.photo, GIcons.profile, 'Profile photo'),
-        item(c, _ProfileAction.settings, GIcons.profile, 'Account'),
-        if (onRoleSimulator != null) item(c, _ProfileAction.simulator, GIcons.visibility, 'Role simulator'),
-        if (onDataIntegrity != null) item(c, _ProfileAction.integrity, GIcons.shield, 'Data integrity'),
-        item(c, _ProfileAction.support, GIcons.info, 'Support'),
-        const PopupMenuDivider(),
-        const PopupMenuItem(value: _ProfileAction.logout, child: GmwfLogoutMenuRow()),
-      ];
-      },
-      child: Padding(
-        padding: const EdgeInsets.all(Gsp.sp1),
-        child: _Avatar(name: name, photoUrl: photoUrl, size: 34),
-      ),
-    );
-  }
-}
 
 // ── Executive Branch Selector Pill ───────────────────────────────────────────
 

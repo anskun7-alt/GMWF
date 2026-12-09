@@ -674,7 +674,9 @@ class _GlobalModularDashboardState extends State<GlobalModularDashboard>
         role: roleTheme,
         child: Builder(builder: (ctx) {
           final isDesktop = GBreakpoint.isDesktop(ctx);
-          if (_isSupervisor) {
+          // Supervisors get the same dashboard frame as every other role (user,
+          // 2026-12-09); the old bottom-tab portal stays only behind the legacy switch.
+          if (_isSupervisor && _useLegacyHome) {
             return FadeTransition(
               opacity: _pageOpacity,
               child: _SupervisorScaffold(state: this, t: t),

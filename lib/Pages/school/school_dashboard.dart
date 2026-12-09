@@ -20,6 +20,12 @@ import '../../widgets/app_back_button.dart';
 import '../../services/local_storage_service.dart';
 import '../../services/auth_service.dart';
 import '../settings_page.dart';
+import '../home/shell_chrome.dart';
+import '../notification_screen.dart';
+import '../request.dart';
+import '../support_page.dart';
+import '../../widgets/notification_bell_popover.dart';
+import '../../utils/formatters.dart' show resolveUserDisplayName;
 import 'package:gmwf_ui/gmwf_ui.dart';
 import 'theme/school_theme_scope.dart';
 import 'widgets/urdu_phonetic_scope.dart';
@@ -203,6 +209,30 @@ class _SchoolDashboardState extends State<SchoolDashboard> {
     _navItems = [for (final p in _pages) table[p]!.$1];
     _views = [for (final p in _pages) table[p]!.$2()];
   }
+
+  /// Name and photo for the profile card (same fields the dashboard reads).
+  ({String name, String photo}) get _user {
+    final d = Map<String, dynamic>.from(LocalStorageService.getActiveUserData());
+    final photo = (d['profileImage'] ?? d['profilePictureUrl'] ?? d['photoUrl'] ?? '').toString();
+    final name = resolveUserDisplayName(d, fallback: widget.username);
+    return (name: name, photo: photo);
+  }
+
+  /// Top-bar search: Enter opens the first School page whose name matches.
+  void _openPageMatching(String query) {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) return;
+    final i = _navItems.indexWhere((n) => n.label.toLowerCase().contains(q));
+    if (i >= 0) {
+      setState(() {
+        _accountOpen = false;
+        _selectedIndex = i;
+      });
+    } else if ('account'.contains(q) || 'settings'.contains(q)) {
+      setState(() => _accountOpen = true);
+    }
+  }
+
   Future<void> _logout() async {
     final confirm = await confirmLogout(context);
 
@@ -304,13 +334,29 @@ class _SchoolDashboardState extends State<SchoolDashboard> {
 
     return SchoolThemeScope(
       role: widget.role,
-      child: UrduPhoneticScope(child: AppShell(
+      // Same frame as the executive dashboard (user, 2026-12-09: "follow the dashboard
+      // exactly"): profile card + collapse tile at the sidebar foot, profile menu on top.
+      child: UrduPhoneticScope(child: DashboardFrame(
         header: AppSidebarHeader(
           brand: GBrand.gmwf,
           title: 'Taleem o Tarbiyat',
           subtitle: 'School · ${LocalStorageService.getBranchName(_effectiveBranchId)}',
           version: 'v${AutoUpdateService.currentVersion}',
         ),
+        title: _accountOpen ? 'Account' : (_navItems.isNotEmpty ? _navItems[safeIndex].label : 'School'),
+        subtitle: 'School · ${LocalStorageService.getBranchName(_effectiveBranchId)}',
+        userName: _user.name,
+        role: widget.role,
+        branchLabel: LocalStorageService.getBranchName(_effectiveBranchId),
+        photoUrl: _user.photo,
+        version: AutoUpdateService.currentVersion,
+        accountSelected: _accountOpen,
+        onAccount: () => setState(() => _accountOpen = true),
+        onLogout: _logout,
+        onSupport: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SupportPage())),
+        searchHint: 'Search School pages',
+        onSearchSubmitted: _openPageMatching,
+        notifications: _SchoolBell(branchId: _effectiveBranchId, role: widget.role),
         items: [
           // Grouped like an ERP menu; ids keep the tab index so deep links still work.
           for (final g in _groups)
@@ -322,12 +368,17 @@ class _SchoolDashboardState extends State<SchoolDashboard> {
           // Account (user, 2026-12-09): a sidebar item opening inside the school frame, not a
           // full-screen Settings page.
           const GNavItem.section('Workspace'),
+          const GNavItem(id: 'school/tasks', label: 'My tasks', icon: GIcons.checklist),
           const GNavItem(id: 'school/account', label: 'Account', icon: GIcons.profile),
         ],
         selectedId: _accountOpen ? 'school/account' : 'school/$safeIndex',
         onSelect: (id) {
           if (id == 'school/account') {
             setState(() => _accountOpen = true);
+            return;
+          }
+          if (id == 'school/tasks') {
+            MyTasks.showForActiveUser(context);
             return;
           }
           final i = int.tryParse(id.split('/').last);
@@ -341,11 +392,6 @@ class _SchoolDashboardState extends State<SchoolDashboard> {
         actions: [
           if (_isHq) _branchPicker(context),
           _SchoolSyncBadge(branchId: _effectiveBranchId),
-          const MyTasksButton(),
-          Padding(
-            padding: const EdgeInsetsDirectional.only(start: Gsp.sp1),
-            child: GmwfLogoutButton(compact: true, onPressed: _logout),
-          ),
         ],
         body: _accountOpen
             ? SettingsPage(userData: Map<String, dynamic>.from(LocalStorageService.getActiveUserData()), embedded: true)
@@ -391,6 +437,71 @@ class _SchoolSyncBadge extends StatelessWidget {
               color: color,
               onTap: () => SchoolSyncService().syncNow(branchId: branchId),
             ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// The dashboard's notifications bell, for School logins.
+class _SchoolBell extends StatefulWidget {
+  const _SchoolBell({required this.branchId, required this.role});
+  final String branchId;
+  final String role;
+
+  @override
+  State<_SchoolBell> createState() => _SchoolBellState();
+}
+
+class _SchoolBellState extends State<_SchoolBell> {
+  final _key = GlobalKey();
+
+  String get _userId {
+    final d = LocalStorageService.getActiveUserData();
+    return (d['uid'] ?? d['id'] ?? 'user').toString();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    NotificationBellHelper.ensureInitialized(branchId: widget.branchId);
+  }
+
+  void _openRequests([String? id]) {
+    RequestPage.focusRequest(id);
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => RequestPage(branchId: widget.branchId, isSupervisor: true, initialRequestId: id),
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.comfort;
+    return ListenableBuilder(
+      listenable: NotificationBellHelper.buildCombinedListenable(),
+      builder: (context, _) {
+        final n = NotificationBellHelper.getPendingRequests(branchId: widget.branchId, role: widget.role).length +
+            NotificationBellHelper.getUnreadNotifications(branchId: widget.branchId, userId: _userId, role: widget.role).length;
+        return IconButton(
+          key: _key,
+          tooltip: n > 0 ? 'Notifications & Requests ($n pending)' : 'Notifications & Requests',
+          onPressed: () => NotificationBellHelper.showBellPopover(
+            context: context,
+            bellKey: _key,
+            branchId: widget.branchId,
+            userId: _userId,
+            role: widget.role,
+            onSelectRequest: (req) => _openRequests((req['requestId'] ?? req['id'])?.toString()),
+            onViewAllRequests: () => _openRequests(),
+            onViewAllNotifications: () => Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) => NotificationScreen(branchId: widget.branchId, userId: _userId, role: widget.role),
+            )),
+          ),
+          icon: Badge(
+            isLabelVisible: n > 0,
+            label: Text(n > 99 ? '99+' : '$n'),
+            child: Icon(GIcons.notifications, color: n > 0 ? c.brand : c.textSecondary),
           ),
         );
       },
