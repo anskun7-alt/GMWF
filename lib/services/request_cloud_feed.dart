@@ -22,6 +22,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
+import 'branch_scope.dart';
 import 'local_storage_service.dart';
 
 class RequestCloudFeed {
@@ -32,7 +33,11 @@ class RequestCloudFeed {
 
   /// Cloud branch ids to read for the branch chosen on screen ('all' = every branch).
   static List<String> branchesFor(String branchId, {Iterable<String> known = const []}) {
-    final b = branchId.toLowerCase().trim();
+    var b = branchId.toLowerCase().trim();
+    // Own branch only (user, 2026-12-09): a non-HQ account reads its own branch's requests,
+    // whatever the screen / push payload named.
+    final home = BranchScope.homeBranch();
+    if (home != null && !BranchScope.canAccessOtherBranches() && canonicalBranch(b) != home) b = home;
     if (b.isEmpty || b == 'all' || b == 'global') {
       final all = <String>{'karachi', 'gujrat', 'grt', 'sialkot', 'skt', 'rawalpindi', 'rwp', 'jalalpurjattan', 'main'};
       for (final k in known) {

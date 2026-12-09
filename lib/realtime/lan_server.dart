@@ -26,6 +26,7 @@ import '../utils/network_utils.dart';
 import '../services/auto_update_service.dart';
 import '../services/cloud/sync_log.dart';
 import 'lan_ack_rules.dart';
+import 'lan_branch_gate.dart';
 import 'lan_old_token_rules.dart';
 
 class LanServer {
@@ -899,6 +900,30 @@ class LanServer {
         if (role != null && branchId != null) {
           final normRole = role.toLowerCase().trim();
           final normBranch = branchId.toLowerCase().trim();
+
+          // Own branch only (user, 2026-12-09): a desk logged in to another branch is turned
+          // away (HQ Manager / Chairman / CEO excepted). It then works through the cloud as a
+          // PC with no LAN server, under its own branch.
+          if (!LanBranchGate.deskMayConnect(serverBranch: this.branchId, deskBranch: normBranch, role: normRole)) {
+            final who = '$normBranch/$normRole/${(data['username'] ?? '').toString()}';
+            final last = _refusedLoggedAt[who];
+            if (last == null || DateTime.now().difference(last) > const Duration(minutes: 30)) {
+              _refusedLoggedAt[who] = DateTime.now();
+              SyncLog.write('[LanServer] refused desk of branch "$normBranch" (role $normRole, '
+                  '${(data['username'] ?? '').toString()}) on the ${this.branchId} server');
+            }
+            try {
+              socket.add(jsonEncode({
+                'event_type': LanBranchGate.deskRefusedEvent,
+                'serverBranch': this.branchId,
+                'deskBranch': normBranch,
+                'message': 'This LAN server is for ${this.branchId} only. This PC is signed in to '
+                    '$normBranch, so it works through the internet instead.',
+              }));
+            } catch (e, st) { logQuiet(e, st, 'lan_server#branch_refused'); }
+            socket.close(LanBranchGate.deskRefusedCloseCode, 'BRANCH_REFUSED');
+            return;
+          }
           final platform = (data['platform'] as String?)?.trim().toLowerCase() ?? 'unknown';
 
           // DEDUPLICATION: Remove any stale socket ONLY if the exact same clientId is reconnecting
@@ -1062,6 +1087,21 @@ class LanServer {
         _processedMessageIds[messageId] = DateTime.now();
       }
 
+      // ── Own branch only (user, 2026-12-09) ───────────────────────────────
+      // A record of another branch, or one whose branch is not certain, is held here (kept,
+      // logged, ACKed), never saved into this branch's data, forwarded or uploaded.
+      final gate = LanBranchGate.decide(
+        serverBranch: this.branchId,
+        eventType: eventType,
+        message: data,
+        deskBranch: _clientInfo[socket]?['deskBranch']?.toString(),
+        role: _clientInfo[socket]?['role']?.toString(),
+      );
+      if (gate.held) {
+        unawaited(_holdOtherBranch(socket, data, eventType, gate, messageId));
+        return;
+      }
+
       // The ACK is sent once the handler has saved the message (_deliverAndAck): the desk
       // deletes it from its outbox on the ACK, so an ACK before the save lost it whenever the
       // save failed.
@@ -1116,7 +1156,8 @@ class LanServer {
       // Tokens more than 2 days old (a desk's backlog re-sent) are saved, ACKed and uploaded
       // here, but not forwarded: forwarding a year of re-sent tokens to every desk froze all
       // PCs on 2026-12-04. Messages that carry stock movements are always forwarded.
-      if (!_serverOnlyEventTypes.contains(eventType) &&
+      if (gate.forward &&
+          !_serverOnlyEventTypes.contains(eventType) &&
           LanOldTokenRules.serverForwards(eventType, data)) {
         final tracked = messageId != null && messageId.isNotEmpty;
         final previous = tracked ? _routed[messageId] : null;
@@ -1230,6 +1271,53 @@ class LanServer {
       _saveFailures.remove(messageId);
       _sendAck(socket, messageId);
     }
+  }
+
+  /// Per "branch/type", how many records were held since start (for the log, one line per
+  /// kind per 10 minutes).
+  final Map<String, int> heldOtherBranch = {};
+  final Map<String, DateTime> _heldLoggedAt = {};
+  final Map<String, DateTime> _refusedLoggedAt = {};
+
+  /// Keeps a record this server must not use (another branch, or no certain branch) in
+  /// [LanBranchGate.heldBox], logs it and ACKs it: the desk keeps its own copy, and nothing
+  /// is lost or uploaded under the wrong branch. Not ACKed when it could not be kept.
+  Future<void> _holdOtherBranch(WebSocket socket, Map<String, dynamic> message, String? eventType,
+      LanBranchDecision gate, String? messageId) async {
+    final kind = '${gate.branch.isEmpty ? 'unknown' : gate.branch}/${eventType ?? '?'}';
+    heldOtherBranch[kind] = (heldOtherBranch[kind] ?? 0) + 1;
+    try {
+      final box = Hive.isBoxOpen(LanBranchGate.heldBox)
+          ? Hive.box(LanBranchGate.heldBox)
+          : await Hive.openBox(LanBranchGate.heldBox);
+      final id = (messageId != null && messageId.isNotEmpty)
+          ? messageId
+          : '${eventType ?? 'msg'}_${DateTime.now().microsecondsSinceEpoch}';
+      final info = _clientInfo[socket];
+      await box.put(id, {
+        'message': jsonDecode(jsonEncode(message, toEncodable: (o) => o.toString())),
+        'eventType': eventType,
+        'branch': gate.branch,
+        'reason': gate.reason,
+        'serverBranch': branchId,
+        'deskBranch': info?['deskBranch'],
+        'deskRole': info?['role'],
+        'deskUser': info?['username'],
+        'heldAt': DateTime.now().toIso8601String(),
+      });
+    } catch (e) {
+      vprint('❌ [LanServer] Could not keep held message: $e');
+      if (messageId != null) _processedMessageIds.remove(messageId); // not ACKed: desk resends
+      return;
+    }
+    final last = _heldLoggedAt[kind];
+    if (last == null || DateTime.now().difference(last) > const Duration(minutes: 10)) {
+      _heldLoggedAt[kind] = DateTime.now();
+      SyncLog.write('[LanServer] held $kind (${gate.reason}) from '
+          '${_clientInfo[socket]?['username'] ?? 'desk'}: not saved, forwarded or uploaded here '
+          '(${heldOtherBranch[kind]} so far; kept in ${LanBranchGate.heldBox})');
+    }
+    if (messageId != null && messageId.isNotEmpty) _sendAck(socket, messageId);
   }
 
   Future<void> _parkUnsaved(Map<String, dynamic> message, Object error) async {

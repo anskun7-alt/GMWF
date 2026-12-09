@@ -201,6 +201,133 @@ class BranchScope {
     return false;
   }
 
+  // ── Sync branch (user, 2026-12-09) ─────────────────────────────────────────
+
+  static final Set<String> _scopedLogged = {};
+
+  static bool _isGuardianRole(String r) => r.contains('guardian') || r.contains('parent');
+
+  /// The branch SyncService runs for, and its extra "authorised" branches. HQ accounts (and a
+  /// PC with no branch yet) keep what the screen asked for. Every other account gets its own
+  /// branch and no others. Guardians keep the child's branch (their account has no branch
+  /// data of its own; the guardian portal reads only that child).
+  static ({String branch, List<String>? authorized}) scopedSyncBranches(
+      String asked, List<String>? authorized, {String? role, String? home}) {
+    final r = normaliseRole(role ?? debugRole ?? LocalStorageService.getActiveUserRole());
+    if (otherBranchRoles.contains(r) || _isGuardianRole(r)) return (branch: asked, authorized: authorized);
+    final h = home != null ? RequestCloudFeed.canonicalBranch(home) : homeBranch();
+    if (h == null) return (branch: asked, authorized: authorized);
+    final a = asked.toLowerCase().trim();
+    final branch = (!_isWildcard(a) && isHomeBranch(a, home: h)) ? asked : h;
+    if (branch != asked && _scopedLogged.add(asked)) {
+      SyncLog.write('[BranchScope] sync asked for "$asked" on a $h account: syncing $h only');
+    }
+    final auth = authorized?.where((b) => !_isWildcard(b.toLowerCase().trim()) && isHomeBranch(b, home: h)).toList();
+    return (branch: branch, authorized: auth == null ? null : (auth.isEmpty ? <String>[h] : auth));
+  }
+
+  /// A guardian / parent login (reads only the linked child's branch).
+  static bool isGuardianAccount() =>
+      _isGuardianRole(normaliseRole(debugRole ?? LocalStorageService.getActiveUserRole()));
+
+  /// Like [mayDownload], but a guardian may read their child's branch (madrassa portal).
+  static bool mayDownloadModule(String? branchId) {
+    final r = normaliseRole(debugRole ?? LocalStorageService.getActiveUserRole());
+    if (_isGuardianRole(r)) return true;
+    return mayDownload(branchId);
+  }
+
+  /// Whether a downloaded user account is kept on this PC: always for HQ accounts / a PC with
+  /// no branch; otherwise accounts of this branch, accounts with no branch, and HQ-level
+  /// accounts (they may sign in anywhere).
+  static bool keepDownloadedAccount(Map account, {String? home, String? role}) {
+    if (canAccessOtherBranches(role)) return true;
+    final h = home != null ? RequestCloudFeed.canonicalBranch(home) : homeBranch();
+    if (h == null) return true;
+    if (otherBranchRoles.contains(normaliseRole(account['role']?.toString()))) return true;
+    final b = (account['branchId'] ?? account['branch'] ?? '').toString().toLowerCase().trim();
+    if (_isWildcard(b)) return true;
+    return isHomeBranch(b, home: h);
+  }
+
+  // ── Upload gate (user, 2026-12-09) ─────────────────────────────────────────
+
+  /// Queue types that may legitimately name another branch for a non-HQ user: an account or
+  /// employee moving branch (the old branch's copy is removed), and requests.
+  static const Set<String> crossBranchTypes = {
+    'save_user', 'delete_user', 'update_user', 'save_employee', 'delete_employee',
+    'update_request_status', 'approve_request', 'reject_request', 'request_approved',
+    'request_rejected', 'request_created', 'save_edit_request', 'save_restock_request',
+    'save_inventory_edit_request', 'save_token_exception_request', 'save_token_reversal_request',
+  };
+
+  static String _itemTop(Map item) {
+    for (final f in const ['branchId', 'branch', 'branch_id']) {
+      final v = (item[f] ?? '').toString().toLowerCase().trim();
+      if (v.isNotEmpty) return v;
+    }
+    return '';
+  }
+
+  static String _itemInner(Map item) {
+    final d = item['data'];
+    if (d is! Map) return '';
+    for (final f in const ['branchId', 'branch', 'branch_id']) {
+      final v = (d[f] ?? '').toString().toLowerCase().trim();
+      if (v.isNotEmpty) return v;
+    }
+    return '';
+  }
+
+  /// Why the upload queue must NOT send [item] now (null = send it). A held item stays in the
+  /// queue untouched (nothing deleted) and is logged:
+  ///  * the item is filed under one branch but its record says another (it would be uploaded
+  ///    as the wrong branch's data);
+  ///  * a non-HQ PC uploading another branch's record;
+  ///  * an HQ account (no branch of its own) uploading a record with no branch at all
+  ///    (it used to be filed under Karachi).
+  static String? uploadHoldReason(Map item, {String? home, String? role}) {
+    final type = (item['type'] ?? '').toString();
+    final top = _itemTop(item);
+    final inner = _itemInner(item);
+    final topSet = !_isWildcard(top);
+    final innerSet = !_isWildcard(inner);
+    if (topSet && innerSet &&
+        RequestCloudFeed.canonicalBranch(top) != RequestCloudFeed.canonicalBranch(inner) &&
+        !isHomeBranch(inner, home: RequestCloudFeed.canonicalBranch(top)) &&
+        !crossBranchTypes.contains(type)) {
+      return 'filed under "$top" but the record is "$inner"';
+    }
+    final b = topSet ? top : (innerSet ? inner : '');
+    final hq = canAccessOtherBranches(role);
+    final myHome = home != null ? RequestCloudFeed.canonicalBranch(home) : homeBranch();
+    if (b.isEmpty) {
+      if (top == 'all' || top == 'global' || inner == 'all' || inner == 'global') return null; // app-wide
+      if (hq && myHome == null && branchRecordTypes.contains(type)) {
+        return 'no branch on the record (HQ account with no branch)';
+      }
+      return null; // this user's own record: their own branch
+    }
+    if (hq || myHome == null) return null;
+    if (isHomeBranch(b, home: myHome)) return null;
+    if (crossBranchTypes.contains(type)) return null;
+    return 'record of branch "$b" on a $myHome PC';
+  }
+
+  static final Map<String, int> heldUploads = {};
+  static final Map<String, DateTime> _heldLoggedAt = {};
+
+  /// Counts and logs (one line per kind per 30 minutes) a held upload.
+  static void noteHeldUpload(Map item, String reason) {
+    final kind = '${recordBranch(item).toLowerCase()}/${item['type']}';
+    heldUploads[kind] = (heldUploads[kind] ?? 0) + 1;
+    final last = _heldLoggedAt[kind];
+    if (last != null && DateTime.now().difference(last) < const Duration(minutes: 30)) return;
+    _heldLoggedAt[kind] = DateTime.now();
+    SyncLog.write('[BranchScope] held upload $kind: $reason (kept in the queue, not sent; '
+        '${heldUploads[kind]} so far)');
+  }
+
   // ── Downloads ─────────────────────────────────────────────────────────────
 
   /// Stamps a record that came down from the cloud as uploaded, so no sweep / repair ever

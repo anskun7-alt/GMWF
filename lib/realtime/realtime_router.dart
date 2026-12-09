@@ -54,6 +54,7 @@ import '../services/stock/stock_wipe_service.dart';
 import '../pages/madrassa/utils/madrassa_local_storage.dart';
 import 'realtime_events.dart';
 import 'realtime_manager.dart';
+import 'school_lan_share.dart';
 import 'lan_server.dart';
 import 'lan_host_manager.dart';
 
@@ -444,6 +445,11 @@ Serial: ${data['serial'] ?? 'N/A'}
 
       case StockLog.evLog:
         await StockLog.handleIncoming(message);
+        break;
+
+      // School record saved on another PC of this branch (stored, never uploaded here).
+      case SchoolLanShare.event:
+        await SchoolLanShare.apply(message);
         break;
 
       case RealtimeEvents.saveEmployee:

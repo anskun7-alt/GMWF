@@ -1,3 +1,4 @@
+import 'package:gmwf/services/branch_scope.dart';
 import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 import 'package:connectivity_plus/connectivity_plus.dart';
@@ -1245,6 +1246,7 @@ class MadrassaLocalStorage {
     if (Firebase.apps.isEmpty) return; // offline previews / tests
     final normBranch = normalizeBranch(branchId);
     if (normBranch.isEmpty || normBranch == 'unknown') return;
+    if (normBranch != 'all' && normBranch != 'global' && !BranchScope.mayDownloadModule(normBranch)) return; // own branch only (2026-12-09)
 
     if (normBranch == 'all' || normBranch == 'global') {
       final branches = _getAllBranchIds().map(normalizeBranch).where((b) => b != 'all').toSet();
@@ -1317,6 +1319,7 @@ class MadrassaLocalStorage {
     if (Firebase.apps.isEmpty) return; // offline previews / tests
     final normBranch = normalizeBranch(branchId);
     if (normBranch.isEmpty || normBranch == 'unknown') return;
+    if (normBranch != 'all' && normBranch != 'global' && !BranchScope.mayDownloadModule(normBranch)) return; // own branch only (2026-12-09)
 
     if (normBranch == 'all' || normBranch == 'global') {
       final branches = _getAllBranchIds().map(normalizeBranch).where((b) => b != 'all').toSet();
@@ -1367,6 +1370,11 @@ class MadrassaLocalStorage {
   }
 
   static List<String> _getAllBranchIds() {
+    // Own branch only (user, 2026-12-09): 'all' means every branch for HQ accounts only.
+    final home = BranchScope.homeBranch();
+    if (home != null && !BranchScope.canAccessOtherBranches() && !BranchScope.isGuardianAccount()) {
+      return [normalizeBranch(home)];
+    }
     const defaultCoreBranches = ['gujrat', 'karachi', 'saddar', 'haji', 'sialkot', 'rawalpindi', 'jalalpurjattan'];
     final list = LocalStorageService.getLocalBranchesList();
     final ids = list
@@ -1504,6 +1512,7 @@ class MadrassaLocalStorage {
   static Future<bool> downloadStudents(String branchId, {bool force = false}) async {
     final normBranch = normalizeBranch(branchId);
     if (normBranch.isEmpty || normBranch == 'unknown') return false;
+    if (normBranch != 'all' && normBranch != 'global' && !BranchScope.mayDownloadModule(normBranch)) return false; // own branch only (2026-12-09)
 
     final inFlight = _inFlightStudentDownloads[normBranch];
     if (inFlight != null && !force) return inFlight;
@@ -2740,6 +2749,7 @@ class MadrassaLocalStorage {
   static Future<void> downloadLogsForMonth(String branchId, int year, int month, {bool force = false}) async {
     final normBranch = normalizeBranch(branchId);
     if (normBranch.isEmpty || normBranch == 'unknown') return;
+    if (normBranch != 'all' && normBranch != 'global' && !BranchScope.mayDownloadModule(normBranch)) return; // own branch only (2026-12-09)
     if (!force &&
         normBranch != 'all' &&
         normBranch != 'global' &&
@@ -3942,6 +3952,7 @@ class MadrassaLocalStorage {
   static Future<void> downloadAllMadrassaData(String branchId, {bool force = false}) async {
     final cleanBranch = normalizeBranch(branchId);
     if (cleanBranch.isEmpty || cleanBranch == 'unknown') return;
+    if (cleanBranch != 'all' && cleanBranch != 'global' && !BranchScope.mayDownloadModule(cleanBranch)) return; // own branch only
 
     if (cleanBranch == 'all' || cleanBranch == 'global') {
       final branches = _getAllBranchIds();

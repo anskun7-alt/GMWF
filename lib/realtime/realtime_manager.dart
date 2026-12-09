@@ -69,6 +69,7 @@ import '../services/auto_update_service.dart';
 import '../services/camp_session_service.dart';
 import '../services/cloud/sync_log.dart';
 import '../services/serials_service.dart';
+import 'lan_branch_gate.dart';
 import 'realtime_events.dart';
 import 'realtime_router.dart';
 import '../services/local_storage_service.dart';
@@ -104,6 +105,9 @@ class RealtimeManager {
 
   /// Set when the server refused this PC because its app version is too old.
   static final ValueNotifier<String?> versionRejectedNotifier = ValueNotifier<String?>(null);
+
+  /// Set when the LAN server refused this PC because it is signed in to another branch.
+  static final ValueNotifier<String?> branchRefusedNotifier = ValueNotifier<String?>(null);
   DateTime? _unconfirmedAt;
 
   /// True when this desk may be missing tokens: no server link, or the server reported
@@ -797,6 +801,18 @@ class RealtimeManager {
         return;
       }
 
+      if (decoded['event_type'] == LanBranchGate.deskRefusedEvent) {
+        // The server is another branch's (user, 2026-12-09: servers work for their own branch
+        // only). This desk works through the cloud under its own branch meanwhile.
+        final m = decoded['message']?.toString() ??
+            'This LAN server belongs to another branch. This PC works through the internet.';
+        if (branchRefusedNotifier.value != m) {
+          branchRefusedNotifier.value = m;
+          try { SyncLog.write('LAN server refused this desk: $m'); } catch (e, st) { logQuiet(e, st, 'realtime_manager#branch_refused'); }
+        }
+        return;
+      }
+
       if (decoded['event_type'] == 'pong' || decoded['type'] == 'pong') {
         final n = decoded['unconfirmedTokens'];
         if (n is num) {
@@ -1064,6 +1080,7 @@ class RealtimeManager {
   /// arriving later was then ignored).
   void _onServerIdentified() {
     versionRejectedNotifier.value = null; // accepted by this server
+    branchRefusedNotifier.value = null;
     if (!_serverIdentified) {
       try {
         SyncLog.write('LAN connected to server ${_lastDisconnectReason == null ? '' : '(last drop: $_lastDisconnectReason)'}');

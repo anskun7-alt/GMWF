@@ -51,6 +51,7 @@ import '../realtime/realtime_manager.dart';
 import '../realtime/realtime_events.dart';
 import '../realtime/lan_server.dart';
 import '../realtime/lan_host_manager.dart';
+import '../realtime/school_lan_share.dart';
 
 class LocalStorageService {
   // ── Box names ──────────────────────────────────────────────────────────────
@@ -3328,6 +3329,9 @@ class LocalStorageService {
     if (!BranchScope.inSweep && actionCopy['byRole'] == null) {
       actionCopy['byRole'] = getActiveUserRole();
     }
+    // School records also go to the branch's other PCs over the LAN at once (user,
+    // 2026-12-09). Not for sweeps (old pending records re-queued) — only fresh saves.
+    if (!BranchScope.inSweep) SchoolLanShare.shareQueued(actionCopy);
 
     // ── DISPENSARY GATEWAY RULE ──────────────────────────
     // Dispensary accounts/actions should talk to server when server is available, NOT Firestore!
@@ -3951,9 +3955,14 @@ class LocalStorageService {
       //    branch (user moved) used to overwrite the main record here — a Karachi teacher
       //    kept coming back in the Gujrat madrassa (2026-12-03).
       final chosen = UserRecordRules.pickAccountDocs(allDocs);
+      // Own branch only (user, 2026-12-09): a non-HQ PC stores the accounts of its own branch
+      // (and HQ / no-branch accounts), not every branch's staff. Copies already here stay.
       allDocs
         ..clear()
-        ..addAll(chosen);
+        ..addAll(chosen.where((d) {
+          final m = d.data();
+          return m is! Map || BranchScope.keepDownloadedAccount(m);
+        }));
 
       // 5. Pre-scan active users across allDocs: active accounts must NEVER be deleted by stale branch duplicates!
       final activeUserUids = <String>{};
@@ -12258,6 +12267,7 @@ class LocalStorageService {
 
   static Future<void> refreshPrescriptions(String branchId) async {
     if (LanFirestoreGate.isLanDesk) return; // a dispensary desk on the LAN gets this from the LAN server
+    if (!BranchScope.mayDownload(branchId)) return; // own branch only (user, 2026-12-09)
     branchId = branchId.toLowerCase().trim();
     try {
       final cnicDocs = await FirebaseFirestore.instance

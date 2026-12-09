@@ -307,6 +307,13 @@ class SyncService {
     // the cloud listener and the network check, and re-run the full backfill (every box
     // scanned, all users re-downloaded from Firestore). Once running for a branch, just
     // refresh the authorised branches and nudge an upload.
+    // Own branch only (user, 2026-12-09): a non-HQ account always syncs its own branch, even
+    // when a screen asks for another one (the madrassa guardian screen asked for the child's
+    // branch, exec dashboards for the first branch in the list or 'karachi'), and never gets
+    // other branches as "authorised" ones.
+    final scoped = BranchScope.scopedSyncBranches(branchId, authorizedBranches);
+    branchId = scoped.branch;
+    authorizedBranches = scoped.authorized;
     final cleanBranch = _cleanBranch(branchId);
     if (_startedForBranch == cleanBranch && _periodicSyncTimer?.isActive == true) {
       if (authorizedBranches != null) {
@@ -1074,7 +1081,9 @@ class SyncService {
           try {
             if (Hive.isBoxOpen('app_flags')) {
               final flags = Hive.box('app_flags');
-              if (flags.get('bogus_branches_cleaned_v5', defaultValue: false) != true) {
+              // Reads (and cleans) every branch: HQ accounts only (user, 2026-12-09).
+              if (BranchScope.canAccessOtherBranches() &&
+                  flags.get('bogus_branches_cleaned_v5', defaultValue: false) != true) {
                 try {
                   await FirestoreStructureSanitizer.executeFullStructureSanitization();
                   await flags.put('bogus_branches_cleaned_v5', true);
@@ -3074,6 +3083,15 @@ class SyncService {
             backlogDeferred++;
             continue;
           }
+        }
+
+        // Own branch only (user, 2026-12-09): an item filed under the wrong branch, another
+        // branch's record on a non-HQ PC, or a record with no branch from an HQ account stays
+        // in the queue untouched instead of being uploaded as this branch's data.
+        final holdReason = BranchScope.uploadHoldReason(action);
+        if (holdReason != null) {
+          BranchScope.noteHeldUpload(action, holdReason);
+          continue;
         }
 
         try {
@@ -6105,6 +6123,7 @@ class SyncService {
 
   Future<void> initialFullDownload(String branchId) async {
     if (LanFirestoreGate.isLanDesk) return; // a dispensary desk on the LAN leaves Firestore to the LAN server
+    if (!BranchScope.mayDownload(branchId)) return; // own branch only (user, 2026-12-09)
     final normBranchId = branchId.toLowerCase().trim();
     final settings = Hive.box('app_settings');
     final key      = 'initial_download_done_$normBranchId';

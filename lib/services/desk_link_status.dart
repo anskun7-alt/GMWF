@@ -36,6 +36,9 @@ enum LanCause {
 
   /// The server PC refused this PC (older app version).
   updateRequired,
+
+  /// The server PC belongs to another branch than the one this PC is signed in to.
+  otherBranch,
 }
 
 /// The internet / cloud side.
@@ -86,6 +89,7 @@ abstract final class DeskLinkStatus {
     required bool localNetworkUp,
     required bool searching,
     required bool versionRejected,
+    bool branchRefused = false,
     bool behindServer = false,
     int unsent = 0,
   }) {
@@ -96,6 +100,7 @@ abstract final class DeskLinkStatus {
       return LanCause.connected;
     }
     if (versionRejected) return LanCause.updateRequired;
+    if (branchRefused) return LanCause.otherBranch;
     if (!localNetworkUp) return LanCause.noNetworkOnThisPc;
     if (searching) return LanCause.searching;
     return LanCause.serverUnreachable;
@@ -177,6 +182,18 @@ abstract final class DeskLinkStatus {
           headline: 'The server PC refused this PC because the app on THIS PC is older. Update the app on this PC.',
           tone: LinkTone.bad,
           check: const ['Install the latest GMWF app on this PC, then open it again.'],
+        );
+      case LanCause.otherBranch:
+        return const LinkText(
+          label: 'Server PC:',
+          short: 'other branch',
+          headline: 'The server PC here belongs to another branch, so it does not take this PC. '
+              'This PC works through the internet under its own branch.',
+          tone: LinkTone.bad,
+          check: [
+            'Is the right account signed in on this PC (check its branch)?',
+            'If this PC belongs to this branch, ask an HQ Manager to correct the account\'s branch.',
+          ],
         );
     }
   }

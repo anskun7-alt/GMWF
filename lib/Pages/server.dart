@@ -69,6 +69,7 @@ import '../utils/branch_labels.dart';
 import '../widgets/department_activity_widget.dart';
 import '../widgets/stress_test_dialog.dart';
 import '../realtime/stress_test_engine.dart';
+import '../realtime/school_lan_share.dart';
 import '../widgets/multi_server_control_widget.dart';
 import '../services/multi_server_service.dart';
 import '../services/zkteco_network_service.dart';
@@ -284,8 +285,18 @@ class _ServerDashboardWithSyncState
     return null;
   }
 
-  bool get _hasSiteLocation => _readSetting(_siteBranchKey) != null;
-  String get _serverBranch => _readSetting(_siteBranchKey) ?? widget.branchId;
+  /// User, 2026-12-09: the server's branch is LOCKED to the branch of the account signed in
+  /// on the server PC. Only an HQ Manager / Chairman / CEO account (no branch of its own, or
+  /// allowed to work for any branch) may pick another branch in "Server location".
+  String? get _lockedBranch {
+    if (BranchScope.canAccessOtherBranches()) return null;
+    final home = BranchScope.homeBranch();
+    if (home == null) return null;
+    return CampSessionService.isKarachiFamily(home) ? 'karachi' : home;
+  }
+
+  bool get _hasSiteLocation => _lockedBranch != null || _readSetting(_siteBranchKey) != null;
+  String get _serverBranch => _lockedBranch ?? _readSetting(_siteBranchKey) ?? widget.branchId;
   String? get _serverCamp => _readSetting(_siteCampKey);
 
   /// Branch the connected desks actually belong to, when they all agree (null otherwise).
@@ -364,14 +375,22 @@ class _ServerDashboardWithSyncState
                 DropdownButtonFormField<String>(
                   initialValue: branch,
                   style: TextStyle(color: tk.textPrimary),
-                  decoration: const InputDecoration(labelText: 'Branch', border: OutlineInputBorder()),
+                  decoration: InputDecoration(
+                    labelText: 'Branch',
+                    border: const OutlineInputBorder(),
+                    helperText: _lockedBranch != null
+                        ? 'Locked to the branch of the account signed in on this PC.'
+                        : null,
+                  ),
                   items: branches
                       .map((b) => DropdownMenuItem(value: b, child: Text(LocalStorageService.getBranchName(b))))
                       .toList(),
-                  onChanged: (v) => setD(() {
-                    branch = v ?? branch;
-                    camp = null;
-                  }),
+                  onChanged: _lockedBranch != null
+                      ? null
+                      : (v) => setD(() {
+                            branch = v ?? branch;
+                            camp = null;
+                          }),
                 ),
                 if (campIds.isNotEmpty) ...[
                   const SizedBox(height: 12),
@@ -463,7 +482,9 @@ class _ServerDashboardWithSyncState
   }
 
   String _resolveEffectiveBranchId() {
-    // An explicit server location always wins.
+    // The signed-in account's branch (non-HQ) is locked; then an explicit server location.
+    final locked = _lockedBranch;
+    if (locked != null) return locked;
     final site = _readSetting(_siteBranchKey);
     if (site != null) return CampSessionService.isKarachiFamily(site) ? 'karachi' : site;
     String candidate = _serverBranch.trim().toLowerCase();
@@ -3162,6 +3183,13 @@ class ServerSyncManager {
         eventType == StockSync.evDriftReport ||
         eventType == StockSync.evSnapshot) {
       await StockSync.handle(eventType, message);
+      return;
+    }
+
+    // ── School record from a PC of this branch: kept here, forwarded by LanServer, uploaded
+    //    only by the PC that saved it (never queued here) ──
+    if (eventType == SchoolLanShare.event) {
+      await SchoolLanShare.apply(message);
       return;
     }
 

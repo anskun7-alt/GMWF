@@ -1,5 +1,6 @@
 // lib/pages/school/utils/school_sync_service.dart
 
+import 'package:gmwf/services/branch_scope.dart';
 import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/branch_records.dart';
 import 'dart:async';
@@ -189,6 +190,8 @@ class SchoolSyncService {
       final branchesToSync = <String>{};
       if (targetBranch != 'all' && targetBranch != 'global' && targetBranch.isNotEmpty) {
         branchesToSync.add(targetBranch);
+      } else if (BranchScope.homeBranch() != null && !BranchScope.canAccessOtherBranches()) {
+        branchesToSync.add(BranchScope.homeBranch()!); // own branch only (user, 2026-12-09)
       } else {
         // Always include default branch 'gujrat' for school data
         branchesToSync.add('gujrat');
@@ -251,6 +254,7 @@ class SchoolSyncService {
   Future<void> fetchRemoteSchoolData(String branchId, {bool force = false}) async {
     final branch = SchoolBranchId.normalize(branchId);
     if (branch == SchoolBranchId.all) return;
+    if (!BranchScope.mayDownload(branch)) return; // own branch only (user, 2026-12-09)
     await SchoolLocalStorage.ensureBoxesOpen();
     final firestore = FirebaseFirestore.instance;
 

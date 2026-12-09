@@ -59,6 +59,7 @@ class _DeskState {
     localNetworkUp: LocalNetworkProbe.isUp,
     searching: lanSearching,
     versionRejected: RealtimeManager.versionRejectedNotifier.value != null,
+    branchRefused: RealtimeManager.branchRefusedNotifier.value != null,
     behindServer: rm.isBehindServer && missing > 0,
     unsent: unsent,
   );
