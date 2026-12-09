@@ -48,7 +48,11 @@ SolidCompression=yes
 PrivilegesRequired=admin
 
 ; ── Premium Modern UI ────────────────────────────────────────
-WizardStyle=modern
+; Inno Setup 7: Windows 11 look, follows light / dark mode, title bar styled too.
+WizardStyle=modern dynamic windows11 includetitlebar
+; GMWF stone backgrounds (gmwf_ui tokens) instead of plain grey.
+WizardBackColor=#FBF8F1
+WizardBackColorDynamicDark=#111814
 WizardSizePercent=150,135
 
 WizardImageStretch=no
@@ -120,6 +124,9 @@ Source: "Installer\gmwf_logo_75.bmp";  DestDir: "{tmp}"; Flags: dontcopy
 Source: "Installer\gmwf_logo_90.bmp";  DestDir: "{tmp}"; Flags: dontcopy
 Source: "Installer\gmwf_logo_105.bmp"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "Installer\gmwf_logo_120.bmp"; DestDir: "{tmp}"; Flags: dontcopy
+; Redesign 2026-12-09: transparent PNG logo per DPI + sidebar pattern (tool\installer_art.ps1)
+Source: "Installer\gmwf_logo_*.png"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "Installer\gmwf_sidebar_art.png"; DestDir: "{tmp}"; Flags: dontcopy
 
 ; ── App icon (used by shortcuts & uninstaller) ───────────────
 Source: "Installer\gmwf.ico"; \

@@ -1,0 +1,30 @@
+; ══════════════════════════════════════════════════════════════
+; GMWF installer version: read from pubspec.yaml at compile time
+; ──────────────────────────────────────────────────────────────
+; The setup version always matches the app ("version: 1.6.6+12"
+; in pubspec.yaml gives "1.6.6"). Override on the command line
+; with  ISCC /DMyAppVersion=1.6.7 GMWFSetup.iss  if ever needed.
+; ══════════════════════════════════════════════════════════════
+
+#ifndef MyAppVersion
+  #define VerFile FileOpen(AddBackslash(SourcePath) + "pubspec.yaml")
+  #if !VerFile
+    #error Could not open pubspec.yaml to read the app version.
+  #endif
+  #define VerLine ""
+  #define MyAppVersion ""
+  #sub GmwfReadVersionLine
+    #define VerLine Trim(FileRead(VerFile))
+    #if Copy(VerLine, 1, 8) == "version:"
+      #define MyAppVersion Trim(Copy(VerLine, 9))
+    #endif
+  #endsub
+  #for {0; MyAppVersion == "" && !FileEof(VerFile); 0} GmwfReadVersionLine
+  #expr FileClose(VerFile)
+  #if Pos("+", MyAppVersion) > 0
+    #define MyAppVersion Copy(MyAppVersion, 1, Pos("+", MyAppVersion) - 1)
+  #endif
+  #if MyAppVersion == ""
+    #error No "version:" line found in pubspec.yaml.
+  #endif
+#endif

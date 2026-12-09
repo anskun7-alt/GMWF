@@ -27,4 +27,9 @@ Patients › All Branches › **Restore deleted** (senior account, internet): un
 "Tick all shown", reason, Restore. Updated PCs take the patients back on their next download
 or over the LAN.
 
+## New-look installer
+- Windows 11 style (Inno Setup 7) that follows light / dark mode, GMWF stone backgrounds and a matching title bar.
+- Sharper transparent logo, gold step timeline, Rub el Hizb pattern and version pill in the sidebar; larger headings, gold-accented cards and a success badge.
+- Same steps and same safety as before (records never touched, app closed during the update).
+
 Tests: `sandbox/stale_patient_delete_test.dart` (8).

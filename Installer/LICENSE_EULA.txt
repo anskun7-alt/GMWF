@@ -1,0 +1,109 @@
+GMWF MANAGEMENT SYSTEM
+END USER LICENSE AGREEMENT (EULA)
+Version 1.6.6 - Effective November 2026
+
+------------------------------------------------------------------------------------------------------------------------------------
+
+IMPORTANT - PLEASE READ CAREFULLY BEFORE INSTALLING
+
+This End User License Agreement ("Agreement") is a legal agreement between you (either an individual or a single entity, referred to herein as "User" or "You") and GMWF ("Organization") for the GMWF Management System software ("Software").
+
+By installing, copying, or otherwise using the Software, you agree to be bound by the terms of this Agreement. If you do not agree, do not install or use the Software.
+
+------------------------------------------------------------------------------------------------------------------------------------
+
+1. GRANT OF LICENSE
+
+GMWF grants you a non-exclusive, non-transferable, limited license to install and use the Software solely for the internal operations of GMWF and its authorized branches. This license is restricted to the devices and locations authorized by GMWF management.
+
+2. AUTHORIZED USE
+
+The Software is designed exclusively for managing GMWF welfare operations including, but not limited to:
+  * Patient dispensary management and token issuance
+  * Donation tracking and receipt generation
+  * Employee attendance and payroll processing
+  * Madrassa student enrollment and records
+  * Branch operations and inter-branch synchronization
+  * Inventory management for medical supplies
+
+3. DATA OWNERSHIP & PRIVACY
+
+  a) All data entered, stored, or processed through the Software remains the exclusive property of GMWF.
+  b) The Software stores data locally on the device and synchronizes with GMWF's authorized cloud infrastructure (Google Firebase/Firestore).
+  c) Patient medical records, donor information, and employee data are treated as strictly confidential.
+  d) Users shall not export, copy, or share any data from the Software without explicit authorization from GMWF management.
+  e) The Software may collect anonymized usage metrics for performance optimization purposes.
+
+4. SECURITY & ACCESS CONTROL
+
+  a) Each user is assigned unique credentials. Sharing of login credentials is strictly prohibited.
+  b) The Software implements role-based access control. Users may only access features and data authorized for their designated role.
+  c) All authentication tokens and session data are encrypted and stored securely.
+  d) Unauthorized access attempts are logged and may result in immediate account suspension.
+
+5. RESTRICTIONS
+
+You shall NOT:
+  a) Modify, reverse engineer, decompile, or disassemble the Software
+  b) Create derivative works based on the Software
+  c) Distribute, sublicense, lease, or lend the Software to third parties
+  d) Use the Software for any purpose other than authorized GMWF operations
+  e) Remove or alter any proprietary notices, labels, or marks on the Software
+  f) Attempt to bypass or circumvent any security measures implemented in the Software
+  g) Install the Software on devices not authorized by GMWF management
+
+6. UPDATES & MAINTENANCE
+
+  a) GMWF may provide updates, patches, or new versions of the Software from time to time.
+  b) Certain updates may be applied automatically to ensure security and data integrity.
+  c) Users are expected to keep the Software updated to the latest authorized version.
+  d) Support for older versions may be discontinued without prior notice.
+
+7. LOCAL DATA & OFFLINE CAPABILITY
+
+  a) The Software maintains a local database (Hive) for offline operations.
+  b) Local data is automatically synchronized with the central server when connectivity is restored.
+  c) In the event of uninstallation, local data is preserved by default unless a full system wipe is explicitly requested.
+  d) Users should not manually modify, delete, or tamper with local database files.
+
+8. NETWORK & CONNECTIVITY
+
+  a) The Software requires network connectivity for full functionality including cloud sync, real-time collaboration, and remote management.
+  b) Core features including patient token issuance, donation recording, and attendance tracking are available in offline mode.
+  c) The Software may establish local network (LAN) connections for inter-device communication within the same branch.
+
+9. INTELLECTUAL PROPERTY
+
+The Software, including all code, designs, algorithms, user interfaces, documentation, and associated materials, is the intellectual property of GMWF and its developer. This Agreement does not transfer any ownership rights to the User.
+
+10. WARRANTY DISCLAIMER
+
+THE SOFTWARE IS PROVIDED "AS IS" WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. GMWF DOES NOT WARRANT THAT THE SOFTWARE WILL BE UNINTERRUPTED OR ERROR-FREE.
+
+11. LIMITATION OF LIABILITY
+
+IN NO EVENT SHALL GMWF OR ITS DEVELOPER BE LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, OR PUNITIVE DAMAGES ARISING OUT OF OR RELATED TO THE USE OR INABILITY TO USE THE SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGES.
+
+12. TERMINATION
+
+  a) This Agreement is effective until terminated.
+  b) GMWF may terminate this Agreement at any time if the User breaches any term herein.
+  c) Upon termination, the User must cease all use of the Software and may be required to return or destroy all copies.
+
+13. GOVERNING LAW
+
+This Agreement shall be governed by and construed in accordance with the laws of Pakistan. Any disputes arising under this Agreement shall be resolved through GMWF's internal dispute resolution process.
+
+14. CONTACT
+
+For questions, support, or concerns regarding this Agreement:
+  Organization: GMWF (Ghareeb Mazdoor Welfare Foundation)
+  Website: https://gmwf.pk
+  Email: info@gmwf.pk
+
+------------------------------------------------------------------------------------------------------------------------------------
+
+By clicking "I accept the agreement" and proceeding with the installation, you acknowledge that you have read, understood, and agree to be bound by the terms and conditions of this Agreement.
+
+Copyright (C) 2026 GMWF. All rights reserved.
+Developed by Ans.

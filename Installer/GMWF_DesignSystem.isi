@@ -1,0 +1,978 @@
+﻿// ══════════════════════════════════════════════════════════════════════════════
+// GMWF Management System — setup wizard design (Inno Setup 7)
+// Redesign 2026-12-09 (user: "make it even more better looking"): Windows 11 style
+// with GMWF stone backgrounds (set in the .iss), transparent PNG logo per DPI,
+// gold step timeline, Rub el Hizb pattern at the sidebar foot, version pill, larger
+// headings, gold-accented cards, success badge. Artwork: tool\installer_art.ps1.
+// ──────────────────────────────────────────────────────────────────────────────
+// Included from the [Code] section of GMWFSetup.iss and GMWFSetup_x86.iss.
+// Before the #include, the .iss must define:
+//   MyAppVersion  (from Installer\GMWF_Version.isi)
+//   MyAppIdRaw    the AppId GUID without braces
+//   MyArchLabel   "64-bit" or "32-bit"
+//
+// Look (matches gmwf_ui tokens):
+//   • Emerald sidebar (emerald 900 #0C3B29) with the real GMWF logo, a gold
+//     (gold 400 #D4A853) accent on the current step, six steps:
+//     Welcome · License · Location · Options · Install · Done.
+//   • Light and dark follow Windows (WizardStyle=modern dynamic); Inno styles
+//     the native controls, this file colours the custom ones to match.
+//   • Segoe UI (the Windows font closest to Inter; Inter is not on every PC).
+//   • One primary button per step (Next / Install / Finish).
+// ══════════════════════════════════════════════════════════════════════════════
+
+const
+  GSTEP_COUNT  = 6;
+  GSTAGE_COUNT = 5;
+  GFONT_REG    = 'Segoe UI';
+  GFONT_SEMI   = 'Segoe UI Semibold';
+
+type
+  TGPalette = record
+    Sidebar, SidebarActive, SidebarText, SidebarMuted, Gold: TColor;
+    Card, CardLine, Text, TextSoft, TextMuted, Brand, BrandOn, Accent: TColor;
+  end;
+
+var
+  GPal:            TGPalette;
+  GIsDark:         Boolean;
+  GSidebarW:       Integer;
+  GContentW:       Integer;
+  GHeaderH:        Integer;
+  GPrevVersion:    String;
+
+  // Sidebar
+  GSidebar:        TPanel;
+  GLogo:           TBitmapImage;
+  GBrandTitle:     TNewStaticText;
+  GBrandOrg:       TNewStaticText;
+  GBrandSub:       TNewStaticText;
+  GStepRow:        array[1..GSTEP_COUNT] of TPanel;
+  GStepBar:        array[1..GSTEP_COUNT] of TPanel;
+  GStepDot:        array[1..GSTEP_COUNT] of TPanel;
+  GStepIcon:       array[1..GSTEP_COUNT] of TNewStaticText;
+  GStepText:       array[1..GSTEP_COUNT] of TNewStaticText;
+  GStepLink:       array[1..GSTEP_COUNT] of TPanel;  // timeline below the step's tile
+  GStepLinkTop:    array[1..GSTEP_COUNT] of TPanel;  // timeline above the step's tile
+  GSidebarArt:     TBitmapImage;
+  GSidebarEdge:    TPanel;
+  GVersionPill:    TPanel;
+  GSidebarFoot:    TNewStaticText;
+  GBottomLine:     TPanel;
+  GHeaderRule:     TPanel;
+  GWelcomeRule:    TPanel;
+  GFactStripe:     array[1..3] of TPanel;
+  GDoneRing:       TPanel;
+
+  // Header (inner pages)
+  GEyebrow:        TNewStaticText;
+
+  // Welcome
+  GWelcomeEyebrow: TNewStaticText;
+  GFactCard:       array[1..3] of TPanel;
+  GFactKey:        array[1..3] of TNewStaticText;
+  GFactVal:        array[1..3] of TNewStaticText;
+  GWelcomeNote:    TPanel;
+  GWelcomeNoteBar: TPanel;
+  GWelcomeNoteTxt: TNewStaticText;
+
+  // License
+  GLicenseCard:    TPanel;
+  GLicenseTitle:   TNewStaticText;
+  GLicenseText:    TNewStaticText;
+
+  // Location
+  GSpaceCard:      TPanel;
+  GFreeLabel:      TNewStaticText;
+  GDataNote:       TNewStaticText;
+  GOldDirChange:   TNotifyEvent;
+
+  // Installing
+  GPctLabel:       TNewStaticText;
+  GStageCard:      TPanel;
+  GStageIcon:      array[1..GSTAGE_COUNT] of TNewStaticText;
+  GStageText:      array[1..GSTAGE_COUNT] of TNewStaticText;
+  GInstallStage:   Integer;
+  GKeepOpenNote:   TNewStaticText;
+
+  // Finished
+  GDoneTile:       TPanel;
+  GDoneTick:       TNewStaticText;
+  GDoneEyebrow:    TNewStaticText;
+  GNextCard:       TPanel;
+  GNextTitle:      TNewStaticText;
+  GNextLine:       array[1..3] of TNewStaticText;
+  GInstallSucceeded: Boolean;
+  GNeedsRestart:     Boolean;
+
+// ── Palette ──────────────────────────────────────────────────────────────────
+function GetPalette(const Dark: Boolean): TGPalette;
+var
+  P: TGPalette;
+begin
+  // Sidebar is the same emerald in both modes (the logo bitmap is drawn on it).
+  P.Sidebar       := StrToColor('#0C3B29'); // emerald 900
+  P.SidebarActive := StrToColor('#13523A'); // emerald 800
+  P.SidebarText   := StrToColor('#FBF8F1'); // stone 0
+  P.SidebarMuted  := StrToColor('#9DC3B0');
+  P.Gold          := StrToColor('#D4A853'); // gold 400
+  // Card / line colours sit on the wizard background set in the .iss
+  // (WizardBackColor #FBF8F1 light, WizardBackColorDynamicDark #111814 dark).
+  if Dark then
+  begin
+    P.Card      := StrToColor('#1B2420');
+    P.CardLine  := StrToColor('#2A3530'); // stone 750
+    P.Text      := StrToColor('#FBF8F1'); // stone 0
+    P.TextSoft  := StrToColor('#C9D1CC');
+    P.TextMuted := StrToColor('#8E9C93'); // stone 400
+    P.Brand     := StrToColor('#34A874'); // emerald 400
+    P.BrandOn   := StrToColor('#07261A'); // emerald 950
+    P.Accent    := StrToColor('#D4A853'); // gold 400
+  end
+  else
+  begin
+    P.Card      := StrToColor('#F2ECDF');
+    P.CardLine  := StrToColor('#E4DCCB');
+    P.Text      := StrToColor('#121E18'); // ink
+    P.TextSoft  := StrToColor('#4A5952'); // stone 600
+    P.TextMuted := StrToColor('#66756E'); // stone 500
+    P.Brand     := StrToColor('#13523A'); // emerald 800
+    P.BrandOn   := StrToColor('#FBF8F1');
+    P.Accent    := StrToColor('#85620E'); // gold 700 (readable on white)
+  end;
+  Result := P;
+end;
+
+// ── Small builders ───────────────────────────────────────────────────────────
+procedure GFont(Ctl: TFont; const Size: Integer; const Semi: Boolean; const Color: TColor);
+begin
+  if Semi then Ctl.Name := GFONT_SEMI else Ctl.Name := GFONT_REG;
+  Ctl.Size := Size;
+  Ctl.Style := [];
+  Ctl.Color := Color;
+end;
+
+function GText(Parent: TWinControl; const X, Y, W, H: Integer; const Caption: String;
+  const Size: Integer; const Semi: Boolean; const Color: TColor): TNewStaticText;
+begin
+  Result := TNewStaticText.Create(WizardForm);
+  Result.Parent := Parent;
+  Result.AutoSize := False;
+  Result.WordWrap := True;
+  Result.ShowAccelChar := False;
+  Result.SetBounds(X, Y, W, H);
+  Result.StyleElements := Result.StyleElements - [seFont];
+  GFont(Result.Font, Size, Semi, Color);
+  Result.Caption := Caption;
+end;
+
+function GBox(Parent: TWinControl; const X, Y, W, H: Integer; const Color: TColor): TPanel;
+begin
+  Result := TPanel.Create(WizardForm);
+  Result.Parent := Parent;
+  Result.BevelOuter := bvNone;
+  Result.ParentBackground := False;
+  Result.StyleElements := Result.StyleElements - [seClient, seBorder];
+  Result.Color := Color;
+  Result.Caption := '';
+  Result.SetBounds(X, Y, W, H);
+end;
+
+// Native wizard labels: keep our font and colour even when a dark style is on.
+procedure GStyleNative(Ctl: TNewStaticText; const Size: Integer; const Semi: Boolean; const Color: TColor);
+begin
+  Ctl.StyleElements := Ctl.StyleElements - [seFont];
+  GFont(Ctl.Font, Size, Semi, Color);
+end;
+
+// ── Install facts ────────────────────────────────────────────────────────────
+function GUninstallKey(): String;
+begin
+  Result := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{{#MyAppIdRaw}}_is1';
+end;
+
+function GReadPreviousVersion(): String;
+begin
+  Result := '';
+  if not RegQueryStringValue(HKLM, GUninstallKey(), 'DisplayVersion', Result) then
+    if not RegQueryStringValue(HKCU, GUninstallKey(), 'DisplayVersion', Result) then
+      Result := '';
+end;
+
+function GIsUpdate(): Boolean;
+begin
+  Result := GPrevVersion <> '';
+end;
+
+function GSameVersion(): Boolean;
+begin
+  Result := GPrevVersion = '{#MyAppVersion}';
+end;
+
+function GInstallKindText(): String;
+begin
+  if not GIsUpdate() then Result := 'New install'
+  else if GSameVersion() then Result := 'Repair'
+  else Result := 'Update from ' + GPrevVersion;
+end;
+
+// ── Sidebar steps ────────────────────────────────────────────────────────────
+function MapPageToStep(const PageID: Integer): Integer;
+begin
+  case PageID of
+    wpWelcome:     Result := 1;
+    wpLicense:     Result := 2;
+    wpSelectDir:   Result := 3;
+    wpSelectTasks: Result := 4;
+    wpReady, wpPreparing, wpInstalling: Result := 5;
+    wpFinished:    Result := 6;
+  else
+    Result := 1;
+  end;
+end;
+
+// Step tiles: done = emerald tile with a gold tick, current = gold tile with an emerald
+// number on a lighter row with a gold bar, later = dim tile. The timeline between tiles
+// turns gold up to the current step.
+procedure UpdateGMWFSidebar(const PageID: Integer);
+var
+  i, Active: Integer;
+  RowColor, LinkDone, LinkTodo: TColor;
+begin
+  Active := MapPageToStep(PageID);
+  LinkDone := GPal.Gold;
+  LinkTodo := GPal.SidebarActive;
+  for i := 1 to GSTEP_COUNT do
+  begin
+    if GStepRow[i] = nil then Continue;
+    if i = Active then RowColor := GPal.SidebarActive else RowColor := GPal.Sidebar;
+    GStepRow[i].Color := RowColor;
+    if i = Active then GStepBar[i].Color := GPal.Gold else GStepBar[i].Color := RowColor;
+
+    if i = Active then
+    begin
+      GStepDot[i].Color := GPal.Gold;
+      GStepIcon[i].Caption := IntToStr(i);
+      GFont(GStepIcon[i].Font, 9, True, StrToColor('#07261A'));
+      GFont(GStepText[i].Font, 10, True, GPal.SidebarText);
+    end
+    else if i < Active then
+    begin
+      GStepDot[i].Color := StrToColor('#13523A');
+      GStepIcon[i].Caption := '✓';
+      GFont(GStepIcon[i].Font, 10, True, GPal.Gold);
+      GFont(GStepText[i].Font, 10, False, GPal.SidebarText);
+    end
+    else
+    begin
+      GStepDot[i].Color := StrToColor('#0F4632');
+      GStepIcon[i].Caption := IntToStr(i);
+      GFont(GStepIcon[i].Font, 9, False, GPal.SidebarMuted);
+      GFont(GStepText[i].Font, 10, False, GPal.SidebarMuted);
+    end;
+
+    // Line below tile i leads to step i+1; above tile i comes from step i-1.
+    if GStepLink[i] <> nil then
+      if i < Active then GStepLink[i].Color := LinkDone else GStepLink[i].Color := LinkTodo;
+    if GStepLinkTop[i] <> nil then
+      if i <= Active then GStepLinkTop[i].Color := LinkDone else GStepLinkTop[i].Color := LinkTodo;
+  end;
+  if GEyebrow <> nil then
+    GEyebrow.Caption := 'STEP ' + IntToStr(Active) + ' OF ' + IntToStr(GSTEP_COUNT);
+end;
+
+procedure GCreateStep(const Index: Integer; const Title: String; const TopY, RowH: Integer);
+var
+  RowW, DotS, DotY, LinkX, LinkW: Integer;
+begin
+  RowW := GSidebarW - ScaleX(24);
+  DotS := ScaleX(24);
+  DotY := (RowH - DotS) div 2;
+  LinkW := ScaleX(2);
+  LinkX := ScaleX(14) + (DotS - LinkW) div 2;
+
+  GStepRow[Index] := GBox(GSidebar, ScaleX(12), TopY, RowW, RowH, GPal.Sidebar);
+  GStepBar[Index] := GBox(GStepRow[Index], 0, ScaleY(8), ScaleX(3), RowH - ScaleY(16), GPal.Sidebar);
+  if Index > 1 then
+    GStepLinkTop[Index] := GBox(GStepRow[Index], LinkX, 0, LinkW, DotY, GPal.SidebarActive);
+  if Index < GSTEP_COUNT then
+    GStepLink[Index] := GBox(GStepRow[Index], LinkX, DotY + DotS, LinkW, RowH - DotY - DotS, GPal.SidebarActive);
+  GStepDot[Index] := GBox(GStepRow[Index], ScaleX(14), DotY, DotS, DotS, StrToColor('#0F4632'));
+  GStepIcon[Index] := GText(GStepDot[Index], 0, (DotS - ScaleY(18)) div 2, DotS, ScaleY(18),
+    IntToStr(Index), 9, False, GPal.SidebarMuted);
+  GStepIcon[Index].Alignment := taCenter;
+  GStepText[Index] := GText(GStepRow[Index], ScaleX(50), (RowH - ScaleY(20)) div 2, RowW - ScaleX(58), ScaleY(20),
+    Title, 10, False, GPal.SidebarMuted);
+end;
+
+// Transparent PNG logo drawn for each DPI (tool\installer_art.ps1); the old .bmp set is
+// the fallback.
+procedure GLoadLogo(const Want: Integer);
+var
+  Best, i: Integer;
+  Sizes: array[0..4] of Integer;
+  FileName: String;
+begin
+  Sizes[0] := 72; Sizes[1] := 90; Sizes[2] := 108; Sizes[3] := 126; Sizes[4] := 144;
+  Best := Sizes[0];
+  for i := 0 to 4 do
+    if Abs(Sizes[i] - Want) < Abs(Best - Want) then Best := Sizes[i];
+  FileName := 'gmwf_logo_' + IntToStr(Best) + '.png';
+  try
+    ExtractTemporaryFile(FileName);
+    GLogo.PngImage.LoadFromFile(ExpandConstant('{tmp}\' + FileName));
+  except
+    Log('[GMWF] PNG logo could not be loaded: ' + GetExceptionMessage);
+    try
+      ExtractTemporaryFile('gmwf_logo_75.bmp');
+      GLogo.Bitmap.LoadFromFile(ExpandConstant('{tmp}\gmwf_logo_75.bmp'));
+    except
+      Log('[GMWF] Sidebar logo could not be loaded: ' + GetExceptionMessage);
+    end;
+  end;
+end;
+
+procedure GBuildSidebar();
+var
+  i, Y, RowH, LogoS, StepsEnd, PillH, PillY, ArtTop: Integer;
+  Titles: array[1..GSTEP_COUNT] of String;
+begin
+  GSidebar := GBox(WizardForm, 0, 0, GSidebarW, WizardForm.ClientHeight, GPal.Sidebar);
+
+  // Gold hairline down the sidebar's right edge.
+  GSidebarEdge := GBox(GSidebar, GSidebarW - ScaleX(1), 0, ScaleX(1), GSidebar.Height, StrToColor('#6E5A2A'));
+
+  LogoS := ScaleX(72);
+  GLogo := TBitmapImage.Create(WizardForm);
+  GLogo.Parent := GSidebar;
+  GLogo.SetBounds(ScaleX(24), ScaleY(26), LogoS, LogoS);
+  GLogo.Stretch := True;
+  GLogo.BackColor := GPal.Sidebar;
+  GLoadLogo(LogoS);
+
+  GBrandTitle := GText(GSidebar, ScaleX(24), ScaleY(26) + LogoS + ScaleY(12), GSidebarW - ScaleX(40), ScaleY(30),
+    'GMWF', 18, True, GPal.SidebarText);
+  GBrandOrg := GText(GSidebar, ScaleX(24), GBrandTitle.Top + ScaleY(32), GSidebarW - ScaleX(40), ScaleY(18),
+    'Gulzar Madina Welfare Foundation', 8, True, GPal.Gold);
+  GBrandSub := GText(GSidebar, ScaleX(24), GBrandOrg.Top + ScaleY(18), GSidebarW - ScaleX(40), ScaleY(18),
+    'Management System', 9, False, GPal.SidebarMuted);
+
+  Titles[1] := 'Welcome';
+  Titles[2] := 'License';
+  Titles[3] := 'Location';
+  Titles[4] := 'Options';
+  Titles[5] := 'Install';
+  Titles[6] := 'Done';
+
+  PillH := ScaleY(26);
+  PillY := GSidebar.Height - PillH - ScaleY(20);
+  Y := GBrandSub.Top + ScaleY(34);
+  // Rows shrink on a short window so the pattern and the version pill still fit.
+  RowH := (PillY - ScaleY(70) - Y) div GSTEP_COUNT;
+  if RowH > ScaleY(40) then RowH := ScaleY(40);
+  if RowH < ScaleY(30) then RowH := ScaleY(30);
+  for i := 1 to GSTEP_COUNT do
+    GCreateStep(i, Titles[i], Y + (i - 1) * RowH, RowH);
+  StepsEnd := Y + GSTEP_COUNT * RowH;
+
+  // Rub el Hizb pattern fading in below the steps (behind the version pill).
+  ArtTop := StepsEnd + ScaleY(10);
+  if GSidebar.Height - ArtTop > ScaleY(40) then
+  begin
+    GSidebarArt := TBitmapImage.Create(WizardForm);
+    GSidebarArt.Parent := GSidebar;
+    GSidebarArt.SetBounds(0, ArtTop, GSidebarW - ScaleX(1), GSidebar.Height - ArtTop);
+    GSidebarArt.Stretch := False;
+    GSidebarArt.Center := False;
+    GSidebarArt.BackColor := GPal.Sidebar;
+    try
+      ExtractTemporaryFile('gmwf_sidebar_art.png');
+      GSidebarArt.PngImage.LoadFromFile(ExpandConstant('{tmp}\gmwf_sidebar_art.png'));
+      GSidebarArt.Stretch := True;
+      // Keep the pattern's proportions: crop instead of squeezing.
+      GSidebarArt.Height := (GSidebarArt.Width * 440) div 480;
+      GSidebarArt.Top := GSidebar.Height - GSidebarArt.Height;
+      if GSidebarArt.Top < ArtTop then
+      begin
+        GSidebarArt.Top := ArtTop;
+        GSidebarArt.Height := GSidebar.Height - ArtTop;
+        GSidebarArt.Stretch := False;
+      end;
+    except
+      Log('[GMWF] Sidebar art could not be loaded: ' + GetExceptionMessage);
+      GSidebarArt.Visible := False;
+    end;
+    GSidebarArt.SendToBack;
+  end;
+
+  // Version pill at the foot.
+  GVersionPill := GBox(GSidebar, ScaleX(24), PillY, ScaleX(150), PillH, GPal.SidebarActive);
+  GSidebarFoot := GText(GVersionPill, ScaleX(10), (PillH - ScaleY(16)) div 2, ScaleX(140), ScaleY(16),
+    'v{#MyAppVersion}  ·  {#MyArchLabel}', 8, True, GPal.Gold);
+  GVersionPill.BringToFront;
+  GSidebarEdge.BringToFront;
+end;
+
+// ── Header (all inner pages) ─────────────────────────────────────────────────
+procedure GLayoutFrame();
+var
+  OuterH: Integer;
+begin
+  GBottomLine := GBox(WizardForm, GSidebarW, WizardForm.CancelButton.Top - ScaleY(14),
+    GContentW, ScaleY(1), GPal.CardLine);
+  OuterH := GBottomLine.Top;
+
+  WizardForm.OuterNotebook.SetBounds(GSidebarW, 0, GContentW, OuterH);
+  WizardForm.MainPanel.SetBounds(0, 0, GContentW, GHeaderH);
+  WizardForm.InnerNotebook.SetBounds(0, GHeaderH, GContentW, OuterH - GHeaderH - ScaleY(8));
+
+  WizardForm.WizardSmallBitmapImage.Visible := False;
+  WizardForm.WizardBitmapImage.Visible := False;
+  WizardForm.WizardBitmapImage2.Visible := False;
+
+  GEyebrow := GText(WizardForm.MainPanel, ScaleX(32), ScaleY(22), GContentW - ScaleX(64), ScaleY(16),
+    '', 8, True, GPal.Accent);
+
+  WizardForm.PageNameLabel.AutoSize := False;
+  WizardForm.PageNameLabel.SetBounds(ScaleX(32), ScaleY(38), GContentW - ScaleX(64), ScaleY(30));
+  GStyleNative(WizardForm.PageNameLabel, 16, True, GPal.Text);
+
+  WizardForm.PageDescriptionLabel.AutoSize := False;
+  WizardForm.PageDescriptionLabel.WordWrap := True;
+  WizardForm.PageDescriptionLabel.SetBounds(ScaleX(32), ScaleY(70), GContentW - ScaleX(64), ScaleY(22));
+  GStyleNative(WizardForm.PageDescriptionLabel, 10, False, GPal.TextSoft);
+
+  // Short gold rule under the header, then a hairline across.
+  GHeaderRule := GBox(WizardForm.MainPanel, ScaleX(32), GHeaderH - ScaleY(2), ScaleX(36), ScaleY(2), GPal.Gold);
+  GBox(WizardForm.MainPanel, ScaleX(68), GHeaderH - ScaleY(1), GContentW - ScaleX(100), ScaleY(1), GPal.CardLine);
+end;
+
+// ── Welcome ──────────────────────────────────────────────────────────────────
+procedure GBuildWelcome();
+var
+  X, W, CardW, Gap, i: Integer;
+  Keys, Vals: array[1..3] of String;
+  Page: TNewNotebookPage;
+begin
+  Page := WizardForm.WelcomePage;
+  X := ScaleX(40);
+  W := GContentW - ScaleX(80);
+
+  GWelcomeEyebrow := GText(Page, X, ScaleY(40), W, ScaleY(16), 'GULZAR MADINA WELFARE  ·  SETUP', 8, True, GPal.Accent);
+
+  WizardForm.WelcomeLabel1.AutoSize := False;
+  WizardForm.WelcomeLabel1.WordWrap := True;
+  WizardForm.WelcomeLabel1.SetBounds(X, ScaleY(60), W, ScaleY(42));
+  GStyleNative(WizardForm.WelcomeLabel1, 22, True, GPal.Text);
+
+  GWelcomeRule := GBox(Page, X, ScaleY(106), ScaleX(44), ScaleY(3), GPal.Gold);
+
+  WizardForm.WelcomeLabel2.AutoSize := False;
+  WizardForm.WelcomeLabel2.WordWrap := True;
+  WizardForm.WelcomeLabel2.SetBounds(X, ScaleY(120), W, ScaleY(78));
+  GStyleNative(WizardForm.WelcomeLabel2, 10, False, GPal.TextSoft);
+
+  if not GIsUpdate() then
+  begin
+    WizardForm.WelcomeLabel1.Caption := 'Install GMWF Management System';
+    WizardForm.WelcomeLabel2.Caption :=
+      'This sets up GMWF on this computer. It takes about two minutes.' + #13#10 + #13#10 +
+      'GMWF runs the dispensary, donations, attendance, school, madrassa and branch work, ' +
+      'and keeps working when the internet is down.';
+  end
+  else if GSameVersion() then
+  begin
+    WizardForm.WelcomeLabel1.Caption := 'Repair GMWF {#MyAppVersion}';
+    WizardForm.WelcomeLabel2.Caption :=
+      'GMWF {#MyAppVersion} is already on this computer. Setup will copy its program files again, ' +
+      'which fixes missing or damaged files.' + #13#10 + #13#10 +
+      'Your records and settings stay as they are. GMWF will be closed while Setup runs.';
+  end
+  else
+  begin
+    WizardForm.WelcomeLabel1.Caption := 'Update GMWF to {#MyAppVersion}';
+    WizardForm.WelcomeLabel2.Caption :=
+      'GMWF ' + GPrevVersion + ' is on this computer. Setup will update it to version {#MyAppVersion}.' + #13#10 + #13#10 +
+      'Your records, settings and offline changes stay as they are. GMWF will be closed while it updates.';
+  end;
+
+  Keys[1] := 'VERSION';      Vals[1] := '{#MyAppVersion}';
+  Keys[2] := 'WINDOWS';      Vals[2] := '{#MyArchLabel}';
+  Keys[3] := 'THIS WILL BE'; Vals[3] := GInstallKindText();
+  Gap := ScaleX(12);
+  CardW := (W - 2 * Gap) div 3;
+  for i := 1 to 3 do
+  begin
+    GFactCard[i] := GBox(Page, X + (i - 1) * (CardW + Gap), ScaleY(206), CardW, ScaleY(62), GPal.Card);
+    GFactStripe[i] := GBox(GFactCard[i], 0, 0, CardW, ScaleY(3), GPal.Gold);
+    GFactKey[i] := GText(GFactCard[i], ScaleX(14), ScaleY(13), CardW - ScaleX(24), ScaleY(14), Keys[i], 7, True, GPal.TextMuted);
+    GFactVal[i] := GText(GFactCard[i], ScaleX(14), ScaleY(29), CardW - ScaleX(24), ScaleY(24), Vals[i], 12, True, GPal.Text);
+  end;
+
+  GWelcomeNote := GBox(Page, X, ScaleY(280), W, ScaleY(48), GPal.Card);
+  GWelcomeNoteBar := GBox(GWelcomeNote, 0, 0, ScaleX(3), ScaleY(48), GPal.Gold);
+  GWelcomeNoteTxt := GText(GWelcomeNote, ScaleX(16), ScaleY(7), W - ScaleX(28), ScaleY(36),
+    'Setup never deletes your records. They are kept in your Windows user profile, ' +
+    'apart from the program files.', 9, False, GPal.TextSoft);
+end;
+
+// ── License ──────────────────────────────────────────────────────────────────
+procedure GBuildLicense();
+var
+  X, W, InnerH, MemoTop: Integer;
+  Page: TWinControl;
+begin
+  Page := WizardForm.LicensePage;
+  X := ScaleX(32);
+  W := GContentW - ScaleX(64);
+  InnerH := WizardForm.InnerNotebook.Height;
+
+  WizardForm.LicenseLabel1.Visible := False;
+
+  GLicenseCard := GBox(Page, X, ScaleY(2), W, ScaleY(56), GPal.Card);
+  GLicenseTitle := GText(GLicenseCard, ScaleX(14), ScaleY(8), W - ScaleX(28), ScaleY(16), 'In short', 9, True, GPal.Brand);
+  GLicenseText := GText(GLicenseCard, ScaleX(14), ScaleY(26), W - ScaleX(28), ScaleY(26),
+    'GMWF is for Gulzar Madina Welfare''s own work only. Keep your login to yourself and keep ' +
+    'patient, donor and staff details confidential.', 8, False, GPal.TextSoft);
+
+  MemoTop := ScaleY(70);
+  WizardForm.LicenseMemo.SetBounds(X, MemoTop, W, InnerH - MemoTop - ScaleY(62));
+  WizardForm.LicenseMemo.ReadOnly := True;
+  WizardForm.LicenseMemo.ScrollBars := ssVertical;
+  WizardForm.LicenseMemo.WordWrap := True;
+  WizardForm.LicenseMemo.Font.Name := GFONT_REG;
+  WizardForm.LicenseMemo.Font.Size := 9;
+
+  WizardForm.LicenseAcceptedRadio.SetBounds(X, WizardForm.LicenseMemo.Top + WizardForm.LicenseMemo.Height + ScaleY(12), W, ScaleY(20));
+  WizardForm.LicenseNotAcceptedRadio.SetBounds(X, WizardForm.LicenseAcceptedRadio.Top + ScaleY(24), W, ScaleY(20));
+end;
+
+// ── Location ─────────────────────────────────────────────────────────────────
+function GFormatGB(const Bytes: Int64): String;
+var
+  F: Extended;
+begin
+  F := Bytes;
+  F := F / 1073741824;
+  if F >= 100 then
+    Result := Format('%.0f GB', [F])
+  else
+    Result := Format('%.1f GB', [F]);
+end;
+
+procedure GUpdateFreeSpace();
+var
+  Dir, Drive: String;
+  Free, Total: Int64;
+begin
+  if GFreeLabel = nil then Exit;
+  Dir := WizardForm.DirEdit.Text;
+  Drive := ExtractFileDrive(Dir);
+  if (Drive <> '') and GetSpaceOnDisk64(AddBackslash(Drive), Free, Total) then
+    GFreeLabel.Caption := 'Free on drive ' + Drive + '  ' + GFormatGB(Free) + ' of ' + GFormatGB(Total)
+  else
+    GFreeLabel.Caption := 'Free space on this drive could not be read. Pick a folder on a local drive such as C:';
+end;
+
+procedure GDirEditChanged(Sender: TObject);
+begin
+  if GOldDirChange <> nil then GOldDirChange(Sender);
+  GUpdateFreeSpace();
+end;
+
+procedure GBuildLocation();
+var
+  X, W, BtnW: Integer;
+  Page: TWinControl;
+begin
+  Page := WizardForm.SelectDirPage;
+  X := ScaleX(32);
+  W := GContentW - ScaleX(64);
+  BtnW := ScaleX(96);
+
+  WizardForm.SelectDirBitmapImage.Visible := False;
+
+  WizardForm.SelectDirLabel.AutoSize := False;
+  WizardForm.SelectDirLabel.WordWrap := True;
+  WizardForm.SelectDirLabel.SetBounds(X, ScaleY(4), W, ScaleY(20));
+  WizardForm.SelectDirLabel.Caption := 'GMWF will be installed in this folder:';
+  GStyleNative(WizardForm.SelectDirLabel, 10, True, GPal.Text);
+
+  WizardForm.SelectDirBrowseLabel.AutoSize := False;
+  WizardForm.SelectDirBrowseLabel.WordWrap := True;
+  WizardForm.SelectDirBrowseLabel.SetBounds(X, ScaleY(26), W, ScaleY(36));
+  WizardForm.SelectDirBrowseLabel.Caption :=
+    'Most computers should keep the suggested folder. To use another one, click Browse.';
+  GStyleNative(WizardForm.SelectDirBrowseLabel, 9, False, GPal.TextSoft);
+
+  WizardForm.DirEdit.SetBounds(X, ScaleY(62), W - BtnW - ScaleX(10), ScaleY(25));
+  WizardForm.DirBrowseButton.SetBounds(X + W - BtnW, ScaleY(61), BtnW, ScaleY(27));
+
+  GSpaceCard := GBox(Page, X, ScaleY(104), W, ScaleY(56), GPal.Card);
+  GSpaceCard.SendToBack;
+  WizardForm.DiskSpaceLabel.AutoSize := False;
+  WizardForm.DiskSpaceLabel.WordWrap := True;
+  WizardForm.DiskSpaceLabel.SetBounds(X + ScaleX(14), ScaleY(112), W - ScaleX(28), ScaleY(18));
+  GStyleNative(WizardForm.DiskSpaceLabel, 9, True, GPal.Text);
+  WizardForm.DiskSpaceLabel.BringToFront;
+  GFreeLabel := GText(Page, X + ScaleX(14), ScaleY(132), W - ScaleX(28), ScaleY(18), '', 9, False, GPal.TextSoft);
+
+  GDataNote := GText(Page, X, ScaleY(176), W, ScaleY(40),
+    'Your records are not kept in this folder. They live in your Windows user profile, ' +
+    'so the folder you pick here does not affect them.', 9, False, GPal.TextMuted);
+
+  GOldDirChange := WizardForm.DirEdit.OnChange;
+  WizardForm.DirEdit.OnChange := @GDirEditChanged;
+end;
+
+// ── Options and summary ──────────────────────────────────────────────────────
+procedure GBuildOptionsAndReady();
+var
+  X, W, InnerH: Integer;
+begin
+  X := ScaleX(32);
+  W := GContentW - ScaleX(64);
+  InnerH := WizardForm.InnerNotebook.Height;
+
+  WizardForm.SelectTasksLabel.AutoSize := False;
+  WizardForm.SelectTasksLabel.WordWrap := True;
+  WizardForm.SelectTasksLabel.SetBounds(X, ScaleY(4), W, ScaleY(20));
+  WizardForm.SelectTasksLabel.Caption := 'The ticked options suit most branch computers. Untick any you do not want.';
+  GStyleNative(WizardForm.SelectTasksLabel, 9, False, GPal.TextSoft);
+  WizardForm.TasksList.SetBounds(X, ScaleY(32), W, InnerH - ScaleY(40));
+  WizardForm.TasksList.Font.Name := GFONT_REG;
+  WizardForm.TasksList.Font.Size := 9;
+
+  WizardForm.ReadyLabel.AutoSize := False;
+  WizardForm.ReadyLabel.WordWrap := True;
+  WizardForm.ReadyLabel.SetBounds(X, ScaleY(4), W, ScaleY(20));
+  GStyleNative(WizardForm.ReadyLabel, 9, False, GPal.TextSoft);
+  WizardForm.ReadyMemo.SetBounds(X, ScaleY(32), W, InnerH - ScaleY(40));
+  WizardForm.ReadyMemo.Font.Name := GFONT_REG;
+  WizardForm.ReadyMemo.Font.Size := 9;
+
+  WizardForm.PreparingLabel.AutoSize := False;
+  WizardForm.PreparingLabel.WordWrap := True;
+  WizardForm.PreparingLabel.SetBounds(X, ScaleY(4), W, ScaleY(60));
+end;
+
+// ── Installing: real stages ──────────────────────────────────────────────────
+procedure GPaintStages();
+var
+  i: Integer;
+begin
+  if GStageIcon[1] = nil then Exit;
+  for i := 1 to GSTAGE_COUNT do
+  begin
+    if i < GInstallStage then
+    begin
+      GStageIcon[i].Caption := '✓';
+      GFont(GStageIcon[i].Font, 10, True, GPal.Brand);
+      GFont(GStageText[i].Font, 9, False, GPal.Text);
+    end
+    else if i = GInstallStage then
+    begin
+      GStageIcon[i].Caption := '●';
+      GFont(GStageIcon[i].Font, 9, True, GPal.Accent);
+      GFont(GStageText[i].Font, 9, True, GPal.Text);
+    end
+    else
+    begin
+      GStageIcon[i].Caption := '○';
+      GFont(GStageIcon[i].Font, 9, False, GPal.TextMuted);
+      GFont(GStageText[i].Font, 9, False, GPal.TextMuted);
+    end;
+  end;
+end;
+
+// Stages only move forward. 1 close app · 2 copy files · 3 runtime & certificate
+// · 4 firewall & start-up · 5 finish. GSTAGE_COUNT + 1 marks all done.
+procedure GSetInstallStage(const Stage: Integer);
+begin
+  if Stage > GInstallStage then
+  begin
+    GInstallStage := Stage;
+    GPaintStages();
+  end;
+end;
+
+procedure GBuildInstalling();
+var
+  X, W, i, RowH: Integer;
+  Names: array[1..GSTAGE_COUNT] of String;
+  Page: TWinControl;
+begin
+  Page := WizardForm.InstallingPage;
+  X := ScaleX(32);
+  W := GContentW - ScaleX(64);
+
+  WizardForm.StatusLabel.AutoSize := False;
+  WizardForm.StatusLabel.WordWrap := True;
+  WizardForm.StatusLabel.SetBounds(X, ScaleY(4), W, ScaleY(20));
+  GStyleNative(WizardForm.StatusLabel, 9, True, GPal.Text);
+
+  WizardForm.FilenameLabel.AutoSize := False;
+  WizardForm.FilenameLabel.WordWrap := False;
+  WizardForm.FilenameLabel.SetBounds(X, ScaleY(24), W, ScaleY(18));
+  GStyleNative(WizardForm.FilenameLabel, 8, False, GPal.TextMuted);
+
+  WizardForm.ProgressGauge.SetBounds(X, ScaleY(48), W - ScaleX(52), ScaleY(12));
+  GPctLabel := GText(Page, X + W - ScaleX(44), ScaleY(44), ScaleX(44), ScaleY(20), '0%', 10, True, GPal.Text);
+  GPctLabel.Alignment := taRightJustify;
+
+  Names[1] := 'Close GMWF if it is open';
+  Names[2] := 'Copy the program files';
+  Names[3] := 'Set up the runtime and security certificate';
+  Names[4] := 'Set up Windows Firewall and start-up';
+  Names[5] := 'Finish up';
+  RowH := ScaleY(27);
+  GStageCard := GBox(Page, X, ScaleY(80), W, RowH * GSTAGE_COUNT + ScaleY(16), GPal.Card);
+  for i := 1 to GSTAGE_COUNT do
+  begin
+    GStageIcon[i] := GText(GStageCard, ScaleX(16), ScaleY(9) + (i - 1) * RowH, ScaleX(18), ScaleY(18), '○', 9, False, GPal.TextMuted);
+    GStageText[i] := GText(GStageCard, ScaleX(42), ScaleY(9) + (i - 1) * RowH, W - ScaleX(56), ScaleY(18), Names[i], 9, False, GPal.TextMuted);
+  end;
+
+  GKeepOpenNote := GText(Page, X, GStageCard.Top + GStageCard.Height + ScaleY(12), W, ScaleY(34),
+    'Please keep this window open until Setup finishes.', 9, False, GPal.TextMuted);
+  GInstallStage := 0;
+end;
+
+procedure StartProgressTimer();
+begin
+  if GPctLabel <> nil then GPctLabel.Caption := '0%';
+  GSetInstallStage(1);
+end;
+
+procedure StopProgressTimer();
+begin
+  if GPctLabel <> nil then GPctLabel.Caption := '100%';
+  GSetInstallStage(GSTAGE_COUNT + 1);
+end;
+
+procedure CurInstallProgressChanged(CurProgress, MaxProgress: Integer);
+var
+  Percent: Integer;
+begin
+  if MaxProgress <= 0 then Exit;
+  Percent := (CurProgress * 100) div MaxProgress;
+  if Percent > 100 then Percent := 100;
+  if GPctLabel <> nil then GPctLabel.Caption := IntToStr(Percent) + '%';
+  if CurProgress > 0 then GSetInstallStage(2);
+end;
+
+// ── Finished ─────────────────────────────────────────────────────────────────
+procedure GBuildFinished();
+var
+  X, W, i: Integer;
+  Page: TNewNotebookPage;
+  Lines: array[1..3] of String;
+begin
+  Page := WizardForm.FinishedPage;
+  X := ScaleX(40);
+  W := GContentW - ScaleX(80);
+
+  // Success badge: emerald tile inside a gold frame.
+  GDoneRing := GBox(Page, X, ScaleY(30), ScaleX(56), ScaleX(56), GPal.Gold);
+  GDoneTile := GBox(GDoneRing, ScaleX(3), ScaleX(3), ScaleX(50), ScaleX(50), StrToColor('#13523A'));
+  GDoneTick := GText(GDoneTile, 0, ScaleX(9), ScaleX(50), ScaleX(32), '✓', 18, True, StrToColor('#FBF8F1'));
+  GDoneTick.Alignment := taCenter;
+  GDoneEyebrow := GText(Page, X + ScaleX(70), ScaleY(50), W - ScaleX(70), ScaleY(16), 'ALL DONE', 8, True, GPal.Accent);
+
+  WizardForm.FinishedHeadingLabel.AutoSize := False;
+  WizardForm.FinishedHeadingLabel.WordWrap := True;
+  WizardForm.FinishedHeadingLabel.SetBounds(X, ScaleY(100), W, ScaleY(38));
+  GStyleNative(WizardForm.FinishedHeadingLabel, 22, True, GPal.Text);
+
+  WizardForm.FinishedLabel.AutoSize := False;
+  WizardForm.FinishedLabel.WordWrap := True;
+  WizardForm.FinishedLabel.SetBounds(X, ScaleY(142), W, ScaleY(40));
+  GStyleNative(WizardForm.FinishedLabel, 10, False, GPal.TextSoft);
+
+  if GIsUpdate() then
+  begin
+    Lines[1] := '1.  Open GMWF. Your records and settings are already there.';
+    Lines[2] := '2.  Update every computer in this branch to {#MyAppVersion}, so they stay in step.';
+    Lines[3] := '3.  Check the connection pill at the top of the desk: it shows the branch server and the cloud.';
+  end
+  else
+  begin
+    Lines[1] := '1.  Open GMWF and sign in with the username and password from your admin.';
+    Lines[2] := '2.  Check the connection pill at the top of the desk: it shows the branch server and the cloud.';
+    Lines[3] := '3.  On the branch server computer, keep GMWF open during working hours so other desks can sync.';
+  end;
+
+  GNextCard := GBox(Page, X, ScaleY(190), W, ScaleY(124), GPal.Card);
+  GNextTitle := GText(GNextCard, ScaleX(16), ScaleY(10), W - ScaleX(32), ScaleY(18), 'What''s next', 10, True, GPal.Brand);
+  for i := 1 to 3 do
+    GNextLine[i] := GText(GNextCard, ScaleX(16), ScaleY(34) + (i - 1) * ScaleY(29), W - ScaleX(32), ScaleY(28), Lines[i], 9, False, GPal.TextSoft);
+end;
+
+// Called when the Finished page is shown (only when Windows must restart, since DisableFinishedPage=yes).
+procedure GShowFinished();
+var
+  NeedsRestart: Boolean;
+begin
+  if GIsUpdate() then
+    WizardForm.FinishedHeadingLabel.Caption := 'GMWF is updated to {#MyAppVersion}'
+  else
+    WizardForm.FinishedHeadingLabel.Caption := 'GMWF is installed';
+
+  NeedsRestart := WizardForm.YesRadio.Visible;
+  GNeedsRestart := NeedsRestart;
+  GNextCard.Visible := not NeedsRestart;
+  if NeedsRestart then
+  begin
+    WizardForm.FinishedLabel.Caption := 'Windows needs to restart to finish setting up GMWF.';
+    WizardForm.YesRadio.SetBounds(GNextCard.Left, GNextCard.Top, GNextCard.Width, ScaleY(22));
+    WizardForm.NoRadio.SetBounds(GNextCard.Left, GNextCard.Top + ScaleY(28), GNextCard.Width, ScaleY(22));
+  end
+  else
+    WizardForm.FinishedLabel.Caption := 'Everything is ready on this computer. Opening GMWF...';
+end;
+
+function GShouldLaunchOnFinish(): Boolean;
+begin
+  Result := not GNeedsRestart;
+end;
+
+procedure GMarkInstallSucceeded();
+begin
+  GInstallSucceeded := True;
+end;
+
+// ── Reliable application launch with retry ───────────────────────────────────
+function LaunchGMWFApplication(): Boolean;
+var
+  AppExe: String;
+  ResultCode: Integer;
+begin
+  Result := False;
+
+  AppExe := ExpandConstant('{app}\gmwf.exe');
+  if not FileExists(AppExe) then
+  begin
+    Log('[GMWF] Target binary not found for launch: ' + AppExe);
+    Exit;
+  end;
+
+  repeat
+    Log('[GMWF] Launching application: ' + AppExe);
+    if ShellExec('open', AppExe, '', ExpandConstant('{app}'), SW_SHOWNORMAL, ewNoWait, ResultCode) then
+    begin
+      Result := True;
+      Break;
+    end;
+    Log('[GMWF] Launch failed with code ' + IntToStr(ResultCode));
+    if WizardSilent() then
+      Break;
+    if MsgBox('GMWF is installed, but it could not be opened (error ' + IntToStr(ResultCode) + ').' + #13#10 + #13#10 +
+              'Click Retry to try again, or Cancel to close Setup and open GMWF from the Start menu.',
+              mbError, MB_RETRYCANCEL) <> IDRETRY then
+      Break;
+  until False;
+end;
+
+procedure GHandleDeinitializeSetup();
+begin
+  if not GInstallSucceeded then Exit;
+  if WizardSilent() or GShouldLaunchOnFinish() then
+    LaunchGMWFApplication();
+end;
+
+// ── Page header text and buttons ─────────────────────────────────────────────
+procedure GSetHeader(const Title, Description: String);
+begin
+  WizardForm.PageNameLabel.Caption := Title;
+  WizardForm.PageDescriptionLabel.Caption := Description;
+end;
+
+procedure GPlaceButtons();
+begin
+  WizardForm.CancelButton.Left := WizardForm.ClientWidth - WizardForm.CancelButton.Width - ScaleX(32);
+  WizardForm.NextButton.Left := WizardForm.CancelButton.Left - WizardForm.NextButton.Width - ScaleX(10);
+  WizardForm.BackButton.Left := WizardForm.NextButton.Left - WizardForm.BackButton.Width - ScaleX(8);
+end;
+
+procedure UpdateGMWFPage(const CurPageID: Integer);
+begin
+  UpdateGMWFSidebar(CurPageID);
+  GPlaceButtons();
+  WizardForm.NextButton.Font.Style := [fsBold];
+
+  case CurPageID of
+    wpLicense:
+      GSetHeader('License agreement', 'Please read the terms. You need to accept them to continue.');
+    wpSelectDir:
+    begin
+      GSetHeader('Install location', 'Choose where the GMWF program files go.');
+      GUpdateFreeSpace();
+    end;
+    wpSelectTasks:
+      GSetHeader('Options', 'Shortcuts and start-up settings for this computer.');
+    wpReady:
+    begin
+      if GIsUpdate() and not GSameVersion() then
+      begin
+        GSetHeader('Ready to update', 'Check the summary, then click Update.');
+        WizardForm.ReadyLabel.Caption := 'Setup will update GMWF with these settings:';
+        WizardForm.NextButton.Caption := '&Update';
+      end
+      else
+      begin
+        GSetHeader('Ready to install', 'Check the summary, then click Install.');
+        WizardForm.ReadyLabel.Caption := 'Setup will install GMWF with these settings:';
+      end;
+    end;
+    wpPreparing:
+      GSetHeader('Getting ready', 'Setup is checking this computer before it installs.');
+    wpInstalling:
+    begin
+      if GIsUpdate() then
+      begin
+        GSetHeader('Updating GMWF', 'This takes a minute or two.');
+        GKeepOpenNote.Caption := 'Please keep this window open. GMWF is closed while it updates; ' +
+          'your records are not touched.';
+      end
+      else
+        GSetHeader('Installing GMWF', 'This takes a minute or two.');
+      StartProgressTimer();
+    end;
+    wpFinished:
+    begin
+      StopProgressTimer();
+      GShowFinished();
+    end;
+  end;
+end;
+
+// ── Entry point: build everything once ───────────────────────────────────────
+procedure SetupGMWFDesignSystemLayout();
+begin
+  GInstallSucceeded := False;
+  GNeedsRestart := False;
+  GIsDark := IsDarkInstallMode();
+  GPal := GetPalette(GIsDark);
+  GPrevVersion := GReadPreviousVersion();
+
+  GSidebarW := ScaleX(240);
+  GContentW := WizardForm.ClientWidth - GSidebarW;
+  GHeaderH := ScaleY(100);
+
+  WizardForm.Bevel.Visible := False;
+  WizardForm.Bevel1.Visible := False;
+
+  GBuildSidebar();
+  GLayoutFrame();
+  GBuildWelcome();
+  GBuildLicense();
+  GBuildLocation();
+  GBuildOptionsAndReady();
+  GBuildInstalling();
+  GBuildFinished();
+
+  WizardForm.BackButton.BringToFront;
+  WizardForm.NextButton.BringToFront;
+  WizardForm.CancelButton.BringToFront;
+  GPlaceButtons();
+end;
