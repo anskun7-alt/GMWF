@@ -31,6 +31,7 @@ import 'package:hive_flutter/hive_flutter.dart';
 import 'package:intl/intl.dart';
 
 import '../services/local_storage_service.dart';
+import '../services/patient_record_rules.dart';
 import '../services/master_proforma_service.dart';
 import '../services/cloud/sync_log.dart';
 import '../services/prescription_token_match.dart';
@@ -370,7 +371,8 @@ Serial: ${data['serial'] ?? 'N/A'}
 
       case RealtimeEvents.deletePatient:
         if (data['patientId'] != null) {
-          await LocalStorageService.deleteLocalPatient(data['patientId'].toString(), fromSync: true);
+          await LocalStorageService.deleteLocalPatient(data['patientId'].toString(),
+              fromSync: true, madeAt: PatientRecordRules.deleteMadeAtFromMessage(data, message));
         }
         break;
 

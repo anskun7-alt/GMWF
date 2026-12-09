@@ -3441,7 +3441,9 @@ class ServerSyncManager {
           try {
             final delId = (data['patientId'] ?? data['id'] ?? '').toString().trim();
             if (delId.isNotEmpty) {
-              await LocalStorageService.deleteLocalPatient(delId, fromSync: true);
+              await LocalStorageService.deleteLocalPatient(delId,
+                  fromSync: true,
+                  madeAt: PatientRecordRules.deleteMadeAtFromMessage(data, message));
               _scheduleSyncDebounced();
             }
           } catch (e) {
@@ -6392,6 +6394,13 @@ class ServerSyncManager {
       case 'delete_patient':
         final pid = (cleanData['patientId'] as String? ?? cleanData['id'] as String? ?? '').trim();
         if (pid.isEmpty) throw Exception('delete_patient: missing patientId');
+        // Made before the patient was restored: dropped, never sent (user, 2026-12-09).
+        if (PatientRecordRules.deleteOvertakenByRestore(
+            madeAt: PatientRecordRules.deleteMadeAtOf(cleanData),
+            restoredAt: await PatientRecordRules.cloudRestoredAt(db, effectiveBranchId, pid))) {
+          debugPrint('[SSM] old delete of restored patient $pid dropped (not uploaded)');
+          break;
+        }
         // Marked deleted (not removed): a removed document was re-created by the next token
         // upload and the patient came back. Plus the shared deleted list for every PC.
         await setDoc(

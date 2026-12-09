@@ -3224,7 +3224,13 @@ class SyncService {
           else if (type == 'delete_patient') {
             final patientId = action['patientId']?.toString();
             final bId       = _cleanBranch(action['branchId'] ?? branchId);
-            if (patientId != null && patientId.isNotEmpty) {
+            if (patientId != null && patientId.isNotEmpty &&
+                PatientRecordRules.deleteOvertakenByRestore(
+                    madeAt: PatientRecordRules.deleteMadeAtOf(action),
+                    restoredAt: await PatientRecordRules.cloudRestoredAt(_db, bId, patientId))) {
+              // Made before the patient was restored: dropped, never sent (user, 2026-12-09).
+              SyncLog.write('[Patients] old delete of restored patient $patientId dropped (not uploaded)');
+            } else if (patientId != null && patientId.isNotEmpty) {
               final tombstone = {
                 'isDeleted': true,
                 'status': 'deleted',

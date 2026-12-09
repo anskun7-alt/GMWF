@@ -2,6 +2,7 @@ import 'package:gmwf/utils/quiet_log.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:hive/hive.dart';
 
+import 'cloud/cloud_db.dart';
 import 'deleted_records.dart';
 import 'local_storage_service.dart';
 
@@ -76,8 +77,8 @@ class PatientRecordRules {
     return v.isNotEmpty && DeletedRecords.anyDeleted(DeletedRecords.patient, v);
   }
 
-  static Future<void> markDeletedLocally(Iterable<String> ids) =>
-      DeletedRecords.addAll(DeletedRecords.patient, ids.expand(idVariants));
+  static Future<void> markDeletedLocally(Iterable<String> ids, {DateTime? at}) =>
+      DeletedRecords.addAll(DeletedRecords.patient, ids.expand(idVariants), at: at);
 
   /// Registered again on purpose: takes every spelling of [id] off the list (here and cloud).
   static Future<void> undelete(String id) async {
@@ -117,6 +118,74 @@ class PatientRecordRules {
       if (t != null && (deleted == null || t.isAfter(deleted))) deleted = t;
     }
     return deleted == null || restored.isAfter(deleted);
+  }
+
+  // ── An old delete must not undo a later restore (user, 2026-12-09: "restored on all the
+  //    PCs and branches and cloud everywhere"). On 8 Dec ~100 restored patients were deleted
+  //    again by deletes made on 7 Dec that were still waiting somewhere. A delete now carries
+  //    the time it was made (`deleteMadeAt`); before it is sent, the cloud record is checked,
+  //    and a delete made before the record's `restoredAt` is dropped. A delete with no known
+  //    time (older builds) is dropped too when the record was restored: a restore is a
+  //    deliberate senior action, the delete can simply be made again.
+
+  /// When a queued / LAN delete was made, or null (older builds did not say).
+  static DateTime? deleteMadeAtOf(Map? m) {
+    final v = m?['deleteMadeAt'] ?? m?['deletedAt'];
+    if (v is Timestamp) return v.toDate().toUtc();
+    if (v is DateTime) return v.toUtc();
+    if (v is int) return DateTime.fromMillisecondsSinceEpoch(v).toUtc();
+    if (v is String) return DateTime.tryParse(v)?.toUtc();
+    return null;
+  }
+
+  /// When a delete that came over the LAN was made: the time the deleting PC put in it, else
+  /// the time its message was made (older desks), else null.
+  static DateTime? deleteMadeAtFromMessage(Map? data, Map? message) =>
+      deleteMadeAtOf(data) ??
+      DateTime.tryParse((message?['timestamp'] ?? '').toString())?.toUtc();
+
+  /// True when a delete made at [madeAt] is older than the restore at [restoredAt] (or its
+  /// time is unknown and the record was restored): the delete must not be applied.
+  static bool deleteOvertakenByRestore({DateTime? madeAt, DateTime? restoredAt}) {
+    if (restoredAt == null) return false;
+    if (madeAt == null) return true;
+    return madeAt.toUtc().isBefore(restoredAt.toUtc());
+  }
+
+  /// The newest `restoredAt` on the cloud copies of [patientId] (every id spelling) in
+  /// [branchId], or null when none was restored. REST first, SDK as a fallback. Throws when
+  /// no copy could be read at all (offline / daily limit): the delete then waits and is
+  /// checked again, never sent blind.
+  static Future<DateTime?> cloudRestoredAt(CloudDb db, String branchId, String patientId) async {
+    DateTime? newest;
+    var answered = false;
+    for (final v in idVariants(patientId)) {
+      final doc = db.collection('branches').doc(branchId).collection('patients').doc(v);
+      Object? raw;
+      var ok = false;
+      try {
+        final r = await doc.restFieldString('restoredAt');
+        if (r != null) {
+          ok = true;
+          raw = r.$2;
+        }
+      } catch (e, st) { logQuiet(e, st, 'patient_record_rules#rest'); }
+      if (!ok) {
+        try {
+          final snap = await doc.get(const GetOptions(source: Source.server)).timeout(const Duration(seconds: 8));
+          ok = true;
+          raw = snap.data()?['restoredAt'];
+        } catch (e, st) { logQuiet(e, st, 'patient_record_rules#sdk'); }
+      }
+      if (!ok) continue;
+      answered = true;
+      final t = restoredAtOf({'restoredAt': raw});
+      if (t != null && (newest == null || t.isAfter(newest))) newest = t;
+    }
+    if (!answered) {
+      throw StateError('Network unreachable: could not check whether patient $patientId was restored');
+    }
+    return newest;
   }
 
   static DateTime? updatedAtOf(Map? m) {

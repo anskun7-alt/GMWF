@@ -54,6 +54,7 @@ import 'package:hive_flutter/hive_flutter.dart';
 import 'package:intl/intl.dart';
 
 import '../services/local_storage_service.dart';
+import '../services/patient_record_rules.dart';
 import '../services/queue_rx_compact.dart';
 import '../services/camp_session_service.dart';
 import '../services/quota_service.dart';
@@ -479,7 +480,8 @@ class ServerSyncManager {
         // by this server (2026-12-03 — before, no PC ever heard of a delete).
         final delId = (data['patientId'] ?? data['id'] ?? '').toString().trim();
         if (delId.isNotEmpty) {
-          unawaited(LocalStorageService.deleteLocalPatient(delId, fromSync: true));
+          unawaited(LocalStorageService.deleteLocalPatient(delId,
+              fromSync: true, madeAt: PatientRecordRules.deleteMadeAtFromMessage(data, msg)));
         }
         break;
 

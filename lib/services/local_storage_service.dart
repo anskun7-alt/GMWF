@@ -6747,16 +6747,28 @@ class LocalStorageService {
       RealtimeManager().sendMessage(RealtimeEvents.payload(
         type: RealtimeEvents.deletePatient,
         branchId: branchId,
-        data: {'patientId': patientId},
+        data: {'patientId': patientId, 'deletedAt': DateTime.now().toUtc().toIso8601String()},
       ));
     } catch (e, st) { logQuiet(e, st, 'local_storage_service#34'); }
   }
 
   /// [fromSync]: the delete came from another PC over the LAN: remembered and applied here,
   /// not sent back out (and the cloud delete is queued only by the LAN server).
-  static Future<void> deleteLocalPatient(String patientId, {String? reason, String? performedBy, String? approvedBy, bool fromSync = false}) async {
+  static Future<void> deleteLocalPatient(String patientId, {String? reason, String? performedBy, String? approvedBy, bool fromSync = false, DateTime? madeAt}) async {
     final box = Hive.box(patientsBox);
     final existing = box.get(patientId);
+    if (fromSync) {
+      // A delete made before this patient was restored (an old copy resent by a desk) is not
+      // applied, remembered or queued (PatientRecordRules.deleteOvertakenByRestore).
+      final held = PatientRecordRules.patientFor(box, patientId);
+      if (held != null &&
+          held['isDeleted'] != true &&
+          PatientRecordRules.deleteOvertakenByRestore(
+              madeAt: madeAt, restoredAt: PatientRecordRules.restoredAtOf(held))) {
+        debugPrint('[Patients] old delete of restored patient $patientId ignored');
+        return;
+      }
+    }
     String pName = 'Unknown';
     String branchId = getActiveUserBranchId();
     String? cnic;
@@ -6768,7 +6780,7 @@ class LocalStorageService {
     await box.delete(patientId);
     if (fromSync) {
       final variants = PatientRecordRules.idVariants(patientId);
-      await PatientRecordRules.markDeletedLocally(variants);
+      await PatientRecordRules.markDeletedLocally(variants, at: madeAt);
       await box.deleteAll(variants);
       if (!(LanServer.isRunning || LanHostManager.isHostRunning)) return;
       await enqueueSync({
@@ -6776,6 +6788,7 @@ class LocalStorageService {
         'branchId': branchId,
         'patientId': patientId,
         'reason': reason ?? 'Patient Record Deleted',
+        if (madeAt != null) 'deleteMadeAt': madeAt.toUtc().toIso8601String(),
       });
       return;
     }
@@ -6800,6 +6813,7 @@ class LocalStorageService {
       'branchId': branchId,
       'patientId': patientId,
       'reason': reason ?? 'Patient Record Deleted',
+      'deleteMadeAt': DateTime.now().toUtc().toIso8601String(),
     });
   }
 
@@ -12841,6 +12855,7 @@ class LocalStorageService {
       'branchId': bId,
       'patientId': patientId,
       'reason': reason ?? 'Patient deleted',
+      'deleteMadeAt': DateTime.now().toUtc().toIso8601String(),
     });
   }
 
@@ -12888,6 +12903,7 @@ class LocalStorageService {
         'branchId': bId,
         'patientId': oldPatientId,
         'reason': 'Migrated to canonical child ID $newId',
+        'deleteMadeAt': DateTime.now().toUtc().toIso8601String(),
       });
     }
     await enqueueSync({
