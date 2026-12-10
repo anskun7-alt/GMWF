@@ -2,23 +2,23 @@
 //
 // Live camera for reading a CNIC (user, 2026-12-03: "add live camera").
 // Shows the camera picture with a card-shaped frame; every moment it takes a
-// still, reads the barcode / QR and the printed English text (Windows text
-// reader on PCs, ML Kit on phones, see services/card_photo_reader.dart) and
-// stops by itself once the card is read. Fields found in different stills are
-// joined. The result goes to the "Check the card details" box; nothing is
-// saved from here. Stills are deleted after reading.
+// still and reads the printed English text (Windows text reader on PCs, ML
+// Kit on phones, see services/card_photo_reader.dart); the barcode / QR is
+// read only when the text gives no CNIC. Fields found in different stills
+// are joined. Nothing is saved from here: every still is deleted after
+// reading.
 //
-// 2026-12-08 (user: camera not working on mobile, crashing, picture flipped,
-// text not read, stretched on phones):
-// - the barcode reader and photo preparation run in a background isolate
-//   (they froze the screen for seconds per still and could crash phones);
-// - the camera is never closed while a photo is being taken, and on phones it
-//   is closed / reopened when the app goes to the background (Android shows
-//   the camera permission prompt that way too);
-// - "Flip" mirrors the picture, remembered on this device;
-// - each still is cut to the card frame and enlarged before reading;
-// - the picture box takes the camera's own shape in the phone's current
-//   orientation (it assumed the size was always reported sideways).
+// 2026-12-10 (user: "live camera not working, taken picture not working …
+// taking a lot more time … only focus on text retrieval"; "can we mark what
+// is read from where in the camera?"):
+// - no card picture, blurring or keeping of stills any more;
+// - stills are read whole and upright by the kept Windows reader (~0.1–0.3 s
+//   instead of several seconds);
+// - under the camera: the last still read, with a coloured box around every
+//   field found (CNIC, name, father, birth date, phone) and a grey box where
+//   the Urdu name is printed (no reader here can read Nastaliq: it is typed);
+// - a phone number written on a copy: the number seen most often over the
+//   stills is taken, so one misread still no longer blocks it.
 
 import 'package:gmwf/widgets/gmwf_loading.dart';
 import 'package:gmwf/utils/quiet_log.dart';
@@ -26,6 +26,7 @@ import 'dart:async';
 import 'dart:convert' show LineSplitter;
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
@@ -46,9 +47,22 @@ Future<CnicParsedResult?> showCardLiveCamera(BuildContext context, {bool auto = 
   );
 }
 
+/// Camera that stays open on the entry page (user, 2026-12-09: thousands of
+/// card copies). It reads card after card: every card read goes to [onRead]
+/// at once. While [paused] (the form holds a card not saved yet) it takes no
+/// stills. A card is given only once: the same CNIC again is ignored until
+/// another card was read, or [readAgainToken] changes.
+Widget cardLiveCameraPanel({
+  Key? key,
+  required ValueChanged<CnicParsedResult> onRead,
+  bool paused = false,
+  int readAgainToken = 0,
+}) =>
+    _CardLiveCameraDialog(key: key, auto: true, onRead: onRead, paused: paused, readAgainToken: readAgainToken);
+
 /// Whether the live picture is mirrored, remembered on this device
 /// (`app_settings`). Default: mirrored back on Windows (the Windows camera
-/// add-on shows a selfie-style picture), as shown on phones.
+/// add-on shows a selfie-style picture).
 const String kCardCameraMirrorKey = 'card_camera_mirror';
 
 bool _savedMirror() {
@@ -72,29 +86,34 @@ void _saveMirror(bool v) {
   }
 }
 
-/// One still's reading.
-class _StillRead {
-  const _StillRead({required this.code, required this.res, required this.front, this.blurry = false, this.sharpness});
-  final ({bool codeFound, CnicParsedResult read}) code;
+/// Box colours on the picture (fixed: they sit on a photo, not on the theme).
+const _markColors = <CardMarkKind, Color>{
+  CardMarkKind.cnic: Color(0xFF16A34A),
+  CardMarkKind.name: Color(0xFF2563EB),
+  CardMarkKind.father: Color(0xFF9333EA),
+  CardMarkKind.dob: Color(0xFFEA580C),
+  CardMarkKind.phone: Color(0xFFDB2777),
+  CardMarkKind.urdu: Color(0xFF64748B),
+};
 
-  /// The card part of the picture was blurry (the error then says so, also
-  /// in live mode: "hold it closer").
-  final bool blurry;
-  final double? sharpness;
-  final CardPhotoReadResult res;
-  final CnicParsedResult front; // parsed printed text (empty when none)
-
-  bool get gotSomething =>
-      code.read.isSuccess ||
-      front.cnic.isNotEmpty ||
-      front.name.isNotEmpty ||
-      front.fatherName.isNotEmpty ||
-      front.dob.isNotEmpty;
+/// The last still read, kept in memory only (never written anywhere), with
+/// where each field was found.
+class _Shot {
+  const _Shot(this.bytes, this.width, this.height, this.marks);
+  final Uint8List bytes;
+  final int width, height;
+  final List<CardMark> marks;
 }
 
 class _CardLiveCameraDialog extends StatefulWidget {
-  const _CardLiveCameraDialog({required this.auto});
+  const _CardLiveCameraDialog({super.key, required this.auto, this.onRead, this.paused = false, this.readAgainToken = 0});
   final bool auto;
+
+  /// Set = the panel on the entry page (no dialog, keeps reading).
+  final ValueChanged<CnicParsedResult>? onRead;
+  final bool paused;
+  final int readAgainToken;
+  bool get embedded => onRead != null;
 
   @override
   State<_CardLiveCameraDialog> createState() => _CardLiveCameraDialogState();
@@ -113,30 +132,43 @@ class _CardLiveCameraDialogState extends State<_CardLiveCameraDialog> with Widge
   Timer? _loop;
   late bool _mirror = _savedMirror();
 
-  /// Width / height of the picture area on screen (for cutting stills to the
-  /// card frame). Set during layout.
-  double? _boxAspect;
-
   /// A controller to close once the photo being taken is done: closing it
   /// in the middle of taking a photo crashed the camera add-on.
   CameraController? _disposeAfterShot;
+
+  String? _lastNote; // a problem to show (blurry, reader error …)
+  String? _codeNote; // what the barcode / QR gave
+  String _liveText = ''; // first words of the last still
+  _Shot? _shot; // last still with its boxes
+  int? _lastMs; // how long the last read took
+
+  /// Phone numbers seen on the stills of the card being read, with counts.
+  final Map<String, int> _phones = {};
+  MobileProblem _phoneSeenProblem = MobileProblem.none;
+
+  /// Panel: the CNIC last given to the form (that card is ignored while it
+  /// stays under the camera), and the try at which the current card was
+  /// complete.
+  String _lastGiven = '';
+  int? _cnicAtTry;
+  int? _readyAtTry;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    CardPhotoReader.warmUp();
     _start();
   }
 
   /// Phones: the camera must be let go when the app leaves the screen (and
-  /// opened again on return), or it stops / crashes. Not on Windows, where
-  /// "inactive" only means another window has the focus.
+  /// opened again on return). Not on Windows.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (!CardPhotoReader.isPhone || _closing) return;
     if (state == AppLifecycleState.inactive || state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
       final ctrl = _ctrl;
-      if (ctrl == null) return; // still opening (e.g. the permission prompt)
+      if (ctrl == null) return;
       _loop?.cancel();
       if (mounted) setState(() => _ctrl = null);
       _retire(ctrl);
@@ -160,13 +192,11 @@ class _CardLiveCameraDialogState extends State<_CardLiveCameraDialog> with Widge
           : 'No camera found on this PC. Connect a webcam, or use "Choose photo".');
       return;
     }
-    // A camera facing away from the user (document / external camera) first.
     _camera ??= _cameras.firstWhere((c) => c.lensDirection == CameraLensDirection.back,
         orElse: () => _cameras.firstWhere((c) => c.lensDirection == CameraLensDirection.external, orElse: () => _cameras.first));
     await _open(_camera!);
   }
 
-  /// Plain words for a camera that would not start.
   String _cameraProblem(Object e) {
     final code = e is CameraException ? e.code.toLowerCase() : '';
     if (code.contains('denied') || code.contains('permission')) {
@@ -176,14 +206,11 @@ class _CardLiveCameraDialogState extends State<_CardLiveCameraDialog> with Widge
           : 'Windows does not let GMWF use the camera. Turn on camera access in Windows Settings › '
               'Privacy & security › Camera, then press Try again.';
     }
-    if (code.contains('restricted')) {
-      return 'The camera is blocked on this device (parental or work controls).';
-    }
+    if (code.contains('restricted')) return 'The camera is blocked on this device (parental or work controls).';
     final detail = e is CameraException ? (e.description ?? e.code) : '$e';
     return 'The camera could not be started. Is another app using it? Close it and press Try again. ($detail)';
   }
 
-  /// Closes [ctrl] now, or after the photo being taken (never in the middle).
   void _retire(CameraController ctrl) {
     if (_busy) {
       final earlier = _disposeAfterShot;
@@ -206,9 +233,8 @@ class _CardLiveCameraDialogState extends State<_CardLiveCameraDialog> with Widge
       });
     }
     if (old != null) _retire(old);
-    // Windows: highest resolution (small card text needs every pixel).
-    // Phones: 1080p; 720p (the old "high") left card letters too small for
-    // the text reader, and full-size stills take long to prepare.
+    // Windows: the camera's best size (small card text needs the pixels);
+    // phones: Full HD.
     final ctrl = CameraController(cam, CardPhotoReader.isPhone ? ResolutionPreset.veryHigh : ResolutionPreset.max,
         enableAudio: false);
     try {
@@ -228,102 +254,154 @@ class _CardLiveCameraDialogState extends State<_CardLiveCameraDialog> with Widge
       _camera = cam;
       _ctrl = ctrl;
     });
-    // Live: give the camera a moment to focus, then read about every 1.5 s.
     if (widget.auto) {
-      _loop = Timer.periodic(Duration(milliseconds: CardPhotoReader.isPhone ? 1200 : 1500), (_) => _readOnce());
+      _loop = Timer.periodic(Duration(milliseconds: CardPhotoReader.isPhone ? 1200 : 900), (_) => _readOnce());
     }
   }
 
-  String? _lastNote; // what the last "Take photo" gave, for the user
-  String? _codeNote; // what the barcode / QR on the back gave
-
-  /// Live check of the last still (user, 2026-12-08: the live camera should
-  /// show that it is reading the text): how sharp the card part was, and the
-  /// first words the reader saw.
-  double? _liveSharp;
-  String _liveText = '';
-  bool _manualNow = false; // the still being read came from "Take photo"
-
-  /// Reads one still: [crop] = only the card frame (enlarged); otherwise the
-  /// whole picture. On phones a flipped picture is read flipped too.
-  Future<_StillRead> _readStill(String path, {required bool crop}) async {
-    String? prepared;
-    try {
-      final flip = CardPhotoReader.isPhone && _mirror;
-      // Cut / mirror, sharpness check, and the text read (colour, then black
-      // and white on Windows) in one step; the cut picture also goes to the
-      // barcode reader.
-      final front = await CardPhotoReader.readCardFront(path,
-          boxAspect: crop ? _boxAspect : null, mirror: flip, quick: widget.auto && !_manualNow);
-      prepared = front.preparedPath;
-      if (!mounted || _closing) {
-        return _StillRead(
-            code: (codeFound: false, read: CnicParsedResult.empty()),
-            res: const CardPhotoReadResult(text: ''),
-            front: CnicParsedResult.empty());
-      }
-      final code = await CardPhotoReader.readCode(prepared ?? path);
-      final res = front.res;
-      final parsed = res.ok ? CnicParserUtil.parseCardFrontText(res.text) : CnicParsedResult.empty();
-      return _StillRead(code: code, res: res, front: parsed, blurry: front.blurry, sharpness: front.sharpness);
-    } finally {
-      if (prepared != null) {
-        try {
-          File(prepared).deleteSync();
-        } catch (e, st) {
-          logQuiet(e, st, 'card_live_camera#4');
-        }
-      }
+  @override
+  void didUpdateWidget(covariant _CardLiveCameraDialog old) {
+    super.didUpdateWidget(old);
+    if (old.readAgainToken != widget.readAgainToken) {
+      _lastGiven = '';
+      _newCard();
     }
+  }
+
+  /// Forget what was gathered for the card being read.
+  void _newCard() {
+    _found = CnicParsedResult.empty();
+    _cnicAtTry = null;
+    _readyAtTry = null;
+    _phones.clear();
+    _phoneSeenProblem = MobileProblem.none;
+    _codeNote = null;
+  }
+
+  /// The phone seen most often; a tie between different numbers = doubtful.
+  ({String phone, MobileProblem problem}) _bestPhone() {
+    if (_phones.isEmpty) return (phone: '', problem: _phoneSeenProblem);
+    final sorted = _phones.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+    final tie = sorted.length > 1 && sorted[1].value == sorted[0].value;
+    final problem = tie || sorted.length > 1
+        ? MobileProblem.doubtful
+        : _phoneSeenProblem == MobileProblem.unclear || _phoneSeenProblem == MobileProblem.several
+            ? MobileProblem.doubtful
+            : _phoneSeenProblem;
+    return (phone: sorted.first.key, problem: problem);
+  }
+
+  CnicParsedResult _withPhone(CnicParsedResult r) {
+    final p = _bestPhone();
+    return CnicParsedResult(
+      cnic: r.cnic,
+      name: r.name,
+      nameUrdu: r.nameUrdu,
+      fatherName: r.fatherName,
+      dob: r.dob,
+      rawText: r.rawText,
+      isSuccess: r.isSuccess,
+      phone: p.phone,
+      phoneProblem: p.problem,
+    );
   }
 
   Future<void> _readOnce({bool manual = false}) async {
     final ctrl = _ctrl;
     if (_busy || _closing || ctrl == null || !ctrl.value.isInitialized) return;
+    if (widget.embedded && widget.paused) return;
     _busy = true;
-    _manualNow = manual;
     if (manual) setState(() => _lastNote = 'Reading the photo…');
     String? path;
+    String? prepared;
     try {
       final shot = await ctrl.takePicture();
       path = shot.path;
       if (!mounted || _closing) return;
-      // Mostly the card frame alone (bigger letters); every third live still
-      // the whole picture, in case the card is held outside the frame.
-      final crop = manual || _tries % 3 != 2;
-      var r = await _readStill(path, crop: crop);
-      if (manual && crop && !r.gotSomething && mounted && !_closing) r = await _readStill(path, crop: false);
+      final sw = Stopwatch()..start();
+      final front = await CardPhotoReader.readCardFront(path,
+          mirror: CardPhotoReader.isPhone && _mirror, quick: widget.auto && !manual);
+      prepared = front.preparedPath;
       if (!mounted || _closing) return;
-      _tries++;
-      if (r.code.codeFound) {
-        _codeNote = r.code.read.cnic.isNotEmpty
-            ? 'Card code read: CNIC ${r.code.read.cnic}. Now show the FRONT for the name.'
-            : 'A code was found on the card, but it holds no readable CNIC. Show the FRONT of the card.';
-        if (r.code.read.isSuccess) _found = CardPhotoReader.mergeReads(_found, r.code.read);
+      final res = front.res;
+      final parsed = res.ok ? CnicParserUtil.parseCardFrontText(res.text) : CnicParsedResult.empty();
+      // The barcode / QR (back of the card) only when the text gave no CNIC:
+      // every "Take photo", every third live still.
+      var code = (codeFound: false, read: CnicParsedResult.empty());
+      if (parsed.cnic.isEmpty && (manual || _tries % 3 == 0)) {
+        code = await CardPhotoReader.readCode(prepared ?? path);
+        if (!mounted || _closing) return;
       }
-      if (r.res.ok) _found = CardPhotoReader.mergeReads(_found, r.front);
-      final res = r.res;
-      _liveSharp = r.sharpness ?? _liveSharp;
+      _tries++;
+      _lastMs = sw.elapsedMilliseconds;
+
+      // Panel: a still is used only when it shows a CNIC, or belongs to the
+      // card already being read. The card just given is ignored.
+      final stillCnic = CnicParserUtil.normalizeCnic(code.read.cnic.isNotEmpty ? code.read.cnic : parsed.cnic);
+      final use = !widget.embedded || (stillCnic.isNotEmpty ? stillCnic != _lastGiven : _found.cnic.isNotEmpty);
+      if (stillCnic.isNotEmpty && _found.cnic.isNotEmpty && CnicParserUtil.normalizeCnic(_found.cnic) != stillCnic) {
+        _newCard(); // another card came under the camera
+      }
+      if (use && code.codeFound) {
+        _codeNote = code.read.cnic.isNotEmpty
+            ? 'Card code read: CNIC ${code.read.cnic}. Now show the FRONT for the name.'
+            : 'A code was found on the card, but it holds no readable CNIC. Show the FRONT of the card.';
+        if (code.read.isSuccess) _found = CardPhotoReader.mergeReads(_found, code.read);
+      }
+      var stillPhone = '';
+      if (use && res.ok) {
+        _found = CardPhotoReader.mergeReads(_found, parsed);
+        final m = CnicParserUtil.readMobile(res.text);
+        stillPhone = m.phone;
+        if (m.phone.isNotEmpty) _phones[m.phone] = (_phones[m.phone] ?? 0) + 1;
+        if (m.problem != MobileProblem.none && _phoneSeenProblem == MobileProblem.none) _phoneSeenProblem = m.problem;
+      }
+      if (_found.cnic.isNotEmpty) _cnicAtTry ??= _tries;
+
+      // What was read where: this still, with boxes (memory only).
+      if (res.ok && front.read.hasBoxes) {
+        try {
+          final bytes = await File(prepared ?? path).readAsBytes();
+          _shot = _Shot(bytes, front.read.width, front.read.height,
+              CardPhotoReader.marksFor(front.read, parsed, phone: stillPhone));
+        } catch (e, st) {
+          logQuiet(e, st, 'card_live_camera#shot');
+        }
+      }
       _liveText = res.ok
-          ? const LineSplitter().convert(res.text).map((l) => l.trim()).where((l) => l.length > 1).take(4).join('  ·  ')
+          ? const LineSplitter().convert(res.text).map((l) => l.trim()).where((l) => l.length > 1).take(5).join('  ·  ')
           : '';
-      _lastNote = r.gotSomething
+      final gotSomething = parsed.cnic.isNotEmpty || parsed.name.isNotEmpty || code.read.isSuccess;
+      _lastNote = gotSomething
           ? null
-          : !res.ok && res.error.isNotEmpty && !res.error.startsWith('No text found')
-              // A real problem with the reader, or a blurry picture ("hold it
-              // closer"): always show it (it was hidden in live mode, so the
-              // camera seemed to read nothing for ever).
+          : !res.ok && res.error.isNotEmpty && res.error != CardPhotoReader.noTextMessage
               ? res.error
               : !manual
                   ? null
                   : 'Nothing read on that photo. Hold the card closer (filling the frame), flat and still, '
                       'in good light without glare, then take it again.';
       setState(() {});
-      // Done when CNIC + name are found; on a phone a CNIC read from the
-      // card's code is also enough (the back has no printed name).
-      if (CardPhotoReader.isComplete(_found) || (CardPhotoReader.isPhone && r.code.read.cnic.isNotEmpty)) _finish();
+
+      // Done when CNIC + name are found (a CNIC alone after waiting a little:
+      // old cards have an Urdu-only name). Then one more still is waited for
+      // a phone written on a copy, unless one is already seen.
+      final waited = _cnicAtTry != null && _tries - _cnicAtTry! >= (widget.embedded ? 1 : 2);
+      final ready = CardPhotoReader.isComplete(_found) ||
+          (_found.cnic.isNotEmpty && waited) ||
+          (CardPhotoReader.isPhone && code.read.cnic.isNotEmpty && use);
+      if (ready) _readyAtTry ??= _tries;
+      if (ready && (_phones.isNotEmpty || _tries - _readyAtTry! >= 1 || manual)) {
+        final given = _withPhone(_found);
+        if (widget.embedded) {
+          _lastGiven = CnicParserUtil.normalizeCnic(given.cnic);
+          _newCard();
+          setState(() {});
+          widget.onRead!(given);
+        } else {
+          _finish();
+        }
+      }
     } catch (e) {
-      // Live: a missed still is fine; the next one tries again.
       if (mounted && !_closing && (manual || _tries > 2)) {
         setState(() => _lastNote = 'The photo could not be taken ($e). Try again.');
       }
@@ -333,9 +411,11 @@ class _CardLiveCameraDialogState extends State<_CardLiveCameraDialog> with Widge
       final later = _disposeAfterShot;
       _disposeAfterShot = null;
       later?.dispose();
-      if (path != null) {
+      for (final p in [prepared, path]) {
+        if (p == null) continue;
         try {
-          File(path).deleteSync();
+          final f = File(p);
+          if (f.existsSync()) f.deleteSync();
         } catch (e, st) {
           logQuiet(e, st, 'card_live_camera#1');
         }
@@ -348,7 +428,7 @@ class _CardLiveCameraDialogState extends State<_CardLiveCameraDialog> with Widge
     if (_closing) return;
     _closing = true;
     _loop?.cancel();
-    Navigator.pop(context, cancel ? null : _found);
+    Navigator.pop(context, cancel ? null : _withPhone(_found));
   }
 
   void _toggleMirror() {
@@ -367,66 +447,15 @@ class _CardLiveCameraDialogState extends State<_CardLiveCameraDialog> with Widge
     super.dispose();
   }
 
-  /// Live check box: a sharpness bar ("Sharp" / "Blurry — move the card
-  /// closer and hold still") and the words the reader saw on the last still.
-  Widget _liveCheck(GComfortColors c) {
-    final s = _liveSharp;
-    final good = s != null && s >= CardPhotoReader.blurryBelow;
-    // Bar: 0 … 3× the blur limit.
-    final fill = s == null ? 0.0 : (s / (CardPhotoReader.blurryBelow * 3)).clamp(0.04, 1.0);
-    final color = s == null ? c.textMuted : (good ? c.success : c.warning);
-    return Container(
-      padding: const EdgeInsets.all(Gsp.sp2),
-      decoration: BoxDecoration(
-        color: c.surfaceSunken,
-        borderRadius: BorderRadius.circular(Gr.r3),
-        border: Border.all(color: c.border),
-      ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          Icon(good ? GIcons.checkCircle : Icons.blur_on_rounded, size: 16, color: color),
-          const SizedBox(width: Gsp.sp2),
-          Expanded(
-            child: Text(
-              s == null
-                  ? 'Picture: checking…'
-                  : good
-                      ? 'Picture: sharp enough to read'
-                      : 'Picture: blurry — move the card closer and hold it still',
-              style: GText.caption(color),
-            ),
-          ),
-        ]),
-        const SizedBox(height: 4),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(4),
-          child: LinearProgressIndicator(value: fill, minHeight: 6, color: color, backgroundColor: c.border),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          _liveText.isEmpty ? 'Text seen: nothing yet' : 'Text seen: $_liveText',
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: GText.caption(c.textSecondary),
-        ),
-      ]),
-    );
-  }
-
   /// The camera picture in its own shape (never stretched), mirrored when
-  /// [_mirror]. The size is taken long × short in the screen's current
-  /// orientation: phones may report it either way round.
+  /// [_mirror].
   Widget _cameraPicture(BuildContext context, CameraController ctrl) {
     final ps = ctrl.value.previewSize ?? const Size(1280, 720);
     final long = math.max(ps.width, ps.height);
     final short = math.min(ps.width, ps.height);
     final upright = CardPhotoReader.isPhone && MediaQuery.orientationOf(context) == Orientation.portrait;
     final Widget preview = _mirror
-        ? Transform(
-            alignment: Alignment.center,
-            transform: Matrix4.diagonal3Values(-1, 1, 1),
-            child: CameraPreview(ctrl),
-          )
+        ? Transform(alignment: Alignment.center, transform: Matrix4.diagonal3Values(-1, 1, 1), child: CameraPreview(ctrl))
         : CameraPreview(ctrl);
     return FittedBox(
       fit: BoxFit.cover,
@@ -435,6 +464,51 @@ class _CardLiveCameraDialogState extends State<_CardLiveCameraDialog> with Widge
     );
   }
 
+  /// The last still read, with a coloured box around each field found.
+  Widget _readPicture(GComfortColors c) {
+    final s = _shot;
+    if (s == null || s.width <= 0 || s.height <= 0) return const SizedBox.shrink();
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text('What was read, and where (last picture)', style: GText.caption(c.textSecondary)),
+      const SizedBox(height: 4),
+      ClipRRect(
+        borderRadius: BorderRadius.circular(Gr.r2),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 240),
+          child: AspectRatio(
+            aspectRatio: s.width / s.height,
+            child: Stack(fit: StackFit.expand, children: [
+              Image.memory(s.bytes, fit: BoxFit.fill, gaplessPlayback: true, cacheWidth: 1000),
+              CustomPaint(painter: _MarksPainter(s)),
+            ]),
+          ),
+        ),
+      ),
+      const SizedBox(height: 4),
+      Wrap(spacing: Gsp.sp3, runSpacing: 2, children: [
+        for (final k in CardMarkKind.values)
+          if (s.marks.any((m) => m.kind == k))
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              Container(width: 10, height: 10, decoration: BoxDecoration(color: _markColors[k], borderRadius: BorderRadius.circular(2))),
+              const SizedBox(width: 4),
+              Text(_kindLabel(k), style: GText.caption(c.textSecondary)),
+            ]),
+      ]),
+      if (s.marks.any((m) => m.kind == CardMarkKind.urdu))
+        Text('Grey boxes: the Urdu name is printed there. It cannot be read by the camera: type it.',
+            style: GText.caption(c.textMuted)),
+    ]);
+  }
+
+  static String _kindLabel(CardMarkKind k) => switch (k) {
+        CardMarkKind.cnic => 'CNIC',
+        CardMarkKind.name => 'Name',
+        CardMarkKind.father => 'Father / husband',
+        CardMarkKind.dob => 'Date of birth',
+        CardMarkKind.phone => 'Phone',
+        CardMarkKind.urdu => 'Urdu (type it)',
+      };
+
   @override
   Widget build(BuildContext context) {
     final c = context.comfort;
@@ -442,11 +516,11 @@ class _CardLiveCameraDialogState extends State<_CardLiveCameraDialog> with Widge
     final phone = CardPhotoReader.isPhone;
     final hasSome = _found.cnic.isNotEmpty || _found.name.isNotEmpty;
 
-    Widget row(String label, String value) => Padding(
+    Widget row(String label, String value, CardMarkKind kind) => Padding(
           padding: const EdgeInsets.symmetric(vertical: 2),
           child: Row(children: [
             Icon(value.isEmpty ? Icons.radio_button_unchecked_rounded : GIcons.checkCircle,
-                size: 16, color: value.isEmpty ? c.textMuted : c.success),
+                size: 16, color: value.isEmpty ? c.textMuted : _markColors[kind]),
             const SizedBox(width: Gsp.sp2),
             SizedBox(width: phone ? 110 : 130, child: Text(label, style: GText.caption(c.textSecondary))),
             Expanded(
@@ -464,11 +538,7 @@ class _CardLiveCameraDialogState extends State<_CardLiveCameraDialog> with Widge
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             Text(_error!, textAlign: TextAlign.center, style: GText.body2(Colors.white)),
             const SizedBox(height: Gsp.sp3),
-            FilledButton.icon(
-              onPressed: _start,
-              icon: const Icon(Icons.refresh_rounded, size: 18),
-              label: const Text('Try again'),
-            ),
+            FilledButton.icon(onPressed: _start, icon: const Icon(Icons.refresh_rounded, size: 18), label: const Text('Try again')),
           ]),
         ),
       );
@@ -477,7 +547,6 @@ class _CardLiveCameraDialogState extends State<_CardLiveCameraDialog> with Widge
     } else {
       preview = Stack(fit: StackFit.expand, children: [
         _cameraPicture(context, ctrl),
-        // Card-shaped guide (85.6 × 54 mm).
         Center(
           child: FractionallySizedBox(
             widthFactor: CardPhotoReader.guideWidthFactor,
@@ -501,9 +570,7 @@ class _CardLiveCameraDialogState extends State<_CardLiveCameraDialog> with Widge
               padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: 6),
               decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.55), borderRadius: BorderRadius.circular(20)),
               child: Text(
-                phone
-                    ? 'Hold the card (front or back) so it fills the frame'
-                    : 'Hold the FRONT of the card close, filling the frame, flat and still',
+                phone ? 'Hold the card (front or back) so it fills the frame' : 'Hold the FRONT of the card in the frame, flat and still',
                 textAlign: TextAlign.center,
                 style: GText.caption(Colors.white),
               ),
@@ -513,6 +580,76 @@ class _CardLiveCameraDialogState extends State<_CardLiveCameraDialog> with Widge
       ]);
     }
 
+    Widget pictureBox() => LayoutBuilder(builder: (context, box) {
+          final screenH = MediaQuery.sizeOf(context).height;
+          final w = box.maxWidth;
+          final h = (w / (phone ? 3 / 4 : 16 / 9)).clamp(160.0, screenH * 0.42);
+          return SizedBox(width: w, height: h, child: ClipRect(child: ColoredBox(color: Colors.black, child: preview)));
+        });
+
+    Widget tools() => Wrap(spacing: Gsp.sp2, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          TextButton.icon(
+            onPressed: _error != null ? null : _toggleMirror,
+            icon: const Icon(Icons.flip_rounded, size: 18),
+            label: Text(_mirror ? 'Flip picture (flipped)' : 'Flip picture'),
+          ),
+          if (_cameras.length > 1)
+            DropdownButton<CameraDescription>(
+              value: _camera,
+              underline: const SizedBox.shrink(),
+              items: [
+                for (final cam in _cameras)
+                  DropdownMenuItem(value: cam, child: Text(_cameraLabel(cam), overflow: TextOverflow.ellipsis)),
+              ],
+              onChanged: (cam) {
+                if (cam != null && cam != _camera && !_busy) _open(cam);
+              },
+            ),
+        ]);
+
+    Widget seen() => Text(
+          _liveText.isEmpty
+              ? 'Text seen: nothing yet'
+              : 'Text seen${_lastMs == null ? '' : ' ($_lastMs ms)'}: $_liveText',
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: GText.caption(c.textSecondary),
+        );
+
+    if (widget.embedded) {
+      final paused = widget.paused;
+      final status = _error != null
+          ? ''
+          : paused
+              ? 'Paused: save this entry (Enter) or clear it (Esc), then the next card is read.'
+              : _found.cnic.isNotEmpty
+                  ? 'Card ${_found.cnic} found, reading the rest…'
+                  : 'Ready: put the next card (or copy) under the camera.';
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ClipRRect(borderRadius: BorderRadius.circular(Gr.r3), child: pictureBox()),
+          const SizedBox(height: 4),
+          tools(),
+          if (status.isNotEmpty)
+            Row(children: [
+              Icon(paused ? Icons.pause_circle_rounded : Icons.document_scanner_rounded,
+                  size: 16, color: paused ? c.warning : c.brand),
+              const SizedBox(width: Gsp.sp2),
+              Expanded(child: Text(status, style: GText.caption(paused ? c.warning : c.textSecondary))),
+            ]),
+          if (_tries > 0 && _error == null && !paused) ...[const SizedBox(height: 4), seen()],
+          if (_lastNote != null && !paused) ...[
+            const SizedBox(height: 4),
+            Text(_lastNote!, style: GText.caption(c.warning)),
+          ],
+          if (_shot != null) ...[const SizedBox(height: Gsp.sp2), _readPicture(c)],
+        ],
+      );
+    }
+
+    final best = _bestPhone();
     return Dialog(
       insetPadding: EdgeInsets.all(phone ? Gsp.sp2 : Gsp.sp4),
       clipBehavior: Clip.antiAlias,
@@ -535,41 +672,8 @@ class _CardLiveCameraDialogState extends State<_CardLiveCameraDialog> with Widge
                 IconButton(tooltip: 'Close', onPressed: () => _finish(cancel: true), icon: Icon(GIcons.close, color: c.textSecondary)),
               ]),
             ),
-            // Fixed-size picture area (never stretched): as wide as the
-            // dialog, at most ~45 % of the screen height.
-            LayoutBuilder(builder: (context, box) {
-              final screenH = MediaQuery.sizeOf(context).height;
-              final w = box.maxWidth;
-              final h = (w / (phone ? 3 / 4 : 16 / 9)).clamp(160.0, screenH * 0.45);
-              _boxAspect = w / h;
-              return SizedBox(width: w, height: h, child: ClipRect(child: ColoredBox(color: Colors.black, child: preview)));
-            }),
-            // Picture tools: Flip, and the camera choice when there are several.
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
-              child: Wrap(spacing: Gsp.sp2, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                TextButton.icon(
-                  onPressed: _error != null ? null : _toggleMirror,
-                  icon: const Icon(Icons.flip_rounded, size: 18),
-                  label: Text(_mirror ? 'Flip picture (flipped)' : 'Flip picture'),
-                ),
-                if (_cameras.length > 1)
-                  DropdownButton<CameraDescription>(
-                    value: _camera,
-                    underline: const SizedBox.shrink(),
-                    items: [
-                      for (final cam in _cameras)
-                        DropdownMenuItem(
-                          value: cam,
-                          child: Text(_cameraLabel(cam), overflow: TextOverflow.ellipsis),
-                        ),
-                    ],
-                    onChanged: (cam) {
-                      if (cam != null && cam != _camera && !_busy) _open(cam);
-                    },
-                  ),
-              ]),
-            ),
+            pictureBox(),
+            Padding(padding: const EdgeInsets.fromLTRB(12, 6, 12, 0), child: tools()),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 6, 20, 4),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -580,15 +684,10 @@ class _CardLiveCameraDialogState extends State<_CardLiveCameraDialog> with Widge
                           ? 'Hold the card in the frame and press "Take photo". Take more photos to fill missing fields.'
                           : _tries == 0
                               ? 'Reading starts in a moment…'
-                              : phone
-                                  ? 'Reading… (try $_tries). Closes by itself when the CNIC is read.'
-                                  : 'Reading… (try $_tries). Closes by itself when the CNIC and name are found.',
+                              : 'Reading… (picture $_tries). Closes by itself when the card is read.',
                   style: GText.caption(c.textSecondary),
                 ),
-                if (_tries > 0 && _error == null) ...[
-                  const SizedBox(height: 6),
-                  _liveCheck(c),
-                ],
+                if (_tries > 0 && _error == null) ...[const SizedBox(height: 4), seen()],
                 if (_codeNote != null) ...[
                   const SizedBox(height: 4),
                   Text(_codeNote!, style: GText.caption(c.info)),
@@ -598,25 +697,21 @@ class _CardLiveCameraDialogState extends State<_CardLiveCameraDialog> with Widge
                   Text(_lastNote!, style: GText.caption(_busy ? c.info : c.warning)),
                 ],
                 const SizedBox(height: Gsp.sp2),
-                row('CNIC', _found.cnic),
-                row('Name', _found.name),
-                row('Father / husband', _found.fatherName),
-                row('Date of birth', _found.dob),
+                row('CNIC', _found.cnic, CardMarkKind.cnic),
+                row('Name', _found.name, CardMarkKind.name),
+                row('Father / husband', _found.fatherName, CardMarkKind.father),
+                row('Date of birth', _found.dob, CardMarkKind.dob),
+                row('Phone (on copy)', best.phone, CardMarkKind.phone),
+                if (_shot != null) ...[const SizedBox(height: Gsp.sp2), _readPicture(c)],
                 const SizedBox(height: Gsp.sp1),
                 Text(
-                    phone
-                        ? 'English text and barcode / QR are read. Urdu is not read: type an Urdu name yourself.'
-                        : TesseractReader.isInstalled &&
-                                TesseractReader.languages(TesseractReader.exe!).contains('urd')
-                            ? 'English text, and Urdu where Tesseract can read it. Check every field.'
-                            : 'English text only: Urdu is not read on this PC.',
+                    'English text and barcode / QR are read. Urdu is not read (no reader for the Nastaliq on cards): '
+                    'type an Urdu name yourself.',
                     style: GText.caption(c.textMuted)),
               ]),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 14),
-              // Buttons of one width and height (user, 2026-12-08); stacked
-              // full width on a narrow phone.
               child: _equalButtons([
                 OutlinedButton.icon(
                   onPressed: () => _finish(cancel: true),
@@ -642,7 +737,6 @@ class _CardLiveCameraDialogState extends State<_CardLiveCameraDialog> with Widge
     );
   }
 
-  /// Buttons of one width and height (44); stacked full width when narrow.
   Widget _equalButtons(List<Widget> buttons) => LayoutBuilder(builder: (context, box) {
         Widget sized(Widget b) => SizedBox(height: 44, child: b);
         if (box.maxWidth < 420) {
@@ -661,8 +755,6 @@ class _CardLiveCameraDialogState extends State<_CardLiveCameraDialog> with Widge
         ]);
       });
 
-  /// "Back camera" / "Front camera" on phones (their names are numbers);
-  /// the device name on PCs.
   String _cameraLabel(CameraDescription cam) {
     if (CardPhotoReader.isPhone) {
       final same = _cameras.where((c) => c.lensDirection == cam.lensDirection).toList();
@@ -675,4 +767,39 @@ class _CardLiveCameraDialogState extends State<_CardLiveCameraDialog> with Widge
     }
     return cam.name.split('<').first.trim();
   }
+}
+
+/// Draws the field boxes over the still (picture pixels → widget size).
+class _MarksPainter extends CustomPainter {
+  _MarksPainter(this.shot);
+  final _Shot shot;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final sx = size.width / shot.width, sy = size.height / shot.height;
+    for (final m in shot.marks) {
+      final color = _markColors[m.kind]!;
+      final r = Rect.fromLTRB(m.rect.left * sx - 3, m.rect.top * sy - 3, m.rect.right * sx + 3, m.rect.bottom * sy + 3);
+      final urdu = m.kind == CardMarkKind.urdu;
+      canvas.drawRRect(RRect.fromRectAndRadius(r, const Radius.circular(3)),
+          Paint()..color = color.withValues(alpha: urdu ? 0.12 : 0.18));
+      canvas.drawRRect(
+          RRect.fromRectAndRadius(r, const Radius.circular(3)),
+          Paint()
+            ..color = color
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = urdu ? 1.5 : 2);
+      final tp = TextPainter(
+        text: TextSpan(
+            text: ' ${m.label} ',
+            style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700, backgroundColor: color)),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      final y = r.top - tp.height >= 0 ? r.top - tp.height : r.bottom;
+      tp.paint(canvas, Offset(r.left.clamp(0, math.max(0, size.width - tp.width)).toDouble(), y));
+    }
+  }
+
+  @override
+  bool shouldRepaint(_MarksPainter old) => !identical(old.shot, shot);
 }

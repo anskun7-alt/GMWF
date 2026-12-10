@@ -123,9 +123,9 @@ Source: "Installer\gmwf_logo_75.bmp";  DestDir: "{tmp}"; Flags: dontcopy
 Source: "Installer\gmwf_logo_90.bmp";  DestDir: "{tmp}"; Flags: dontcopy
 Source: "Installer\gmwf_logo_105.bmp"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "Installer\gmwf_logo_120.bmp"; DestDir: "{tmp}"; Flags: dontcopy
-; Redesign 2026-12-09: transparent PNG logo per DPI + sidebar pattern (tool\installer_art.ps1)
-Source: "Installer\gmwf_logo_*.png"; DestDir: "{tmp}"; Flags: dontcopy
-Source: "Installer\gmwf_sidebar_art.png"; DestDir: "{tmp}"; Flags: dontcopy
+; Sidebar artwork: gradient, logo, step icons, lattice; one set per window scale
+; (drawn by tool\installer_art.ps1 into Installer\wizard_art).
+Source: "Installer\wizard_art\*.png"; DestDir: "{tmp}"; Flags: dontcopy
 
 ; ── App icon ─────────────────────────────────────────────────
 Source: "Installer\gmwf.ico"; \

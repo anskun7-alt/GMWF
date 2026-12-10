@@ -28,6 +28,8 @@ import 'finance_report_helper.dart';
 import 'shared_widgets.dart';
 import '../../services/finance_ledger_storage.dart';
 import 'finance_overview_dashboard.dart';
+import 'branch_operations_money.dart';
+import '../../services/branch_scope.dart';
 import 'report_builder_page.dart';
 import 'bank_accounts_sheet.dart';
 import 'package:gmwf/widgets/erp/office_erp.dart';
@@ -358,7 +360,7 @@ class _FinancePageState extends State<FinancePage> {
               ],
             ),
           // Phones: the Accounts card's "Add account" opens the same sheet.
-          if (_selectedIndex == 0 && MediaQuery.sizeOf(ctx).width >= 700)
+          if (_selectedIndex == 0 && MediaQuery.sizeOf(ctx).width >= 700 && !_branchOnly(userRole))
             OutlinedButton.icon(
               // Same call the overview's own button made.
               onPressed: () => BankAccountsSheet.show(context, onSaved: () => setState(() {})),
@@ -708,10 +710,22 @@ class _FinancePageState extends State<FinancePage> {
     );
   }
 
+  /// Branch staff: only their own branch's money (no HQ accounts / totals).
+  static bool _branchOnly(String userRole) => !BranchScope.canAccessOtherBranches(userRole);
+
   // ── Content builder ────────────────────────────────────────────────────────
   Widget _buildContent(String userRole, bool canViewAudits) {
     switch (_selectedIndex) {
       case 0:
+        // Branch staff (Branch Manager, Supervisor…): their own branch's money
+        // only — HQ's monthly amount, used, left — never the main accounts
+        // (user, 2026-12-09).
+        if (_branchOnly(userRole)) {
+          return BranchFinanceOverview(
+            branchId: _activeBranchId,
+            onNavigateToTab: (idx) => setState(() => _selectedIndex = idx),
+          );
+        }
         return FinanceOverviewDashboard(
           branchId: _activeBranchId,
           userRole: userRole,

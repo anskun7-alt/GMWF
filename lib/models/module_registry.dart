@@ -853,6 +853,30 @@ class ModuleRegistry {
     ),
   ];
 
+  /// Branch staff see only the departments their own branch runs (user,
+  /// 2026-12-09: Sialkot has no Madrassa / School, so its Branch Manager must
+  /// not see them). HQ roles (HQ Manager, Chairman, CEO) keep everything; a
+  /// guardian's portal follows the child, so it stays for guardian accounts.
+  static List<AppModule> forBranch(List<AppModule> modules, {required String role, required String branchId}) {
+    if (BranchScope.canAccessOtherBranches(role)) return modules;
+    final b = branchId.toLowerCase().trim();
+    if (b.isEmpty || b == 'all' || b == 'global' || b == 'unknown') return modules;
+    final runs = <ModuleCategory, bool>{};
+    bool has(ModuleCategory c) => runs.putIfAbsent(
+          c,
+          () => switch (c) {
+            ModuleCategory.office => true,
+            ModuleCategory.dispensary => LocalStorageService.hasBranchFacility(b, 'dispensary'),
+            ModuleCategory.dasterkhwaan => LocalStorageService.hasBranchFacility(b, 'dasterkhwaan'),
+            ModuleCategory.madrassa => LocalStorageService.hasBranchFacility(b, 'madrassa'),
+            ModuleCategory.school => LocalStorageService.hasBranchFacility(b, 'school'),
+          },
+        );
+    final r = role.toLowerCase();
+    final guardian = r.contains('guardian') || r.contains('parent');
+    return modules.where((m) => (guardian && m.id == 'madrassa_guardian') || has(m.category)).toList();
+  }
+
   static List<AppModule> getAvailableModules(String role) {
     final ps = PermissionService();
     final normalizedRole = role.toLowerCase().trim();

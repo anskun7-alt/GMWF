@@ -17,6 +17,7 @@ import 'dart:ui' as ui;
 import 'package:gmwf/services/local_storage_service.dart';
 import 'package:gmwf/services/camp_session_service.dart';
 import 'package:gmwf/services/master_proforma_service.dart';
+import 'package:gmwf/services/token_patient_rules.dart';
 import 'package:gmwf/services/sync_service.dart';
 import 'package:gmwf/services/dispensary_preferences_service.dart';
 import 'package:gmwf/services/stock/stock_actions.dart';
@@ -26,6 +27,8 @@ import 'package:gmwf/services/stock/stock_movement.dart';
 import 'package:gmwf/services/stock/stock_pool.dart';
 import 'package:gmwf/pages/dispensary/widgets/cannula_size_picker.dart';
 import 'package:gmwf/services/stock/stock_reader.dart';
+import 'package:gmwf/services/stock/medicine_name_gate.dart';
+import 'package:gmwf/services/branch_desk_settings.dart';
 import 'patient_form_helper.dart';
 import 'dispense_queue.dart';
 import 'package:gmwf/realtime/realtime_manager.dart';
@@ -284,6 +287,8 @@ class _PatientFormState extends State<PatientForm> {
   @override
   void initState() {
     super.initState();
+    // "Dispenser sees medicine names" switched at HQ: this form follows at once.
+    BranchDeskSettings.revision.addListener(_onDeskSettingsChanged);
     _loadBranchName();
     _loadPrescription();
     _claimForThisDesk();
@@ -365,6 +370,7 @@ class _PatientFormState extends State<PatientForm> {
       _dispenseFlowActive = false;
       widget.onDispenseBusyChanged?.call(false);
     }
+    BranchDeskSettings.revision.removeListener(_onDeskSettingsChanged);
     _claimRenewal?.cancel();
     DispenseQueue.release(_resolvedSerial, widget.branchId);
     _realtimeSub?.cancel();
@@ -730,6 +736,22 @@ class _PatientFormState extends State<PatientForm> {
 
   /// Resolves the 3-digit Proforma barcode (001–999) for a prescribed medicine
   /// so the dispenser patient form shows only the barcode instead of the name.
+  /// The dispenser of this branch / camp sees barcodes, not medicine names (user,
+  /// 2026-12-09; set by HQ / the Chairman in Branches management › Medicines).
+  bool get _hideMedNames => MedicineNameGate.hidesNames(widget.branchId);
+
+  /// What a message shows for a prescribed line: its name, or its barcode (TAB-001) while
+  /// names are hidden. A line with no barcode (a custom medicine) keeps its name.
+  String _shownMedName(Map line) {
+    final name = (line['name'] ?? line['formula'] ?? 'Unknown Medicine').toString();
+    if (!_hideMedNames) return name;
+    return MedicineNameGate.label(hide: true, name: name, barcode: _resolveDisplayBarcode(line), type: line['type']);
+  }
+
+  void _onDeskSettingsChanged() {
+    if (mounted) setState(() {});
+  }
+
   String _resolveDisplayBarcode(dynamic item) {
     if (item is! Map) return '---';
     final itemMap = Map<String, dynamic>.from(item);
@@ -987,7 +1009,7 @@ class _PatientFormState extends State<PatientForm> {
     final mismatched = StockReader.mismatchedLines(pool, lines);
     if (mismatched.isNotEmpty && mounted) {
       final what = mismatched
-          .map((i) => '${lines[i]['name'] ?? ''} ${lines[i]['dose'] ?? ''} ${lines[i]['type'] ?? ''}'.trim())
+          .map((i) => '${_shownMedName(lines[i])} ${lines[i]['dose'] ?? ''} ${lines[i]['type'] ?? ''}'.trim())
           .join(', ');
       AppToast.show(
         title: 'Check strength / form',
@@ -1305,7 +1327,7 @@ class _PatientFormState extends State<PatientForm> {
       final g = stockPool == null ? null : StockReader.groupForLine(stockPool, medMap, within: stockGroups);
       final key = g?.key ?? 'missing:${medMap['name'] ?? medMap['formula']}';
       neededByGroup[key] = (neededByGroup[key] ?? 0) + qtyNum;
-      shownByGroup[key] = (medMap['name'] ?? medMap['formula'] ?? 'Unknown Medicine').toString();
+      shownByGroup[key] = _shownMedName(medMap);
       shelfByGroup[key] = g?.onShelf ?? 0;
     }
     for (final e in neededByGroup.entries) {
@@ -1879,10 +1901,13 @@ class _PatientFormState extends State<PatientForm> {
     required int totalQty,
     required String qtyLabel,
   }) {
+    // Names hidden for this dispenser (branch / camp rule): a line that has a barcode
+    // shows neither its name nor its formula here.
+    final nameHidden = _hideMedNames && MasterProformaService.normalizeProformaBarcode(displayBarcode) != null;
     return [
-      if (displayName.isNotEmpty) displayName,
+      if (displayName.isNotEmpty && !nameHidden) displayName,
       if (!isInj && dose.isNotEmpty) 'Dose: $dose',
-      if (formula.isNotEmpty && formula.toLowerCase() != rawName.toLowerCase()) 'Formula: $formula',
+      if (!nameHidden && formula.isNotEmpty && formula.toLowerCase() != rawName.toLowerCase()) 'Formula: $formula',
       if (displayBarcode.isNotEmpty && displayBarcode != '---') 'Barcode: ${MasterProformaService.displayBarcodeFor(displayBarcode)}',
       if (!isInj) ...[
         if (showUrduTiming) ...[
@@ -2750,7 +2775,11 @@ class _PatientFormState extends State<PatientForm> {
     final s = _resolvedSerial;
     final latestEntry = s.isNotEmpty ? LocalStorageService.getLocalEntry(widget.branchId, s) : null;
     final pId = (latestEntry?['patientId'] ?? _data['patientId'] ?? widget.queueEntry['patientId'] ?? '').toString().trim();
-    final latestPatient = pId.isNotEmpty ? LocalStorageService.getLocalPatient(pId) : null;
+    // The record found by the token's id only when it is the token's person: on some PCs
+    // that id holds another family member (Amina's token showed "Huzaifa", 2026-12-09).
+    final latestPatient = pId.isNotEmpty
+        ? TokenPatientRules.recordFor(LocalStorageService.getLocalPatient(pId), latestEntry ?? widget.queueEntry)
+        : null;
     final canonicalFromPatient = latestPatient != null
         ? LocalStorageService.resolveCanonicalPatientName(latestPatient)
         : '';
@@ -2846,7 +2875,9 @@ class _PatientFormState extends State<PatientForm> {
     final s = _resolvedSerial;
     final latestEntry = s.isNotEmpty ? LocalStorageService.getLocalEntry(widget.branchId, s) : null;
     final pId = (latestEntry?['patientId'] ?? _data['patientId'] ?? widget.queueEntry['patientId'] ?? '').toString().trim();
-    final latestPatient = pId.isNotEmpty ? LocalStorageService.getLocalPatient(pId) : null;
+    final latestPatient = pId.isNotEmpty
+        ? TokenPatientRules.recordFor(LocalStorageService.getLocalPatient(pId), latestEntry ?? widget.queueEntry)
+        : null;
     final candidates = [
       latestPatient?['gender'],
       latestEntry?['patientGender'],
@@ -2881,7 +2912,9 @@ class _PatientFormState extends State<PatientForm> {
     final s = _resolvedSerial;
     final latestEntry = s.isNotEmpty ? LocalStorageService.getLocalEntry(widget.branchId, s) : null;
     final pId = (latestEntry?['patientId'] ?? _data['patientId'] ?? widget.queueEntry['patientId'] ?? '').toString().trim();
-    final latestPatient = pId.isNotEmpty ? LocalStorageService.getLocalPatient(pId) : null;
+    final latestPatient = pId.isNotEmpty
+        ? TokenPatientRules.recordFor(LocalStorageService.getLocalPatient(pId), latestEntry ?? widget.queueEntry)
+        : null;
 
     // 1. Check explicit age candidates (latest patient & Hive token first so live edits show immediately)
     final ageCandidates = [

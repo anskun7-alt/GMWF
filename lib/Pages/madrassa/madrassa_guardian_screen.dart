@@ -927,9 +927,9 @@ class _MadrassaGuardianScreenState extends State<MadrassaGuardianScreen> {
               final normStudentBranch = MadrassaLocalStorage.normalizeBranch(rawStudentBranch);
               final studentBranch = (normStudentBranch.isEmpty || normStudentBranch == 'all') ? 'gujrat' : normStudentBranch;
 
-              return RefreshIndicator(
-                onRefresh: _refreshData,
-                child: _showDetailed || allDocs.length == 1
+              // The report card has its own pull-to-refresh; a second one around it
+              // showed two loading signs at once (user, 2026-12-09).
+              final Widget view = _showDetailed || allDocs.length == 1
                     ? ParentReportCard(
                         branchId: studentBranch,
                         studentId: selectedDoc.id,
@@ -954,8 +954,10 @@ class _MadrassaGuardianScreenState extends State<MadrassaGuardianScreen> {
                         langCode: _langCode,
                         onSelectLanguage: _selectLanguage,
                         userData: widget.userData,
-                      ),
-              );
+                        onRefresh: _refreshData,
+                      );
+              // The family view has its own pull-to-refresh too.
+              return view;
             },
           );
         }
@@ -1189,6 +1191,9 @@ class _FamilySummaryView extends StatefulWidget {
 
   final Map<String, dynamic>? userData;
 
+  /// The screen's full refresh (children, month, holidays, fees, settings).
+  final Future<void> Function()? onRefresh;
+
   const _FamilySummaryView({
     required this.branchId,
     required this.allDocs,
@@ -1197,6 +1202,7 @@ class _FamilySummaryView extends StatefulWidget {
     required this.langCode,
     required this.onSelectLanguage,
     this.userData,
+    this.onRefresh,
   });
 
   @override
@@ -1244,7 +1250,16 @@ class _FamilySummaryViewState extends State<_FamilySummaryView> {
     return urdu ? 'سرپرست پورٹل' : 'Guardian Portal';
   }
 
+  /// The ONE loading sign: pull down and the menu's Refresh both show it.
+  final GlobalKey<RefreshIndicatorState> _refreshKey = GlobalKey<RefreshIndicatorState>();
+
   Future<void> _refresh() async {
+    final full = widget.onRefresh;
+    if (full != null) {
+      await full();
+      if (mounted) setState(() {});
+      return;
+    }
     final sIds = widget.allDocs.map((d) => d.id).toList();
     await MadrassaLocalStorage.downloadStudentsForGuardian(widget.branchId, sIds);
     final now = DateTime.now();
@@ -1295,7 +1310,12 @@ class _FamilySummaryViewState extends State<_FamilySummaryView> {
       icon: Icon(Icons.more_vert_rounded, color: c.textSecondary),
       onSelected: (v) async {
         if (v == 'refresh') {
-          await _refresh();
+          final indicator = _refreshKey.currentState;
+          if (indicator != null) {
+            await indicator.show();
+          } else {
+            await _refresh();
+          }
         } else if (v.startsWith('lang:')) {
           widget.onSelectLanguage(v.substring(5));
         } else if (v == 'appearance') {
@@ -1444,6 +1464,7 @@ class _FamilySummaryViewState extends State<_FamilySummaryView> {
               actions: [menu, const SizedBox(width: 4)],
             ),
       body: RefreshIndicator(
+        key: _refreshKey,
         onRefresh: _refresh,
         child: Center(
           child: ConstrainedBox(

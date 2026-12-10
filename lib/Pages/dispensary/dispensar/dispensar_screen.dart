@@ -11,6 +11,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:gmwf/design/components/flushbar_compat.dart';
 
 import 'package:gmwf/services/local_storage_service.dart';
+import 'package:gmwf/services/branch_desk_settings.dart';
+import 'package:gmwf/services/stock/medicine_name_gate.dart';
 import 'package:gmwf/services/sync_service.dart';
 import 'package:gmwf/services/auth_service.dart';
 import 'package:gmwf/realtime/connection_manager.dart';
@@ -118,6 +120,7 @@ class _DispensarScreenState extends State<DispensarScreen> with AutomaticKeepAli
   @override
   void initState() {
     super.initState();
+    BranchDeskSettings.revision.addListener(_onDeskSettingsChanged);
     _dispenserName = _resolveInitialDispenserName();
     if (widget.headless) _selectedQueueEntry = widget.selectedEntry;
     LocalStorageService.ensureDoctorBoxesOpen();
@@ -420,7 +423,7 @@ class _DispensarScreenState extends State<DispensarScreen> with AutomaticKeepAli
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'RESTOCK ALERT: $medName',
+                        'RESTOCK ALERT: ${_restockShown(medName)}',
                         style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: context.comfort.onBrand),
                       ),
                       Text(
@@ -445,7 +448,7 @@ class _DispensarScreenState extends State<DispensarScreen> with AutomaticKeepAli
                     builder: (_) => InventoryPage(
                       branchId: widget.branchId,
                       isDispenser: true,
-                      initialSearch: medName,
+                      initialSearch: _restockSearch(medName),
                     ),
                   ),
                 );
@@ -1154,6 +1157,21 @@ class _DispensarScreenState extends State<DispensarScreen> with AutomaticKeepAli
     await LocalStorageService.acknowledgeRestockRequest(widget.branchId, reqId);
   }
 
+  // ── Medicine names for the dispenser (user, 2026-12-09) ─────────────────────
+  // A restock alert carries only the medicine's NAME: while this branch / camp hides
+  // names from the dispenser, its barcode (looked up in this branch's stock) is shown,
+  // and "Open this medicine" searches Med Inventory by that barcode.
+  bool get _hideMedNames => MedicineNameGate.hidesNames(widget.branchId);
+
+  String _restockShown(String name) =>
+      MedicineNameGate.labelByName(hide: _hideMedNames, name: name, branchId: widget.branchId);
+
+  String _restockSearch(String name) => _restockShown(name);
+
+  void _onDeskSettingsChanged() {
+    if (mounted) setState(() {});
+  }
+
   Widget _buildRestockBanner(bool isDark) {
     // If embedded, the parent screen (e.g. HybridDispensaryScreen) displays the global restock banner
     if (widget.isEmbedded) return const SizedBox.shrink();
@@ -1249,8 +1267,8 @@ class _DispensarScreenState extends State<DispensarScreen> with AutomaticKeepAli
               children: [
                 Text(
                   count > 1
-                      ? '⚠️ Restock Requests ($count pending): $medName and ${count - 1} more'
-                      : '⚠️ Restock Alert: $medName (Qty: $currentQty)',
+                      ? '⚠️ Restock Requests ($count pending): ${_restockShown(medName.toString())} and ${count - 1} more'
+                      : '⚠️ Restock Alert: ${_restockShown(medName.toString())} (Qty: $currentQty)',
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 13,
@@ -1276,7 +1294,7 @@ class _DispensarScreenState extends State<DispensarScreen> with AutomaticKeepAli
                   builder: (_) => InventoryPage(
                     branchId: widget.branchId,
                     isDispenser: true,
-                    initialSearch: medName.toString(),
+                    initialSearch: _restockSearch(medName.toString()),
                   ),
                 ),
               );
@@ -1306,6 +1324,7 @@ class _DispensarScreenState extends State<DispensarScreen> with AutomaticKeepAli
 
   @override
   void dispose() {
+    BranchDeskSettings.revision.removeListener(_onDeskSettingsChanged);
     _refreshDebounce?.cancel();
     _syncDebounce?.cancel();
     _restockSub?.cancel();

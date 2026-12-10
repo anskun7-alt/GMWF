@@ -149,6 +149,37 @@ Map<ModuleCategory, List<AppModule>> groupModules(List<AppModule> modules) {
   return out;
 }
 
+/// Phones, users with few screens (user, 2026-12-09: a Supervisor has five
+/// items; a bottom bar suits them better than a side panel, in the madrassa
+/// teacher's design): Home + EVERY screen on the bar, most used first, Tasks
+/// last. Notifications / Account / Log out live in the ⋮ menu.
+/// Null = too many screens, keep the side panel.
+const int phoneBottomNavMaxModules = 6;
+
+/// Screens used most go on the bar first; the rest keep registry order.
+const List<String> _bottomNavPriority = [
+  'pending_requests',
+  'patients_registration',
+  'doctor_consultation',
+  'pharmacy',
+  'inventory',
+  'office_boy',
+  'kitchen',
+  'madrassa',
+  'school_module',
+  'branches',
+];
+
+List<AppModule>? phoneBottomNavPlan(List<AppModule> modules) {
+  if (modules.isEmpty || modules.length > phoneBottomNavMaxModules) return null;
+  int rank(AppModule m) {
+    if (m.id == 'my_duties') return 1 << 20; // Tasks always last
+    final i = _bottomNavPriority.indexOf(m.id);
+    return i < 0 ? _bottomNavPriority.length + modules.indexOf(m) : i;
+  }
+  return [...modules]..sort((a, b) => rank(a).compareTo(rank(b)));
+}
+
 /// Builds the sidebar tree for [modules] (already filtered by role/permission).
 List<GNavItem> buildHomeNav({
   required List<AppModule> modules,

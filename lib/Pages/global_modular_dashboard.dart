@@ -250,7 +250,11 @@ class _GlobalModularDashboardState extends State<GlobalModularDashboard>
   late Animation<double> _logoPulseAnim;
 
   void _loadAvailableModules() {
-    final allModules = ModuleRegistry.getAvailableModules(_role);
+    final allModules = ModuleRegistry.forBranch(
+      ModuleRegistry.getAvailableModules(_role),
+      role: _role,
+      branchId: _branchId,
+    );
     allModules.removeWhere((m) => m.id == 'employee_attendance');
     _availableModules = _isFullExecutive
         ? allModules.where((m) => !m.hideFromExecutives).toList()

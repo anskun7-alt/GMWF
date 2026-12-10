@@ -23,6 +23,8 @@ import 'package:intl/intl.dart';
 import 'package:gmwf/design/design_system.dart';
 import 'package:gmwf/services/master_proforma_service.dart';
 import 'package:gmwf/services/stock/expiry_service.dart';
+import 'package:gmwf/services/stock/medicine_name_gate.dart';
+import 'package:gmwf/services/branch_desk_settings.dart';
 import 'package:gmwf/services/stock/stock_ledger.dart';
 import 'package:gmwf/services/stock/stock_pool.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' show GEmptyIllustration, GEmptyIllustrationKind, GIcons;
@@ -69,6 +71,7 @@ class _ExpiryPageState extends State<ExpiryPage> {
   @override
   void initState() {
     super.initState();
+    BranchDeskSettings.revision.addListener(_onDeskSettingsChanged);
     _filter = switch (widget.initialGroup) {
       'month' => _Filter.oneMonth,
       'three_months' => _Filter.threeMonths,
@@ -98,6 +101,7 @@ class _ExpiryPageState extends State<ExpiryPage> {
 
   @override
   void dispose() {
+    BranchDeskSettings.revision.removeListener(_onDeskSettingsChanged);
     _stockSub?.cancel();
     _reqSub?.cancel();
     _debounce?.cancel();
@@ -128,6 +132,17 @@ class _ExpiryPageState extends State<ExpiryPage> {
   bool _canTick(ExpiryRow r, Set<String> pendingKeys) =>
       !pendingKeys.contains(r.key) && (r.isEmpty || r.status == ExpiryStatus.expired);
 
+  /// The batch's name, or its barcode (TAB-001) while its branch / camp hides names from
+  /// the dispenser (user, 2026-12-09).
+  void _onDeskSettingsChanged() {
+    if (mounted) setState(() {});
+  }
+
+  bool _hideFor(ExpiryRow r) => MedicineNameGate.hidesNames(r.pool.branch, camp: r.pool.camp);
+
+  String _shown(ExpiryRow r) =>
+      MedicineNameGate.label(hide: _hideFor(r), name: r.name, barcode: r.barcode, type: r.type);
+
   bool _matches(ExpiryRow r) {
     switch (_filter) {
       case _Filter.empty:
@@ -143,7 +158,9 @@ class _ExpiryPageState extends State<ExpiryPage> {
     }
     final q = _query.trim().toLowerCase();
     if (q.isEmpty) return true;
-    return '${r.name} ${r.barcode} ${r.type} ${r.dose}'.toLowerCase().contains(q) || MasterProformaService.barcodeMatchesQuery(r.barcode, q);
+    // While names are hidden a typed NAME finds nothing (barcodes still do).
+    final searchable = MedicineNameGate.barcodeLabel(r.barcode).isNotEmpty && _hideFor(r) ? _shown(r) : r.name;
+    return '$searchable ${r.barcode} ${r.type} ${r.dose}'.toLowerCase().contains(q) || MasterProformaService.barcodeMatchesQuery(r.barcode, q);
   }
 
   /// Batches that already have a pending request (so nobody asks twice).
@@ -205,7 +222,7 @@ class _ExpiryPageState extends State<ExpiryPage> {
     if (picked == null || !mounted) return;
     final month = DateTime(picked.year, picked.month, 1);
     final reason = await _askReason(
-      title: 'Change expiry of ${r.name}?',
+      title: 'Change expiry of ${_shown(r)}?',
       body: '${r.expiryLabel}  →  ${DateFormat('MMM yyyy').format(month)}',
       options: const ['Typed wrong', 'Checked the box again'],
       confirm: widget.needsApproval ? 'Send for approval' : 'Save',
@@ -699,7 +716,7 @@ class _ExpiryPageState extends State<ExpiryPage> {
             if (wide) const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                Text(r.name,
+                Text(_shown(r),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: c.textPrimary)),

@@ -20,7 +20,10 @@ import '../../models/module_registry.dart';
 import '../../services/auto_update_service.dart';
 import '../../services/user_theme_service.dart';
 import '../../widgets/dashboard_widgets.dart' show dashboardController;
+import '../../widgets/gmwf_logout.dart';
+import '../../widgets/gmwf_phone_bottom_bar.dart';
 import '../../widgets/notification_bell_popover.dart';
+import '../office/duty/my_tasks_panel.dart';
 import '../notification_screen.dart';
 import '../request.dart';
 import '../settings_page.dart';
@@ -447,6 +450,15 @@ class _HomeShellState extends State<HomeShell> {
           },
         );
 
+    final content = HomePageSwitcher(
+      // A hosted module keeps one key across its sections, so switching a
+      // section never cross-fades or reloads the module.
+      child: KeyedSubtree(
+        key: ValueKey(_hosted != null ? 'host:${_hosted!.id}:${identityHashCode(_hosted)}' : _selected),
+        child: _body(),
+      ),
+    );
+
     final page = Column(children: [
       ShellTopBar(
         title: _titles.$1,
@@ -463,18 +475,26 @@ class _HomeShellState extends State<HomeShell> {
         actions: _actions(context, withBranch: w >= 600),
         belowActions: w < 600 ? _branchPill() : null,
       ),
-      Expanded(
-        child: HomePageSwitcher(
-          // A hosted module keeps one key across its sections, so switching a
-          // section never cross-fades or reloads the module.
-          child: KeyedSubtree(
-            key: ValueKey(_hosted != null ? 'host:${_hosted!.id}:${identityHashCode(_hosted)}' : _selected),
-            child: _body(),
-          ),
-        ),
-      ),
+      Expanded(child: content),
     ]);
 
+    // Phones, few screens (Supervisor…): a bottom bar instead of the side panel.
+    // Same design as the madrassa teacher's phone screen (user, 2026-12-09).
+    final barModules = drawerMode ? phoneBottomNavPlan(widget.modules) : null;
+    if (barModules != null) {
+      return Scaffold(
+        key: _scaffoldKey,
+        backgroundColor: c.background,
+        body: SafeArea(
+          bottom: false,
+          child: Column(children: [
+            _phoneHeader(context),
+            Expanded(child: content),
+          ]),
+        ),
+        bottomNavigationBar: _phoneBottomBar(context, barModules),
+      );
+    }
     if (drawerMode) {
       return Scaffold(
         key: _scaffoldKey,
@@ -493,6 +513,201 @@ class _HomeShellState extends State<HomeShell> {
     );
   }
 
+  // ── Phone, few screens: the madrassa teacher's design (user, 2026-12-09) ──
+
+  int _pendingRequestCount() => widget.showNotifications
+      ? NotificationBellHelper.getPendingRequests(branchId: _effectiveBranchId, role: widget.role).length
+      : 0;
+
+  int _unreadCount() => widget.showNotifications
+      ? NotificationBellHelper.getUnreadNotifications(
+          branchId: _effectiveBranchId,
+          userId: _effectiveUserId,
+          role: widget.role,
+        ).length
+      : 0;
+
+  /// Logo, "Gulzar Madina", branch pill + the page shown, then Sync (when the role
+  /// has it) and the one ⋮ menu. No search box and no side panel.
+  Widget _phoneHeader(BuildContext context) {
+    final c = context.comfort;
+    final page = _hosted == null && _selected == HomeDest.home ? 'Dashboard' : _titles.$1;
+    final branch = (widget.userData['branchId'] ?? widget.userData['branch'] ?? widget.branchLabel).toString();
+    return Container(
+      padding: const EdgeInsets.fromLTRB(Gsp.sp3, Gsp.sp2, Gsp.sp1, Gsp.sp2),
+      decoration: BoxDecoration(color: c.surface, border: Border(bottom: BorderSide(color: c.border))),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Row(children: [
+          Container(
+            width: 36,
+            height: 36,
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              color: c.surface,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: c.border),
+            ),
+            child: Image.asset('assets/logo/gmwf-1.webp', fit: BoxFit.contain),
+          ),
+          const SizedBox(width: Gsp.sp2),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Text('Gulzar Madina',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: c.textPrimary, fontWeight: FontWeight.w800, fontSize: 13.5, letterSpacing: -0.2)),
+              const SizedBox(height: 2),
+              Row(children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                  decoration: BoxDecoration(
+                    color: c.brand.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: c.brand.withValues(alpha: 0.25), width: 0.8),
+                  ),
+                  child: Text(branch.toUpperCase(),
+                      style: TextStyle(color: c.brand, fontWeight: FontWeight.bold, fontSize: 9)),
+                ),
+                const SizedBox(width: 5),
+                Flexible(
+                  child: Text(page,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: c.brand, fontWeight: FontWeight.bold, fontSize: 10.5)),
+                ),
+              ]),
+            ]),
+          ),
+          if (widget.onForceSync != null)
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: c.surfaceSunken,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: c.border),
+              ),
+              child: IconButton(
+                padding: EdgeInsets.zero,
+                tooltip: 'Sync',
+                onPressed: widget.onForceSync,
+                icon: Icon(GIcons.sync, size: 18, color: c.brand),
+              ),
+            ),
+          _phoneMenu(context),
+        ]),
+        if (_branchPill() case final pill?) ...[
+          const SizedBox(height: Gsp.sp2),
+          Align(alignment: AlignmentDirectional.centerStart, child: pill),
+        ],
+      ]),
+    );
+  }
+
+  /// The one ⋮ menu, laid out like the teacher's: theme, dark mode, then the
+  /// account items and Log out.
+  Widget _phoneMenu(BuildContext context) {
+    final c = context.comfort;
+    final dark = UserThemeService.isDarkMode();
+    final choice = UserThemeService.getThemeChoice(null, widget.role);
+    PopupMenuItem<String> item(String value, IconData icon, Color tone, String text, {Widget? trailing}) =>
+        PopupMenuItem<String>(
+          value: value,
+          height: 42,
+          child: Row(children: [
+            Icon(icon, size: 18, color: tone),
+            const SizedBox(width: 10),
+            Expanded(child: Text(text, style: TextStyle(fontSize: 13, color: c.textPrimary))),
+            ?trailing,
+          ]),
+        );
+    Widget check(bool on) => on ? Icon(Icons.check_rounded, size: 18, color: c.brand) : const SizedBox(width: 18);
+    PopupMenuItem<String> header(String text) => PopupMenuItem<String>(
+          enabled: false,
+          height: 26,
+          child: Text(text, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: c.textMuted)),
+        );
+    Widget count(int n) => n == 0
+        ? const SizedBox(width: 18)
+        : Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+            decoration: BoxDecoration(color: c.danger, borderRadius: BorderRadius.circular(10)),
+            child: Text('$n', style: TextStyle(color: c.onBrand, fontSize: 11, fontWeight: FontWeight.w700)),
+          );
+
+    return ListenableBuilder(
+      listenable: NotificationBellHelper.buildCombinedListenable(),
+      builder: (context, _) {
+        final unread = _unreadCount() + _pendingRequestCount();
+        final icon = Icon(Icons.more_vert_rounded, size: 20, color: c.textMuted);
+        return PopupMenuButton<String>(
+          tooltip: 'Menu',
+          icon: unread == 0 ? icon : Badge(smallSize: 8, backgroundColor: c.danger, child: icon),
+          color: c.surface,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: c.border)),
+          onSelected: (v) async {
+            if (v == 'dark') {
+              await UserThemeService.toggleDarkMode();
+            } else if (v.startsWith('theme:')) {
+              final picked = GThemeChoice.values.firstWhere((t) => t.name == v.substring(6), orElse: () => choice);
+              await UserThemeService.setThemeChoice(picked);
+            } else if (v == 'notifications') {
+              _select(HomeDest.notifications);
+            } else if (v == 'my_tasks') {
+              await MyTasks.showForActiveUser(context);
+            } else if (v == 'account') {
+              _select(HomeDest.settings);
+            } else if (v == 'support') {
+              widget.onSupport();
+            } else if (v == 'logout') {
+              widget.onLogout();
+            }
+          },
+          itemBuilder: (ctx) => [
+            header('THEME'),
+            for (final t in GThemeChoice.values)
+              item('theme:${t.name}', Icons.palette_rounded, c.brand, t.label, trailing: check(t == choice)),
+            item('dark', dark ? Icons.light_mode_rounded : Icons.dark_mode_rounded, c.warning,
+                dark ? 'Light mode' : 'Dark mode'),
+            const PopupMenuDivider(),
+            if (widget.showNotifications)
+              item('notifications', Icons.notifications_rounded, c.brand, 'Notifications', trailing: count(unread)),
+            if (!widget.modules.any((m) => m.id == 'my_duties'))
+              item('my_tasks', Icons.checklist_rounded, c.brand, 'My tasks'),
+            item('account', Icons.manage_accounts_rounded, c.brand, 'Profile & Password'),
+            item('support', Icons.help_outline_rounded, c.brand, 'Help & support'),
+            const PopupMenuItem<String>(value: 'logout', height: 42, child: GmwfLogoutMenuRow()),
+          ],
+        );
+      },
+    );
+  }
+
+  /// Home + every screen of the user on the bar (no "More"); the Requests item
+  /// carries the pending count.
+  Widget _phoneBottomBar(BuildContext context, List<AppModule> mods) {
+    final hostedId = _hosted?.id;
+    final selected = hostedId == null
+        ? (_selected == HomeDest.home ? 0 : -1)
+        : (() {
+            final i = mods.indexWhere((m) => m.id == hostedId);
+            return i < 0 ? -1 : i + 1;
+          })();
+    return ListenableBuilder(
+      listenable: NotificationBellHelper.buildCombinedListenable(),
+      builder: (context, _) {
+        final pending = _pendingRequestCount();
+        return GmwfPhoneBottomBar(
+          selectedIndex: selected,
+          titles: ['Home', for (final m in mods) m.title],
+          icons: [GIcons.dashboard, for (final m in mods) moduleIcon(m)],
+          activeIcons: [GIcons.dashboard, for (final m in mods) moduleIcon(m)],
+          badges: [0, for (final m in mods) m.id == 'pending_requests' ? pending : 0],
+          onTabSelected: (i) => i == 0 ? _select(HomeDest.home) : _openModule(mods[i - 1]),
+        );
+      },
+    );
+  }
   // Branch scope (user, 2026-12-04): only HQ Manager / Chairman / CEO may switch branch.
   Widget? _branchPill() {
     if (!BranchScope.canAccessOtherBranches() ||

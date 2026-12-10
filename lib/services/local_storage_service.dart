@@ -44,6 +44,7 @@ import 'family_name_rules.dart';
 import 'enrich_lookup_cache.dart';
 import 'user_record_rules.dart';
 import 'patient_record_rules.dart';
+import 'token_patient_rules.dart';
 import 'patient_fields.dart';
 import 'network_health_service.dart';
 import '../tools/legacy_data_migration_adapter.dart';
@@ -6883,6 +6884,28 @@ class LocalStorageService {
                 ePid.contains('_child_') ||
                 eGuardian.isNotEmpty;
             if (isTargetAdult && entryIsClearlyChild) continue;
+            // A past visit keeps the name, age and gender it was issued with (2026-12-09: an
+            // approved edit / family fix rewrote old visits — Areena's 3 Dec visit became
+            // "Sameena, 51"). It only follows an id change, and only by its exact id.
+            if (!TokenPatientRules.isActiveVisit(entry)) {
+              if (!isExactIdMatch) continue;
+              final linked = Map<String, dynamic>.from(entry);
+              var linkChanged = false;
+              for (final f in TokenPatientRules.linkFields) {
+                final v = sanitizedChanges[f];
+                if (v == null || (v is String && v.trim().isEmpty)) continue;
+                if (linked[f] != v) {
+                  linked[f] = v;
+                  linkChanged = true;
+                }
+              }
+              if (linkChanged) {
+                linked['updatedAt'] = CampSessionService.getAuthoritativeTime().toIso8601String();
+                linked.remove('lanPushSig');
+                keysToUpdate[key] = linked;
+              }
+              continue;
+            }
 
             bool matches = isExactIdMatch;
 
@@ -7034,6 +7057,26 @@ class LocalStorageService {
                 }
               }
             }
+          }
+
+          // A past prescription keeps its name / age / gender; it only follows an id change by
+          // its exact id (same rule as the tokens above).
+          if (rxMatches && !TokenPatientRules.isActiveVisit(rx)) {
+            final exact = (cleanTargetPid.isNotEmpty && cleanTargetPid == cleanRxPid) ||
+                (cleanNewCanonicalPid.isNotEmpty && cleanNewCanonicalPid == cleanRxPid);
+            var linkChanged = false;
+            if (exact) {
+              for (final f in TokenPatientRules.linkFields) {
+                final v = sanitizedChanges[f];
+                if (v == null || (v is String && v.trim().isEmpty)) continue;
+                if (rx[f] != v) {
+                  rx[f] = v;
+                  linkChanged = true;
+                }
+              }
+            }
+            if (linkChanged) rxUpdates[pk] = rx;
+            continue;
           }
 
           if (rxMatches) {

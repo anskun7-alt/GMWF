@@ -7,6 +7,7 @@
 
 import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/branch_lock.dart';
+import 'package:gmwf/services/branch_scope.dart';
 import 'package:gmwf/widgets/gmwf_dialog.dart';
 import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:flutter/material.dart';
@@ -38,7 +39,8 @@ class AccountPicker extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.comfort;
     final accounts = FinanceLedgerStorage.getOrgBankAccounts();
-    final balances = FinanceLedgerStorage.getAllAccountBalancesPaisa();
+    final showBalances = BranchScope.canAccessOtherBranches();
+    final balances = showBalances ? FinanceLedgerStorage.getAllAccountBalancesPaisa() : const <String, int>{};
     OrgBankAccount? selectedAcc;
     if (selectedAccountCode != null) {
       selectedAcc = accounts.where((a) => a.accountCode == selectedAccountCode).firstOrNull;
@@ -87,7 +89,8 @@ class AccountPicker extends StatelessWidget {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(acc.accountTitle, style: GText.body2Bold(c.textPrimary), overflow: TextOverflow.ellipsis),
-                            Text('${acc.accountNumber} • Balance: $balancePkr',
+                            // Branch staff never see the main accounts' balances (user, 2026-12-09).
+                            Text(showBalances ? '${acc.accountNumber} • Balance: $balancePkr' : acc.accountNumber,
                                 style: GText.caption(c.textMuted), overflow: TextOverflow.ellipsis),
                           ],
                         ),

@@ -118,6 +118,20 @@ class _ParentReportCardState extends State<ParentReportCard> with WidgetsBinding
   bool _isSyncing = false;
   DateTime? _lastSyncTime;
 
+  /// The ONE loading sign for a refresh (user, 2026-12-09: the screen showed
+  /// two at once). Pull down, the Refresh button and the menu all show it.
+  final GlobalKey<RefreshIndicatorState> _refreshKey = GlobalKey<RefreshIndicatorState>();
+
+  void _showRefresh(BuildContext context) {
+    if (_isSyncing) return;
+    final indicator = _refreshKey.currentState;
+    if (indicator != null) {
+      unawaited(indicator.show()); // runs _syncLatestData through onRefresh
+    } else {
+      unawaited(_syncLatestData(context));
+    }
+  }
+
   /// A manual refresh (pull down / menu) reads again at most this often.
   static const Duration _syncCooldown = Duration(seconds: 20);
 
@@ -6791,13 +6805,11 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
         );
     return PopupMenuButton<String>(
       tooltip: urdu ? 'مزید' : 'Menu',
-      icon: _isSyncing
-          ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-          : const Icon(Icons.more_vert_rounded),
+      icon: const Icon(Icons.more_vert_rounded),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       onSelected: (v) async {
         if (v == 'refresh') {
-          await _syncLatestData(context);
+          _showRefresh(context);
         } else if (v.startsWith('lang:')) {
           try {
             await Provider.of<MadrassaLanguageProvider>(context, listen: false).setLanguage(v.substring(5));
@@ -6877,6 +6889,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                               _viewportH = constraints.maxHeight.isFinite ? constraints.maxHeight : 0;
 
                               final page = RefreshIndicator(
+                                key: _refreshKey,
                                 onRefresh: () => _syncLatestData(context),
                                 color: context.comfort.brand,
                                 child: SingleChildScrollView(
@@ -6897,7 +6910,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                                           _DataFreshnessBar(
                                             branchId: _effectiveBranch,
                                             refreshing: _isSyncing,
-                                            onRefresh: () => _syncLatestData(context),
+                                            onRefresh: () => _showRefresh(context),
                                           ),
                                         _buildTabContent(
                                       _selectedTab,
@@ -8046,13 +8059,9 @@ class _DataFreshnessBar extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 4),
-              refreshing
-                  ? const Padding(
-                      padding: EdgeInsets.all(8),
-                      child: SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
-                    )
-                  : TextButton.icon(
-                      onPressed: onRefresh,
+              // No spinner of its own: the one pull-down sign shows the refresh.
+              TextButton.icon(
+                      onPressed: refreshing ? null : onRefresh,
                       style: TextButton.styleFrom(
                         visualDensity: VisualDensity.compact,
                         padding: const EdgeInsets.symmetric(horizontal: 8),

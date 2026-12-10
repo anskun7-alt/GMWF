@@ -48,6 +48,9 @@ import 'package:gmwf/pages/dispensary/proforma_access/proforma_hidden_matches.da
 import 'package:gmwf/pages/dispensary/widgets/medicine_icon_badge.dart';
 import 'package:gmwf/pages/dispensary/widgets/stock_kpi_tile.dart';
 import 'package:gmwf/services/stock/stock_actions.dart';
+import 'package:gmwf/services/stock/stock_add_approval.dart';
+import 'package:gmwf/services/stock/medicine_name_gate.dart';
+import 'package:gmwf/services/branch_desk_settings.dart';
 import 'package:gmwf/services/stock/stock_pool.dart';
 import 'package:gmwf/services/stock/stock_reader.dart';
 import 'package:gmwf/utils/string_similarity_helper.dart';
@@ -302,6 +305,8 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
     });
 
     ProformaBranchAccess.revision.addListener(_debouncedReload);
+    // "New stock needs approval" switched in Branches management: the buttons change at once.
+    BranchDeskSettings.revision.addListener(_onDeskSettingsChanged);
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _focusSearch();
@@ -312,6 +317,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
   void dispose() {
     _realtimeSub?.cancel();
     ProformaBranchAccess.revision.removeListener(_debouncedReload);
+    BranchDeskSettings.revision.removeListener(_onDeskSettingsChanged);
     _stockDebounce?.cancel();
     _expressBulkQtyCtrl.dispose();
     try {
@@ -627,6 +633,18 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
     return f.isNotEmpty ? f : (n.isNotEmpty ? n : 'Unknown Medicine');
   }
 
+  /// The dispenser of this branch / camp sees barcodes, not medicine names (user,
+  /// 2026-12-09; HQ / the Chairman set it in Branches management › Medicines).
+  bool get _hideNames {
+    final branch = _resolvedBranch();
+    return MedicineNameGate.hidesNames(branch, camp: _stockPool(branch)?.camp);
+  }
+
+  /// What the screen shows for a medicine: [_itemName], or its barcode (TAB-001) while
+  /// names are hidden. Display only: storage, logs and matching keep [_itemName].
+  String _shownName(Map<String, dynamic> item, {bool? hide}) =>
+      MedicineNameGate.label(hide: hide ?? _hideNames, name: _itemName(item), barcode: _itemBarcode(item), type: _itemType(item));
+
   String _itemDose(Map<String, dynamic> item) => (item['dose'] ?? '').toString().trim();
 
   String _itemType(Map<String, dynamic> item) {
@@ -696,6 +714,10 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
       return false;
     }
 
+    // While names are hidden a typed NAME finds nothing (barcodes still do).
+    final hide = _hideNames;
+    bool nameHidden(Map<String, dynamic> item) => MedicineNameGate.isHidden(item, hide: hide);
+
     var matches = _catalogItems.where((item) {
       if (!matchesType(item)) return false;
       if (query.isEmpty) return true;
@@ -723,8 +745,9 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
         }
       }
 
-      return barMatch ||
-          name.contains(query) ||
+      if (barMatch) return true;
+      if (nameHidden(item)) return false;
+      return name.contains(query) ||
           formula.contains(query) ||
           dose.contains(query) ||
           legacyCode.contains(query);
@@ -733,6 +756,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
     if (matches.isEmpty && query.length >= 3) {
       matches = _catalogItems.where((item) {
         if (!matchesType(item)) return false;
+        if (nameHidden(item)) return false;
         final name = (item['name'] ?? '').toString().toLowerCase();
         final formula = (item['formula'] ?? '').toString().toLowerCase();
         final simName = StringSimilarityHelper.calculateSimilarity(query, name);
@@ -980,7 +1004,13 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
     final results = await _commitEntries([
       _CommitEntry(catalogItem: item, qty: qty, expiryDate: exp),
     ]);
-    if (results == null || results.isEmpty || !mounted) return;
+    if (!mounted) return;
+    // Sent for approval: nothing was added, so back to the search for the next medicine.
+    if (_lastSentForApproval > 0) {
+      _resetGuidedToFind();
+      return;
+    }
+    if (results == null || results.isEmpty) return;
 
     setState(() {
       _guidedLastResult = results.first;
@@ -1083,7 +1113,9 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
         .toList();
 
     final results = await _commitEntries(entries);
-    if (results == null || !mounted) return;
+    if (!mounted) return;
+    final sent = _lastSentForApproval > 0;
+    if (results == null && !sent) return;
 
     setState(() {
       for (final d in _expressList) {
@@ -1093,8 +1125,9 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
       _expressBulkExpiry = null;
       _expressBulkQty = null;
       _expressBulkQtyCtrl.clear();
-      _expressLastResults = results;
-      _expressShowDone = true;
+      _expressLastResults = results ?? [];
+      // Lines sent for approval added nothing: the "done" list shows only what was saved.
+      _expressShowDone = results != null && results.isNotEmpty;
     });
   }
 
@@ -1112,7 +1145,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
         AppToast.showSnackBar(
           context,
           SnackBar(
-            content: Text('"${_itemName(exact)}" is already in your list.'),
+            content: Text('"${_shownName(exact)}" is already in your list.'),
             backgroundColor: context.comfort.brand,
             duration: const Duration(seconds: 2),
           ),
@@ -1133,7 +1166,21 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
 
   /// Writes stock & activity logs through the EXACT same StockActions + StockLedger +
   /// LocalStorageService.saveLocalInventoryLog + sync queue pipeline as the old Proforma Sheet.
+  /// Lines of the last save that went as a request for approval instead of onto the shelf.
+  int _lastSentForApproval = 0;
+
+  /// This user's new stock in the branch shown waits for approval (branch setting).
+  bool get _stockNeedsApproval {
+    final branch = _resolvedBranch();
+    return StockAddApproval.mustAsk(branch, camp: _stockPool(branch)?.camp);
+  }
+
+  void _onDeskSettingsChanged() {
+    if (mounted) setState(() {});
+  }
+
   Future<List<_SessionAddedRecord>?> _commitEntries(List<_CommitEntry> entries) async {
+    _lastSentForApproval = 0;
     if (entries.isEmpty) return null;
 
     // The same medicine, quantity and expiry month already added in the last hours: ask
@@ -1153,6 +1200,13 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
       ],
       branchId: checkBranch,
       camp: _stockPool(checkBranch)?.camp ?? '',
+      shownName: (a) {
+        final e = entries.firstWhere(
+          (e) => (e.catalogItem['name'] as String? ?? _itemName(e.catalogItem)) == a.name,
+          orElse: () => entries.first,
+        );
+        return _shownName(e.catalogItem);
+      },
     );
     if (!goAhead || !mounted) return null;
 
@@ -1220,6 +1274,66 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
       final String activeCamp = pool.camp ?? '';
       final committed = <_SessionAddedRecord>[];
       var seq = 0;
+
+      // Branch setting "New stock needs approval" (user, 2026-12-09): for a user who cannot
+      // approve, every line with a quantity goes as ONE request; nothing is added to the
+      // shelf until an approver says yes. Lines that only set an expiry go on as before.
+      if (StockAddApproval.mustAsk(activeBranch, camp: pool.camp)) {
+        final lines = <StockAddLine>[];
+        for (final entry in entries.where((e) => e.qty > 0)) {
+          final prof = Map<String, dynamic>.from(entry.catalogItem);
+          final String name = (prof['name'] as String? ?? _itemName(prof));
+          final String formula = (prof['formula'] as String? ?? '');
+          final String type = (prof['type'] as String? ?? 'Tablet');
+          final String dose = (prof['dose'] as String? ?? '');
+          final String code = (prof['code'] as String? ?? '');
+          final String exp = entry.expiryDate != null ? _formatStorageDate(entry.expiryDate!) : '';
+          final target = StockAddApproval.batchFor(poolBatches, {
+            'name': name,
+            'formula': formula,
+            'type': type,
+            'dose': dose,
+            'code': code,
+            'expiryDate': exp,
+          });
+          // A NEW batch always has an expiry month (same rule as adding directly).
+          if (target == null && InventoryEntryChecks.newBatchExpiryError(exp, opensNewBatch: true) != null) {
+            skippedNoExpiry.add(name);
+            continue;
+          }
+          final barcode = (prof['barcode'] ?? prof['rollNo'] ?? '').toString();
+          final itemCode = (prof['itemCode'] ?? prof['code'] ?? '').toString();
+          final packBarcode = (prof['packBarcode'] ?? '').toString().trim();
+          lines.add(StockAddLine(
+            name: name,
+            formula: formula,
+            type: type,
+            dose: dose,
+            qty: entry.qty.toDouble(),
+            expiry: exp,
+            targetBatchId: target == null ? '' : (target['medicineId'] ?? target['id'] ?? '').toString(),
+            newBatchId: RequestUtils.generateDocId(name, type, dose, exp, campId: activeCamp),
+            codes: {
+              if (itemCode.isNotEmpty || code.isNotEmpty) 'code': itemCode.isNotEmpty ? itemCode : code,
+              if (itemCode.isNotEmpty || code.isNotEmpty) 'itemCode': itemCode.isNotEmpty ? itemCode : code,
+              if (barcode.isNotEmpty || code.isNotEmpty) 'barcode': barcode.isNotEmpty ? barcode : code,
+              if (barcode.isNotEmpty) 'rollNo': barcode,
+              if (packBarcode.isNotEmpty) 'packBarcode': packBarcode,
+            },
+          ));
+        }
+        if (lines.isNotEmpty) {
+          await StockAddApproval.sendRequest(
+            pool: pool,
+            lines: lines,
+            branchId: activeBranch,
+            month: _bookMonth,
+            source: 'Add Medicine',
+          );
+          _lastSentForApproval = lines.length;
+        }
+        entries = entries.where((e) => e.qty <= 0).toList();
+      }
 
       for (final entry in entries) {
         seq++;
@@ -1377,7 +1491,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
 
           committed.add(_SessionAddedRecord(
             barcode: _itemBarcode(prof),
-            name: _itemName(prof),
+            name: _shownName(prof), // shown only (the "added" list)
             dose: dose,
             type: type,
             qtyAdded: qty,
@@ -1493,7 +1607,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
 
         committed.add(_SessionAddedRecord(
           barcode: _itemBarcode(prof),
-          name: _itemName(prof),
+          name: _shownName(prof), // shown only (the "added" list)
           dose: dose,
           type: type,
           qtyAdded: qty,
@@ -1510,6 +1624,15 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
         _isSaving = false;
         _sessionAdded.insertAll(0, committed);
       });
+      if (_lastSentForApproval > 0) {
+        final n = _lastSentForApproval;
+        AppToast.show(
+          message: 'Sent for approval: $n medicine${n == 1 ? '' : 's'}. '
+              '${n == 1 ? 'It is' : 'They are'} added to stock once approved.',
+          kind: GToastKind.info,
+          duration: const Duration(seconds: 5),
+        );
+      }
       if (skippedEmpty.isNotEmpty) {
         AppToast.showSnackBar(
           context,
@@ -1983,6 +2106,28 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
         child: Column(
           children: [
             _buildTopModeHeader(c),
+            if (_stockNeedsApproval)
+              Container(
+                width: double.infinity,
+                margin: const EdgeInsets.fromLTRB(Gsp.sp4, 0, Gsp.sp4, Gsp.sp2),
+                padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),
+                decoration: BoxDecoration(
+                  color: c.warningBg,
+                  borderRadius: OfficeErp.radius,
+                  border: Border.all(color: c.warning.withValues(alpha: 0.35)),
+                ),
+                child: Row(children: [
+                  Icon(GIcons.info, size: 16, color: c.warning),
+                  const SizedBox(width: Gsp.sp2),
+                  Expanded(
+                    child: Text(
+                      'New stock in this branch needs approval. What you enter is sent as a request '
+                      'and is added to stock once it is approved.',
+                      style: GText.caption(c.textPrimary),
+                    ),
+                  ),
+                ]),
+              ),
             if (_showFirstRunBanner) _buildFirstRunBanner(c),
             Expanded(
               child: _mode == AddMedicineMode.guided
@@ -2504,11 +2649,11 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
 
     String primaryLabel;
     if (qty > 0 && exp != null) {
-      primaryLabel = 'Add $qty to Stock';
+      primaryLabel = _stockNeedsApproval ? 'Send $qty for approval' : 'Add $qty to Stock';
     } else if (qty > 0 && expiryNote != null) {
       primaryLabel = 'Choose the expiry month first';
     } else if (qty > 0 && exp == null) {
-      primaryLabel = 'Add $qty to the batch already here';
+      primaryLabel = _stockNeedsApproval ? 'Send $qty for approval' : 'Add $qty to the batch already here';
     } else if (qty == 0 && exp != null && expiryNote != null) {
       primaryLabel = 'Enter a quantity';
     } else if (qty == 0 && exp != null) {
@@ -2566,7 +2711,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            _itemName(item),
+                            _shownName(item),
                             style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: c.textPrimary),
                           ),
                           const SizedBox(height: 4),
@@ -3368,8 +3513,10 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
                 _isSaving
                     ? 'Saving...'
                     : (count == 0
-                        ? 'Add medicines to Stock'
-                        : 'Add $count medicine${count == 1 ? '' : 's'} to Stock'),
+                        ? (_stockNeedsApproval ? 'Send medicines for approval' : 'Add medicines to Stock')
+                        : _stockNeedsApproval
+                            ? 'Send $count medicine${count == 1 ? '' : 's'} for approval'
+                            : 'Add $count medicine${count == 1 ? '' : 's'} to Stock'),
                 style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
               ),
             ),
@@ -3486,7 +3633,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      _itemName(item),
+                      _shownName(item),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: GText.body2Bold(c.textPrimary),
@@ -3506,7 +3653,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
                 ),
               ),
               IconButton(
-                tooltip: 'Remove ${_itemName(item)} from list',
+                tooltip: 'Remove ${_shownName(item)} from list',
                 visualDensity: VisualDensity.compact,
                 constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
                 icon: Icon(GIcons.close, color: c.textMuted, size: 18),
@@ -3535,7 +3682,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
                     ),
                     const SizedBox(width: 4),
                     Semantics(
-                      label: 'Quantity for ${_itemName(item)}',
+                      label: 'Quantity for ${_shownName(item)}',
                       textField: true,
                       child: SizedBox(
                         width: 72,
@@ -3801,7 +3948,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
         style: GText.body1Bold(c.textPrimary),
         decoration: InputDecoration(
           isDense: true,
-          hintText: 'Scan barcode (e.g. TAB-079 or 079) or type medicine name...',
+          hintText: _hideNames ? 'Scan or type the barcode (e.g. TAB-079 or 079)...' : 'Scan barcode (e.g. TAB-079 or 079) or type medicine name...',
           hintStyle: GText.body2(c.textMuted),
           prefixIcon: Icon(Icons.qr_code_scanner_rounded, color: c.brand, size: 20),
           prefixIconConstraints: const BoxConstraints(minWidth: 42, minHeight: 40),
@@ -4031,10 +4178,12 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
         ]),
       );
 
+      final hideNames = _hideNames;
+
       Widget row(int i) {
         final item = results[i];
         final barcode = _itemBarcode(item);
-        final name = _itemName(item);
+        final name = _shownName(item, hide: hideNames);
         final dose = _itemDose(item);
         final type = _itemType(item);
         final qty = _currentStockFor(item);
@@ -4249,7 +4398,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
     bool showAdminActions = false,
   }) {
     final barcode = _itemBarcode(item);
-    final name = _itemName(item);
+    final name = _shownName(item);
     final dose = _itemDose(item);
     final type = _itemType(item);
     final inStockQty = _currentStockFor(item);

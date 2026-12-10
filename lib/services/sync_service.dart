@@ -17,6 +17,7 @@ import 'package:flutter/foundation.dart';
 import 'package:logger/logger.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:gmwf/services/local_storage_service.dart';
+import 'package:gmwf/services/ramadan_welfare_service.dart';
 import 'package:gmwf/services/donations_local_storage.dart';
 import 'package:gmwf/pages/madrassa/utils/madrassa_local_storage.dart';
 import 'package:gmwf/pages/school/utils/school_sync_service.dart';
@@ -5632,12 +5633,22 @@ class SyncService {
                 .set(LocalStorageService.sanitizeForCloudUpload(Map<String, dynamic>.from(action['data'] ?? {})),
                     SetOptions(merge: true));
           }
-          else if (type == 'ramadan_registration' || type == 'ramadan_lucky_draw_winner') {
+          else if (type == 'ramadan_registration' || type == 'ramadan_lucky_draw_winner' || type == 'ramadan_handover') {
             final data = Map<String, dynamic>.from(action['data'] ?? {});
             final rawB = (action['branchId'] ?? data['branchId'] ?? '').toString().toLowerCase().trim();
             final bId = rawB.isEmpty ? 'global' : rawB;
             final id = (action['hiveKey'] ?? data['id'])?.toString().trim() ?? '';
             if (id.isEmpty) throw Exception('$type without id');
+            // The card picture (face blurred) lives in its own lazy box on the
+            // PC and goes into the same cloud document: no extra write.
+            if (type == 'ramadan_registration' && data['hasCardPicture'] == true) {
+              final pic = await RamadanWelfareService.pictureForUpload(id);
+              if (pic != null) data[RamadanWelfareService.cloudPictureField] = pic;
+            }
+            if (type == 'ramadan_handover' && data['hasGivenPicture'] == true) {
+              final pic = await RamadanWelfareService.pictureForUpload(id, given: true);
+              if (pic != null) data[RamadanWelfareService.cloudGivenPictureField] = pic;
+            }
             await _db.collection('branches').doc(bId).collection('ramadan_registrations').doc(id)
                 .set(LocalStorageService.sanitizeForCloudUpload(data), SetOptions(merge: true));
           }

@@ -1786,7 +1786,7 @@ exit 0
               child: LazyIndexedStack(
                 index: _section.index,
                 children: [
-                  _buildOverviewView(snap, staffCount),
+                  _buildOverviewView(snap, staffCount, branchLabel, address),
                   _buildDesksSection(),
                   BiometricDeviceManagerPage(
                     branchId: _serverBranch,
@@ -1882,10 +1882,19 @@ exit 0
     }
   }
 
-  Widget _buildOverviewView(SystemSnapshot snap, int staffCount) {
+  Widget _buildOverviewView(SystemSnapshot snap, int staffCount, String branchLabel, String address) {
     final showFirewall = !kIsWeb && io.Platform.isWindows && _firewallBlocked && !_isFirewallBannerDismissed;
     return ServerOverviewView(
       isRunning: _isRunning,
+      address: address,
+      branchLabel: branchLabel,
+      queueSize: _syncQueueSize,
+      onStopServer: _isRunning ? _stopServer : null,
+      onOpenQueue: _showQueueManagementDialog,
+      onSendNow: _isOnline ? _manualSync : null,
+      onCheckDesks: _isRunning ? _triggerCatchUpAndFixMismatch : null,
+      isSyncing: _isManualSyncing,
+      isCatchingUp: _isCatchingUp,
       load: ServerPcLoad(
         cpuPercent: snap.cpuPercent,
         cpuKnown: snap.cpuKnown,

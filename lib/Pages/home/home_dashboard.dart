@@ -14,6 +14,7 @@
 //   recent donations           | recent patients
 
 import 'package:gmwf/services/branch_lock.dart';
+import 'package:gmwf/services/branch_scope.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -35,6 +36,7 @@ import '../../widgets/home_snapshot_widgets.dart'
 import '../branches.dart' show Branches;
 import 'home_data.dart';
 import 'home_motion.dart';
+import 'home_nav.dart' show moduleIcon, HomeCategoryMeta;
 import 'home_widgets.dart';
 import 'package:gmwf/widgets/gmwf_loading.dart';
 import 'package:gmwf/widgets/charts/gmwf_bar_charts.dart' show GmwfMonthBarsPanel;
@@ -203,7 +205,8 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
   }
 
   (int, String)? _managerRank(SnapshotDashboardData d) {
-    if (!_isBranchManager) return null;
+    // The GMWF-wide rank compares other branches: not for branch staff (user, 2026-12-09).
+    if (!_isBranchManager || _ownOnly) return null;
     final rows = _ranked(d.branchRows, yesterday: true).where((r) => _score(r.yesterday) > 0).take(3).toList();
     for (final (i, r) in rows.indexed) {
       if (_isMine(r)) return (i + 1, r.name);
@@ -277,6 +280,22 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
     ));
   }
 
+  /// Branch staff (Branch Manager, Supervisor, Principal, Teacher…): their own
+  /// branch and their own departments only (user, 2026-12-09: donations and
+  /// other branches showed on a supervisor's dashboard). HQ roles see all.
+  bool get _ownOnly => !BranchScope.canAccessOtherBranches(_role);
+
+  /// Whether the dashboard shows [cat]: everyone with HQ access; branch staff
+  /// only for departments they have a screen in.
+  bool _dept(ModuleCategory cat) => !_ownOnly || widget.modules.any((m) => m.category == cat);
+
+  /// Donations / staff attendance figures: HQ, or branch staff who open them.
+  bool get _showDonations => !_ownOnly || _has('donations');
+  bool get _showStaff => !_ownOnly || _has('employees');
+
+  /// Branch Managers of a branch with camps still compare their own camps.
+  bool _showRanking(SnapshotDashboardData data) => !_ownOnly || (_isBranchManager && data.branchRows.length > 1);
+
   bool _has(String id) => switch (id) {
         'employees' => widget.modules.any((m) => m.id == 'employees' || m.id == 'finance'),
         'madrassa_attendance' || 'madrassa_students' => widget.modules.any((m) => m.id == 'madrassa'),
@@ -325,6 +344,12 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
 
   String _rangeLabel(TimeRange r) => _ranges.where((e) => e.$1 == r).firstOrNull?.$2 ?? 'Custom range';
 
+  /// "gujrat" → "Gujrat", "jalal pur jattan" → "Jalal Pur Jattan".
+  static String _titleCase(String s) => s
+      .split(' ')
+      .map((w) => w.isEmpty ? w : w[0].toUpperCase() + w.substring(1))
+      .join(' ');
+
   String get _greeting {
     final h = DateTime.now().hour;
     return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
@@ -332,15 +357,23 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
 
   Widget _header(BuildContext context, double width, DashboardFilter filter, SnapshotDashboardData? data) {
     final c = context.comfort;
-    final scope = filter.branchId != 'all' && filter.branchId.isNotEmpty
+    final scope = _titleCase(filter.branchId != 'all' && filter.branchId.isNotEmpty
         ? RecentActivityService.resolveBranchName(filter.branchId)
         : _branchLocked
             ? RecentActivityService.resolveBranchName(_userBranch)
-            : 'All branches';
-    final first = widget.userName.trim().split(RegExp(r'\s+')).first;
+            : 'All branches');
+    // The FULL name (user, 2026-12-09: "display the full name properly"); a long name
+    // drops one text size and may take a second line instead of being cut.
+    final fullName = widget.userName.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).join(' ');
+    final hello = fullName.isEmpty ? 'Assalam-o-Alaikum' : 'Assalam-o-Alaikum, $fullName';
+    final long = hello.length > (width < 600 ? 30 : 40);
+    final nameStyle = width < 600
+        ? (long ? GText.body1Bold(c.textPrimary) : GText.h3(c.textPrimary))
+        : (long ? GText.h3(c.textPrimary) : GText.h2(c.textPrimary));
+    final nameText = Text(hello, style: nameStyle, maxLines: 2, overflow: TextOverflow.ellipsis, softWrap: true);
 
     final greeting = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-      Text('Assalam-o-Alaikum, $first', style: width < 600 ? GText.h3(c.textPrimary) : GText.h2(c.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis),
+      nameText,
       const SizedBox(height: 2),
       Row(mainAxisSize: MainAxisSize.min, children: [
         Container(width: 7, height: 7, decoration: BoxDecoration(color: _snap.refreshing ? c.warning : c.success, shape: BoxShape.circle)),
@@ -412,17 +445,58 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
       ],
     );
 
-    // Phones: the range choices on ONE line that scrolls sideways (they were cut:
-    // "This mor"), with Refresh beside them instead of on a row of its own.
+    // Phones (user, 2026-12-09: the old row was cut — "7 days" half off the
+    // screen): greeting, date, a branch chip with the update time, then ONE row:
+    // "Showing: Today ▾" (all ranges in a list) and a labelled Refresh.
     if (width < 600) {
       final kids = controls.children;
+      final range = _ranges.any((e) => e.$1 == filter.timeRange) ? filter.timeRange : TimeRange.today;
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        greeting,
+        nameText,
+        const SizedBox(height: 2),
+        Text('$_greeting · ${DateFormat('EEE, d MMM').format(DateTime.now())}',
+            style: GText.caption(c.textSecondary), maxLines: 1, overflow: TextOverflow.ellipsis),
         const SizedBox(height: Gsp.sp2),
         Row(children: [
-          Expanded(child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: kids.first)),
+          Flexible(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: Gsp.sp2 + 2, vertical: 4),
+              decoration: BoxDecoration(color: c.brandSoft, borderRadius: Gr.chip),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(GIcons.branch, size: 14, color: c.brandStrong),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(_titleCase(scope),
+                      maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.label(c.brandStrong)),
+                ),
+              ]),
+            ),
+          ),
           const SizedBox(width: Gsp.sp2),
-          kids.last,
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(color: _snap.refreshing ? c.warning : c.success, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 6),
+          Text(_snap.refreshing ? 'Updating…' : 'Updated ${DateFormat('h:mm a').format(_snap.updatedAt)}',
+              style: GText.caption(c.textMuted)),
+        ]),
+        const SizedBox(height: Gsp.sp3),
+        Row(children: [
+          Expanded(
+            child: GmwfSelect<TimeRange>(
+              label: 'Showing',
+              icon: GIcons.calendar,
+              value: range,
+              expand: true,
+              height: 40,
+              items: [for (final (r, l) in _ranges) GmwfSelectItem(r, l)],
+              onChanged: dashboardController.setTimeRange,
+            ),
+          ),
+          const SizedBox(width: Gsp.sp2),
+          SizedBox(height: 40, child: kids.last),
         ]),
         if (kids.length > 2) ...[
           const SizedBox(height: Gsp.sp2),
@@ -513,10 +587,11 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
     final range = _rangeLabel(filter.timeRange);
     final today = filter.timeRange == TimeRange.today;
 
-    final hasDispensary = LocalStorageService.hasBranchFacility(activeBranch, 'dispensary');
-    final hasDasterkhwaan = LocalStorageService.hasBranchFacility(activeBranch, 'dasterkhwaan');
-    final hasMadrassa = LocalStorageService.hasBranchFacility(activeBranch, 'madrassa');
-    final hasSchool = LocalStorageService.hasBranchFacility(activeBranch, 'school');
+    final hasDispensary = LocalStorageService.hasBranchFacility(activeBranch, 'dispensary') && _dept(ModuleCategory.dispensary);
+    final hasDasterkhwaan = LocalStorageService.hasBranchFacility(activeBranch, 'dasterkhwaan') && _dept(ModuleCategory.dasterkhwaan);
+    final hasMadrassa = LocalStorageService.hasBranchFacility(activeBranch, 'madrassa') && _dept(ModuleCategory.madrassa);
+    final hasSchool = LocalStorageService.hasBranchFacility(activeBranch, 'school') && _dept(ModuleCategory.school);
+    final showRanking = _showRanking(data);
 
     final empPresentCount = overlay?.auxCounts['emp'] ?? data.empPresentCount;
     final studentPresentCount = overlay?.auxCounts['students'] ?? data.studentPresentCount;
@@ -527,7 +602,10 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
     final madrassaTeacherYesterdayPresentCount = overlay?.auxCounts['madrassa_teachers_yesterday'] ?? data.madrassaTeacherYesterdayPresentCount;
 
     final pts = overlay?.chartPoints ?? data.chartPoints;
-    final recentActivities = overlay?.recentActivities ?? data.recentActivities;
+    final recentActivities = [
+      for (final a in overlay?.recentActivities ?? data.recentActivities)
+        if (a.type == 'donation' ? _showDonations : (!_ownOnly || hasDispensary)) a,
+    ];
     List<double>? spark(num Function(HomeLineChartPoint) f) => pts.length < 2 ? null : [for (final p in pts) f(p).toDouble()];
 
     // Today's trend only once there is something today; before that, show
@@ -549,16 +627,17 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
           spark: spark((p) => p.tokens),
           onTap: () => _openBranch(highlight ?? (_branchLocked ? _userBranch : (best?.id ?? 'karachi'))),
         ),
-      GKpiTile(
-        label: 'Donations',
-        value: GFormat.pkrCompact(now.donations),
-        icon: GIcons.donation,
-        color: c.chart2,
-        delta: delta(now.donations, prev?.donations),
-        caption: foot(now.donations, prev?.donations, GFormat.pkrCompact, range),
-        spark: spark((p) => p.donations),
-        onTap: _has('donations') ? () => _open('donations') : null,
-      ),
+      if (_showDonations)
+        GKpiTile(
+          label: 'Donations',
+          value: GFormat.pkrCompact(now.donations),
+          icon: GIcons.donation,
+          color: c.chart2,
+          delta: delta(now.donations, prev?.donations),
+          caption: foot(now.donations, prev?.donations, GFormat.pkrCompact, range),
+          spark: spark((p) => p.donations),
+          onTap: _has('donations') ? () => _open('donations') : null,
+        ),
       if (hasDispensary)
         GKpiTile(
           label: 'Dispensary revenue',
@@ -584,15 +663,16 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
                   ? () => _open('kitchen')
                   : (_has('dasterkhwaan_food_log') ? () => _open('dasterkhwaan_food_log') : null)),
         ),
-      GKpiTile(
-        label: 'Staff present',
-        value: GFormat.count(empPresentCount),
-        icon: GIcons.attendance,
-        color: c.info,
-        spark: spark((p) => p.employeesPresent),
-        caption: attendanceFoot ?? 'Biometric and manual check-ins',
-        onTap: _has('employees') ? () => _open('employees') : null,
-      ),
+      if (_showStaff)
+        GKpiTile(
+          label: 'Staff present',
+          value: GFormat.count(empPresentCount),
+          icon: GIcons.attendance,
+          color: c.info,
+          spark: spark((p) => p.employeesPresent),
+          caption: attendanceFoot ?? 'Biometric and manual check-ins',
+          onTap: _has('employees') ? () => _open('employees') : null,
+        ),
       if (hasMadrassa)
         GKpiTile(
           label: 'Madrassa students',
@@ -638,6 +718,10 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
           )
         : null;
 
+    // Madrassa / School tiles come last; the wide layout shows them as one education tile.
+    final coreCount = kpis.length - (hasMadrassa ? 2 : 0) - (hasSchool ? 1 : 0);
+    final showPatientsByCategory = hasDispensary || !_ownOnly;
+
     return [
       if (rank != null) ...[
         ManagerTrophyBanner(
@@ -657,33 +741,40 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
         onOpenBest: best != null ? () => _openBranch(best.id) : null,
         isBranchManager: _isBranchManager,
         educationTile: educationTile,
+        coreCount: coreCount,
+        showTopCard: showRanking,
       ),
       const SizedBox(height: Gsp.sp3),
       homeRow(w, height: 320, [
-        (2, _trends(context, pts, now, activeBranch)),
-        (1, _categories(context, now, range)),
+        (2, _trends(context, pts, now, activeBranch,
+            dispensary: hasDispensary || !_ownOnly, food: hasDasterkhwaan || !_ownOnly)),
+        if (showPatientsByCategory) (1, _categories(context, now, range)),
       ]).enter(context, index: 8),
-      const SizedBox(height: Gsp.sp3),
-      homeRow(w, height: 320, [
-        (2, _branchBars(context, data.branchRows, highlight)),
-        (3, GSection(
-          title: _isBranchManager ? 'Camps' : 'Branch performance',
-          subtitle: 'Today, ranked · tap a row to open',
-          icon: GIcons.chart,
-          iconColor: c.brand,
-          child: _branchList(context, ranked, highlight),
-        )),
-      ]).enter(context, index: 9),
+      if (showRanking) ...[
+        const SizedBox(height: Gsp.sp3),
+        homeRow(w, height: 320, [
+          (2, _branchBars(context, data.branchRows, highlight)),
+          (3, GSection(
+            title: _isBranchManager ? 'Camps' : 'Branch performance',
+            subtitle: 'Today, ranked · tap a row to open',
+            icon: GIcons.chart,
+            iconColor: c.brand,
+            child: _branchList(context, ranked, highlight),
+          )),
+        ]).enter(context, index: 9),
+      ],
       const SizedBox(height: Gsp.sp3),
       homeRow(w, height: 280, [
         (1, _activity(context, recentActivities)),
         (1, _quickActions(context, now, activeBranch)),
       ]).enter(context, index: 10),
-      const SizedBox(height: Gsp.sp3),
-      homeRow(w, height: 270, [
-        (1, _recentList(context, recentActivities, donations: true)),
-        (1, _recentList(context, recentActivities, donations: false)),
-      ]).enter(context, index: 11),
+      if (_showDonations || hasDispensary || !_ownOnly) ...[
+        const SizedBox(height: Gsp.sp3),
+        homeRow(w, height: 270, [
+          if (_showDonations) (1, _recentList(context, recentActivities, donations: true)),
+          if (hasDispensary || !_ownOnly) (1, _recentList(context, recentActivities, donations: false)),
+        ]).enter(context, index: 11),
+      ],
     ];
   }
 
@@ -699,7 +790,27 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
     required VoidCallback? onOpenBest,
     required bool isBranchManager,
     required Widget? educationTile,
+    required int coreCount,
+    required bool showTopCard,
   }) {
+    // Branch staff: no "top branch" card (it compares other branches).
+    if (!showTopCard) {
+      if (width >= 1060) {
+        final tiles = educationTile != null ? [...kpis.take(coreCount), educationTile] : kpis;
+        return LayoutBuilder(builder: (context, constraints) {
+          final perRow = tiles.length <= 4 ? tiles.length.clamp(1, 4) : 4;
+          final tileW = (constraints.maxWidth - Gsp.sp4 * (perRow - 1)) / perRow;
+          return Wrap(
+            spacing: Gsp.sp4,
+            runSpacing: Gsp.sp4,
+            children: [
+              for (final (i, t) in tiles.indexed) SizedBox(width: tileW, child: t.enter(context, index: i)),
+            ],
+          );
+        });
+      }
+      return homeGrid(width, [for (final (i, k) in kpis.indexed) k.enter(context, index: i)]);
+    }
     final topCard = best != null
         ? _TopBranchSpotlight(
             row: best,
@@ -715,15 +826,10 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
 
     // Wide Bento layout (Desktop >= 1060px)
     if (width >= 1060) {
+      // Patients · Donations · Dispensary revenue · Food tokens · Staff present,
+      // then one Campus education tile (Madrassa + School).
       final leftTiles = educationTile != null
-          ? [
-              if (kpis.isNotEmpty) kpis[0], // Patients
-              if (kpis.length > 1) kpis[1], // Donations
-              if (kpis.length > 2) kpis[2], // Dispensary revenue
-              if (kpis.length > 3) kpis[3], // Food tokens
-              if (kpis.length > 4) kpis[4], // Staff present
-              educationTile,               // Campus education (Madrassa + School)
-            ]
+          ? [...kpis.take(coreCount.clamp(0, 5)), educationTile]
           : kpis.take(6).toList();
 
       return Row(
@@ -774,7 +880,8 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
     );
   }
 
-  Widget _trends(BuildContext context, List<HomeLineChartPoint> defaultPts, BranchStats now, String activeBranch) {
+  Widget _trends(BuildContext context, List<HomeLineChartPoint> defaultPts, BranchStats now, String activeBranch,
+      {bool dispensary = true, bool food = true}) {
     final c = context.comfort;
     final pts = _operationsYearly
         ? (_yearlyChartPointsMap[activeBranch] ?? defaultPts)
@@ -790,12 +897,26 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
     // One measure at a time (user, 2026-12-02: the old card drew rupees and counts on one
     // axis, so food tokens and patients were a flat line under the money lines). The four
     // figures are the switch: tap one to see it over time.
+    // Branch staff: only the measures of their own departments (user, 2026-12-09).
     final metrics = <({String label, String total, List<double> values, bool money})>[
-      (label: 'Donations', total: GFormat.pkrCompact(donations), values: [for (final p in pts) p.donations.toDouble()], money: true),
-      (label: 'Dispensary revenue', total: GFormat.pkrCompact(revenue), values: [for (final p in pts) p.patientsRevenue.toDouble()], money: true),
-      (label: 'Food tokens', total: GFormat.count(foodTokens > 0 ? foodTokens : now.dasterkhwaan), values: [for (final p in pts) p.foodTokens.toDouble()], money: false),
-      (label: 'Patients', total: GFormat.count(patients), values: [for (final p in pts) p.tokens.toDouble()], money: false),
+      if (_showDonations)
+        (label: 'Donations', total: GFormat.pkrCompact(donations), values: [for (final p in pts) p.donations.toDouble()], money: true),
+      if (dispensary)
+        (label: 'Dispensary revenue', total: GFormat.pkrCompact(revenue), values: [for (final p in pts) p.patientsRevenue.toDouble()], money: true),
+      if (food)
+        (label: 'Food tokens', total: GFormat.count(foodTokens > 0 ? foodTokens : now.dasterkhwaan), values: [for (final p in pts) p.foodTokens.toDouble()], money: false),
+      if (dispensary)
+        (label: 'Patients', total: GFormat.count(patients), values: [for (final p in pts) p.tokens.toDouble()], money: false),
     ];
+    if (metrics.isEmpty) {
+      return GSection(
+        title: 'Operations',
+        subtitle: 'Your departments',
+        icon: GIcons.trendUp,
+        iconColor: c.brand,
+        child: const HomeEmpty('No figures for your departments here yet'),
+      );
+    }
     final sel = _operationsMetric.clamp(0, metrics.length - 1);
     final m = metrics[sel];
     String show(double v) => m.money ? GFormat.pkrCompact(v.round()) : GFormat.count(v.round());
@@ -831,17 +952,10 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
 
     // Nothing recorded: one plain line with a picture (user, 2026-12-05: the
     // flat "PKR 0" bars said nothing).
-    final emptyWhat = switch (sel) {
-      0 => 'donations',
-      1 => 'dispensary revenue',
-      2 => 'food tokens',
-      _ => 'patients',
-    };
-    final emptyKind = switch (sel) {
-      0 || 1 => GEmptyIllustrationKind.finance,
-      2 => GEmptyIllustrationKind.kitchen,
-      _ => GEmptyIllustrationKind.people,
-    };
+    final emptyWhat = m.label.toLowerCase();
+    final emptyKind = m.money
+        ? GEmptyIllustrationKind.finance
+        : (m.label == 'Food tokens' ? GEmptyIllustrationKind.kitchen : GEmptyIllustrationKind.people);
     final emptyTitle = pts.isEmpty
         ? 'No $emptyWhat recorded yet'
         : 'No $emptyWhat recorded since ${fmt.format(pts.first.date)}';
@@ -1107,6 +1221,31 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
         if (_has(id)) (id, label, icon, color),
     ].take(8).toList();
 
+    // Branch staff: the buttons are exactly the screens in their side panel /
+    // bottom bar (user, 2026-12-09), with the same names and icons.
+    if (_ownOnly) {
+      return GSection(
+        title: 'Your screens',
+        subtitle: 'Open what you work on',
+        icon: GIcons.flow,
+        iconColor: c.accent,
+        child: GDataList(
+          leadingWidth: 40,
+          showHeader: false,
+          columns: const [GDataColumn('Screen', flex: 1)],
+          empty: const HomeEmpty('No screens for your role'),
+          rows: [
+            for (final m in widget.modules)
+              GDataRow(
+                leading: GModuleTile(icon: moduleIcon(m), color: m.category.color(c), size: 28),
+                trailing: Icon(GIcons.chevronRight, size: GIconSize.sm, color: c.textMuted),
+                onTap: () => widget.onOpenModule(m),
+                cells: [GCell.title(m.title)],
+              ),
+          ],
+        ),
+      );
+    }
     return GSection(
       title: 'Quick actions',
       subtitle: 'Shortcuts for your role',

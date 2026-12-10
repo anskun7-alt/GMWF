@@ -1,5 +1,6 @@
 import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
 class CnicParsedResult {
   final String cnic;
@@ -14,6 +15,12 @@ class CnicParsedResult {
   final String rawText;
   final bool isSuccess;
 
+  /// Phone written on a card copy, when the reader already picked one
+  /// (camera: the number seen most often over several stills). Empty = look
+  /// in [rawText] with [CnicParserUtil.readMobile].
+  final String phone;
+  final MobileProblem phoneProblem;
+
   const CnicParsedResult({
     required this.cnic,
     required this.name,
@@ -22,6 +29,8 @@ class CnicParsedResult {
     this.dob = '',
     this.rawText = '',
     this.isSuccess = false,
+    this.phone = '',
+    this.phoneProblem = MobileProblem.none,
   });
 
   factory CnicParsedResult.empty() => const CnicParsedResult(
@@ -29,6 +38,21 @@ class CnicParsedResult {
         name: '',
         isSuccess: false,
       );
+}
+
+/// How a phone number written on a card copy was read.
+enum MobileProblem {
+  none, // read cleanly (still confirmed with the person)
+  doubtful, // some digits were unclear and guessed
+  overlap, // written over the name / date of birth: those may be wrong too
+  unclear, // an 03… number is there but could not be read in full
+  several, // more than one different number: none taken
+}
+
+class MobileRead {
+  const MobileRead({required this.phone, this.problem = MobileProblem.none});
+  final String phone;
+  final MobileProblem problem;
 }
 
 class CnicParserUtil {
@@ -223,8 +247,124 @@ class CnicParserUtil {
     'gender', 'country of stay', 'date of issue', 'date of expiry', 'holder', 'signature', 'جنس', 'تاریخ اجراء', 'تاریخ تنسیخ', 'پتہ',
   ];
 
+  /// Edit distance (small words only).
+  static int _lev(String a, String b) {
+    var prev = List<int>.generate(b.length + 1, (i) => i);
+    for (var i = 1; i <= a.length; i++) {
+      final cur = List<int>.filled(b.length + 1, 0)..[0] = i;
+      for (var j = 1; j <= b.length; j++) {
+        final cost = a[i - 1] == b[j - 1] ? 0 : 1;
+        cur[j] = [prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost].reduce((x, y) => x < y ? x : y);
+      }
+      prev = cur;
+    }
+    return prev[b.length];
+  }
+
+  /// Misreads of the printed label "Name" (2026-12-10: the father name was
+  /// filled as "NANE" / "nan": "Father Nane" was taken as label "Father" +
+  /// value "Nane").
+  static const _nameMisreads = {'nan', 'nam', 'nme', 'nae', 'nane', 'narne', 'naine', 'mame', 'nama', 'namc', 'narme', 'nanne'};
+
+  static bool _nameLike(String w) {
+    final l = w.toLowerCase().replaceAll(RegExp(r'[^a-z]'), '');
+    if (l == 'name' || _nameMisreads.contains(l)) return true;
+    return l.length >= 4 && l.length <= 5 && (l.startsWith('n') || l.startsWith('m')) && _lev(l, 'name') <= 1;
+  }
+
+  static bool _fatherLike(String w) {
+    final l = w.toLowerCase().replaceAll(RegExp(r'[^a-z]'), '');
+    return l.length >= 5 && l.length <= 7 && _lev(l, 'father') <= 1;
+  }
+
+  static bool _husbandLike(String w) {
+    final l = w.toLowerCase().replaceAll(RegExp(r'[^a-z]'), '');
+    return l.length >= 6 && l.length <= 8 && _lev(l, 'husband') <= 1;
+  }
+
+  /// Puts misread label words right ("Fathcr Nane" → "Father Name", a line
+  /// "Nane" alone → "Name"). Only label positions are touched: the first one
+  /// or two words of a line.
+  @visibleForTesting
+  static String fixLabelTypos(String line) {
+    final words = line.trim().split(RegExp(r'\s+'));
+    if (words.isEmpty || words.first.isEmpty) return line;
+    final first = words.first;
+    if (_fatherLike(first) || _husbandLike(first)) {
+      words[0] = _fatherLike(first) ? 'Father' : 'Husband';
+      if (words.length > 1 && _nameLike(words[1])) words[1] = 'Name';
+      return words.join(' ');
+    }
+    if (words.length == 1 && _nameLike(first)) return 'Name';
+    // "Date of Barth", "Gate of Lapiry", "Country of Stzy" (photocopies).
+    if (words.length >= 3 && words[1].toLowerCase() == 'of') {
+      final w0 = words[0].toLowerCase().replaceAll(RegExp(r'[^a-z]'), '');
+      final w2 = words[2].toLowerCase().replaceAll(RegExp(r'[^a-z]'), '');
+      if (w0.length >= 3 && _lev(w0, 'date') <= 1) {
+        String? best;
+        var bestD = 3;
+        for (final c in const ['birth', 'issue', 'expiry']) {
+          final d = _lev(w2, c);
+          if (d < bestD) {
+            bestD = d;
+            best = c;
+          }
+        }
+        if (best != null) return ['Date', 'of', best, ...words.skip(3)].join(' ');
+      }
+      if (w0.length >= 5 && _lev(w0, 'country') <= 2) return ['Country', 'of', 'Stay', ...words.skip(3)].join(' ');
+    }
+    return line;
+  }
+
+  /// Junk a photo reader puts around words on a copy (quotes, ©, ~, dashes,
+  /// dots, colons): taken off both ends of a line.
+  static final _edgeJunk = RegExp(
+      '^[\\s"\'“”‘’`~©®°•·*=_\\-–—:;.,!?<>«»()\\[\\]{}|/\\\\]+'
+      '|[\\s"\'“”‘’`~©®°•·*=_\\-–—:;.,!?<>«»()\\[\\]{}|/\\\\]+\$');
+
+  static String _trimJunk(String line) => line.replaceAll(_edgeJunk, '');
+
+  /// CNIC numbers read with look-alike letters inside ("34201-262975E-1"):
+  /// within a 5-7-1 group with its dashes, letters a reader confuses with
+  /// digits become those digits, when at least 10 of the 13 are real digits.
+  /// A wrong DIGIT cannot be found this way, so the CNIC is always checked.
+  @visibleForTesting
+  static String fixCnicLookAlikes(String text) {
+    const map = {
+      'O': '0', 'o': '0', 'D': '0', 'Q': '0', 'l': '1', 'I': '1', 'i': '1', '|': '1', 'Z': '2', 'z': '2',
+      'S': '5', 's': '5', 'G': '6', 'b': '6', 'B': '8', 'E': '8', 'g': '9', 'q': '9',
+    };
+    const c = r'[0-9OoDQlIi|ZzSsGbBEgq]';
+    final rx = RegExp('(?<![A-Za-z0-9])($c{5})\\s*[-–]\\s*($c{7})\\s*[-–]\\s*($c)(?![A-Za-z0-9])');
+    return text.replaceAllMapped(rx, (m) {
+      final all = '${m[1]}${m[2]}${m[3]}';
+      if (RegExp(r'[0-9]').allMatches(all).length < 10) return m[0]!;
+      String fix(String g) => g.split('').map((x) => map[x] ?? x).join();
+      return '${fix(m[1]!)}-${fix(m[2]!)}-${fix(m[3]!)}';
+    });
+  }
+
+  /// A value that is only label words / their misreads: never a name.
+  static bool _isLabelJunk(String v) {
+    final words = v.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+    if (words.isEmpty) return true;
+    return words.every((w) => _nameLike(w) || _fatherLike(w) || _husbandLike(w));
+  }
+
+  /// Drops a misread "Name" left in front of a father / husband name
+  /// ("Nane Muhammad Suleman" → "Muhammad Suleman").
+  static String _dropLeadingLabel(String v) {
+    final words = v.trim().split(RegExp(r'\s+'));
+    while (words.length > 1 && (_nameLike(words.first) || _fatherLike(words.first))) {
+      words.removeAt(0);
+    }
+    return words.join(' ');
+  }
+
   /// Which label a line starts with, and the text after it (may be empty).
   static (String kind, String rest)? _labelOf(String line) {
+    line = fixLabelTypos(line);
     final lower = line.toLowerCase().trim();
     String? hit(List<String> labels) {
       for (final l in labels) {
@@ -249,13 +389,98 @@ class CnicParserUtil {
     return null;
   }
 
+  /// A Pakistani mobile number in read text (2026-12-09: sometimes written by
+  /// hand on the card copy): `03xxxxxxxxx`, also written with spaces / dashes
+  /// or as +92 3xx…. Inside a run of digits the letters a reader often sees
+  /// for handwritten digits are taken as digits (O/o/D → 0, l/I/| → 1, S → 5,
+  /// B → 8, Z → 2). Returns 11 digits, or '' when none or more than one
+  /// different number is found (never a guess between two).
+  static String findMobile(String raw) => readMobile(raw).phone;
+
+  /// [findMobile] with how sure the read is (user, 2026-12-09: the number is
+  /// written by hand, always starts with 03, and is often written OVER the
+  /// name or the date of birth; "if it is not properly read, warn").
+  /// The card's own CNIC and dates are taken out of each line first, so a
+  /// number written across them is still found.
+  static MobileRead readMobile(String raw) {
+    final text = toAsciiDigits(raw);
+    final found = <String>{};
+    var guessed = false; // letters had to be read as digits
+    var overlap = false; // written on a line with card text
+    var fragment = false; // an 03… number is there but not readable in full
+    const dig = '0-9OoDlI|SBZ';
+    final cnicRx = RegExp(r'(?<!\d)\d{5}\s*[-–]?\s*\d{7}\s*[-–]?\s*\d(?!\d)');
+    final dateRx = RegExp(r'(?<!\d)\d{1,2}\s*[./\-]\s*\d{1,2}\s*[./\-]\s*(?:19|20)\d{2}(?!\d)');
+    for (final line in text.split(RegExp(r'[\r\n]+'))) {
+      final cleaned = line.replaceAll(cnicRx, '  ').replaceAll(dateRx, '  ');
+      // Spaces / dashes inside a number go; a number must stand on its own.
+      final squeezed = cleaned.replaceAll(RegExp('(?<=[$dig])[ \\t\\-–.]+(?=[$dig])'), '');
+      for (final m in RegExp('(?<![$dig])\\+?[$dig]{7,14}(?![$dig])').allMatches(squeezed)) {
+        final whole = m.group(0)!.replaceAll('+', '');
+        final realDigits = whole.replaceAll(RegExp(r'[^0-9]'), '').length;
+        // A word ("Sohail", "Iqbal") is mostly letters: never a number.
+        if (realDigits < 5 || realDigits * 2 < whole.length) continue;
+        String toDigits(String t) {
+          var d = t
+              .replaceAll(RegExp(r'[OoD]'), '0')
+              .replaceAll(RegExp(r'[lI|]'), '1')
+              .replaceAll('S', '5')
+              .replaceAll('B', '8')
+              .replaceAll('Z', '2');
+          if (d.startsWith('92') && d.length == 12) d = '0${d.substring(2)}';
+          if (d.length == 10 && d.startsWith('3')) d = '0$d';
+          return d;
+        }
+
+        // The first letter of a word written right after / before the
+        // number ("…4567 Zeeshan") joins it: try without letters at the ends.
+        final valid = RegExp(r'^03\d{9}$');
+        var token = whole;
+        var d = toDigits(token);
+        for (final t in [
+          whole.replaceFirst(RegExp(r'[A-Za-z|]+$'), ''),
+          whole.replaceFirst(RegExp(r'^[A-Za-z|]+'), ''),
+          whole.replaceFirst(RegExp(r'[A-Za-z|]+$'), '').replaceFirst(RegExp(r'^[A-Za-z|]+'), ''),
+        ]) {
+          if (valid.hasMatch(d)) break;
+          if (t.isNotEmpty && valid.hasMatch(toDigits(t))) {
+            token = t;
+            d = toDigits(t);
+            overlap = true; // touching another word: written over the card text
+          }
+        }
+        if (valid.hasMatch(d)) {
+          found.add(d);
+          if (realDigits < token.length) guessed = true;
+          // Other words left on the same line (a name, a label) or a card
+          // number / date taken out of it: written over the card's text.
+          final rest = squeezed.replaceFirst(m.group(0)!, ' ');
+          if (cleaned != line || RegExp(r'[A-Za-z؀-ۿ]{3,}').hasMatch(rest)) overlap = true;
+        } else if (d.startsWith('03')) {
+          fragment = true; // 03… with digits missing / extra
+        }
+      }
+    }
+    if (found.length > 1) return const MobileRead(phone: '', problem: MobileProblem.several);
+    if (found.isEmpty) return MobileRead(phone: '', problem: fragment ? MobileProblem.unclear : MobileProblem.none);
+    return MobileRead(
+      phone: found.first,
+      problem: guessed || fragment
+          ? MobileProblem.doubtful
+          : overlap
+              ? MobileProblem.overlap
+              : MobileProblem.none,
+    );
+  }
+
   /// Reads the text of the FRONT of a CNIC (from a photo reader, or copied
   /// from a phone app such as Google Lens): name, father / husband name,
   /// CNIC number and date of birth, with English or Urdu labels. Returns
   /// isSuccess = false when it finds no CNIC number.
   static CnicParsedResult parseCardFrontText(String raw) {
-    final text = toAsciiDigits(raw);
-    final lines = text.split(RegExp(r'[\r\n|]+')).map((l) => l.trim()).where((l) => l.isNotEmpty).toList();
+    final text = fixCnicLookAlikes(toAsciiDigits(raw));
+    final lines =
+        text.split(RegExp(r'[\r\n|]+')).map((l) => _trimJunk(l.trim())).where((l) => l.isNotEmpty).toList();
 
     String nameEn = '', nameUr = '', father = '', dob = '', cnic = '';
     void putName(String v) {
@@ -301,6 +526,29 @@ class CnicParserUtil {
       if (!used) {
         final other = pending.indexOf('other');
         if (other >= 0) pending.removeAt(other); // e.g. "Pakistan" for "Country of Stay"
+      }
+    }
+
+    if (nameEn.isEmpty && nameUr.isEmpty) {
+      // Copies: the "Name" label is often lost; the name is then the first
+      // name-like line of two or more words right under the card's title
+      // (within a few lines, and before any other label).
+      var title = -1;
+      for (var i = 0; i < lines.length; i++) {
+        final l = lines[i].toLowerCase();
+        if (title < 0) {
+          if (l.contains('identity card') || l.contains('pakistan')) title = i;
+          continue;
+        }
+        if (i - title > 6) break;
+        final lab = _labelOf(lines[i]);
+        if (lab != null && lab.$1 != 'name') break;
+        if (lab != null) continue;
+        final v = lines[i];
+        if (v.split(RegExp(r'\s+')).length >= 2 && !hasUrdu(v) && _isLikelyName(v)) {
+          nameEn = v.toUpperCase();
+          break;
+        }
       }
     }
 
@@ -402,7 +650,11 @@ class CnicParserUtil {
       case 'cnic':
         return _cnicIn(value) != null;
       case 'dob':
-        return _dateRe.hasMatch(value);
+        // A real date in the past only ("24 23.2032" is a misread expiry).
+        final m = _dateRe.firstMatch(value);
+        if (m == null) return false;
+        final d = int.parse(m.group(1)!), mo = int.parse(m.group(2)!), y = int.parse(m.group(3)!);
+        return d >= 1 && d <= 31 && mo >= 1 && mo <= 12 && y >= 1900 && y <= DateTime.now().year;
       case 'name':
       case 'father':
         return _isLikelyName(value.trim());
@@ -422,13 +674,14 @@ class CnicParserUtil {
       case 'name':
         putName(value);
       case 'father':
-        if (_isLikelyName(value)) putFather(hasUrdu(value) ? value.trim() : value.trim().toUpperCase());
+        final v = _dropLeadingLabel(value);
+        if (_isLikelyName(v)) putFather(hasUrdu(v) ? v.trim() : v.trim().toUpperCase());
       case 'cnic':
         final d = _cnicIn(value);
         if (d != null) putCnic(formatCnic(d));
       case 'dob':
         final m = _dateRe.firstMatch(value);
-        if (m != null) {
+        if (m != null && _fits('dob', value)) {
           putDob('${m.group(1)!.padLeft(2, '0')}-${m.group(2)!.padLeft(2, '0')}-${m.group(3)}'); // dd-mm-yyyy
         }
     }
@@ -451,6 +704,11 @@ class CnicParserUtil {
     // and unreadable bytes; none of those may be taken as a name.
     if (!RegExp(r"^[A-Za-z؀-ۿ .'\-]+$").hasMatch(input)) return false;
     if (RegExp(r'[A-Za-z؀-ۿ]').allMatches(input).length < 3) return false;
+    // Junk from copies ("LN od", "ty"): an English name has a word of 3+ letters.
+    if (!hasUrdu(input) && !input.split(RegExp(r'[\s.\-]+')).any((w) => w.replaceAll("'", '').length >= 3)) {
+      return false;
+    }
+    if (!hasUrdu(input) && _isLabelJunk(input)) return false; // "Nane", "Father Nane"
     // Skip common label keywords
     final lower = input.toLowerCase();
     if (lower.contains('pakistan') ||

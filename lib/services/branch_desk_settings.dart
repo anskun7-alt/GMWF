@@ -6,6 +6,10 @@
 //               (`allowDonationBox`), food details policy (`foodDetailsPolicy`), madrassa
 //               mode (`madrassaProgramMode`) and session timings (the session maps inside
 //               `sessionsConfig`). See [DeskSetting].
+//   2026-12-09: two medicine rules, each settable for the whole branch and per camp
+//               (a map `{all: bool, <camp>: bool}`; a camp's own value wins over `all`):
+//               new stock needs approval (`stockAddNeedsApproval`) and the dispenser
+//               sees medicine names (`dispenserSeesMedicineNames`).
 //
 // The bug: a setting was saved on the PC that changed it and in the cloud document
 // `branches/<id>`, but nothing ever brought a branch's settings down to its desks. A
@@ -41,6 +45,8 @@ import 'local_storage_service.dart';
 enum DeskSetting {
   vitalsToken('allowVitalsToken'),
   doctorApproval('allowDoctorInventoryApproval'),
+  stockAddApproval('stockAddNeedsApproval'),
+  medicineNames('dispenserSeesMedicineNames'),
   donationBox('allowDonationBox'),
   foodDetailsPolicy('foodDetailsPolicy'),
   madrassaMode('madrassaProgramMode'),
@@ -112,6 +118,45 @@ class BranchDeskSettings {
     if (s?[f] != null) return _truthy(s![f]);
     return null;
   }
+
+  // ── Rules per branch AND camp (user, 2026-12-09) ───────────────────────────
+
+  /// Key of the value that holds for the whole branch (and for a branch without camps).
+  static const String allCamps = 'all';
+
+  /// The key a camp's value is stored under: its id in lower case; no camp = [allCamps].
+  static String campKey(String? camp) {
+    final c = (camp ?? '').toLowerCase().trim();
+    return (c.isEmpty || c == 'null' || c == 'undefined' || c == 'global') ? allCamps : c;
+  }
+
+  /// A per-camp rule as stored in [field]: `{all: bool, <camp>: bool}`. A bare true /
+  /// false reads as the whole-branch value. null when the record states nothing.
+  static Map<String, bool>? campRuleIn(Map? record, String field) {
+    final v = record?[field];
+    if (v == null) return null;
+    if (v is Map) {
+      final out = <String, bool>{
+        for (final e in v.entries)
+          if (e.value != null) campKey(e.key.toString()): _truthy(e.value),
+      };
+      return out.isEmpty ? null : out;
+    }
+    return {allCamps: _truthy(v)};
+  }
+
+  /// What a rule says for [camp]: the camp's own value, else the whole-branch value,
+  /// else [fallback].
+  static bool campRuleValue(Map<String, bool>? rule, String? camp, {required bool fallback}) =>
+      rule?[campKey(camp)] ?? rule?[allCamps] ?? fallback;
+
+  /// New stock needs approval (user, 2026-12-09), per camp.
+  static Map<String, bool>? explicitStockAddApproval(Map? record) =>
+      campRuleIn(record, DeskSetting.stockAddApproval.field);
+
+  /// The dispenser sees medicine names (user, 2026-12-09), per camp.
+  static Map<String, bool>? explicitMedicineNames(Map? record) =>
+      campRuleIn(record, DeskSetting.medicineNames.field);
 
   /// Donation box allowed: the old reader's places and order, then the literal dotted
   /// names an older cloud write left behind.
@@ -226,6 +271,10 @@ class BranchDeskSettings {
         return explicitVitalsToken(record);
       case DeskSetting.doctorApproval:
         return explicitDoctorApproval(record);
+      case DeskSetting.stockAddApproval:
+        return explicitStockAddApproval(record);
+      case DeskSetting.medicineNames:
+        return explicitMedicineNames(record);
       case DeskSetting.donationBox:
         return explicitDonationBox(record);
       case DeskSetting.foodDetailsPolicy:
@@ -270,6 +319,25 @@ class BranchDeskSettings {
     if (!_isRealBranch(b)) return true;
     return explicitDoctorApproval(recordOf(b)) ??
         (b.contains('karachi') || b.contains('haji') || b.contains('saddar') || b.contains('kapaya'));
+  }
+
+  /// Whether stock added on the desks of a branch / camp (Update Stock, Add Medicine)
+  /// waits for approval. Default off: stock goes straight onto the shelf, as before.
+  static bool isStockAddApprovalNeeded(String branchId, {String? camp}) {
+    final b = _clean(branchId);
+    if (!_isRealBranch(b)) return false;
+    return campRuleValue(explicitStockAddApproval(recordOf(b)), camp, fallback: false);
+  }
+
+  /// Whether the dispenser of a branch / camp sees medicine NAMES. Default ON (user,
+  /// 2026-12-09: "show names by default"): names are hidden only where HQ / the Chairman
+  /// switch them off.
+  static const bool medicineNamesDefault = true;
+
+  static bool dispenserSeesMedicineNames(String branchId, {String? camp}) {
+    final b = _clean(branchId);
+    if (!_isRealBranch(b)) return true; // no branch = an HQ view, never a desk
+    return campRuleValue(explicitMedicineNames(recordOf(b)), camp, fallback: medicineNamesDefault);
   }
 
   /// Whether the branch uses donation boxes. Default off.
@@ -350,6 +418,10 @@ class BranchDeskSettings {
           }
           s[f] = value;
         }
+      case DeskSetting.stockAddApproval:
+      case DeskSetting.medicineNames:
+        // One stored copy (top level): the whole per-camp map.
+        map[setting.field] = Map<String, dynamic>.from(_plain(value) as Map);
       case DeskSetting.donationBox:
         map['allowDonationBox'] = value;
         map['donationBoxAllowed'] = value;
@@ -500,6 +572,24 @@ class BranchDeskSettings {
   static Future<void> setVitalsTokenAllowed(String branchId, bool allowed) =>
       setSettings(branchId, {DeskSetting.vitalsToken: allowed});
 
+  /// Sets a per-camp rule for [camp] (null = the whole branch); the other camps' values
+  /// stay as they are.
+  static Future<void> setCampRule(String branchId, DeskSetting setting, bool value, {String? camp}) {
+    assert(setting == DeskSetting.stockAddApproval || setting == DeskSetting.medicineNames);
+    final current = campRuleIn(recordOf(branchId), setting.field) ?? const <String, bool>{};
+    return setSettings(branchId, {
+      setting: <String, bool>{...current, campKey(camp): value},
+    });
+  }
+
+  /// New stock needs approval on / off (Branches management).
+  static Future<void> setStockAddApprovalNeeded(String branchId, bool needed, {String? camp}) =>
+      setCampRule(branchId, DeskSetting.stockAddApproval, needed, camp: camp);
+
+  /// The dispenser sees medicine names on / off (Branches management).
+  static Future<void> setDispenserSeesMedicineNames(String branchId, bool allowed, {String? camp}) =>
+      setCampRule(branchId, DeskSetting.medicineNames, allowed, camp: camp);
+
   /// Donation box on / off (Branches management).
   static Future<void> setDonationBoxAllowed(String branchId, bool allowed) =>
       setSettings(branchId, {DeskSetting.donationBox: allowed});
@@ -608,6 +698,9 @@ class BranchDeskSettings {
             'dispensary': {f: value},
           },
         };
+      case DeskSetting.stockAddApproval:
+      case DeskSetting.medicineNames:
+        return {setting.field: Map<String, dynamic>.from(_plain(value) as Map)};
       case DeskSetting.donationBox:
         return {
           'allowDonationBox': value,

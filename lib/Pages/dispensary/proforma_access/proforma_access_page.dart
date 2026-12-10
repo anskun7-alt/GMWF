@@ -27,11 +27,18 @@ import '../../../widgets/erp/office_erp.dart';
 import 'proforma_add_medicine_wizard.dart';
 
 class ProformaAccessPage extends StatefulWidget {
-  const ProformaAccessPage({super.key, this.branchId, this.role});
+  const ProformaAccessPage({super.key, this.branchId, this.role, this.focusBranch = false, this.onBack});
 
   /// The branch picked in the shell (only used to put that branch first).
   final String? branchId;
   final String? role;
+
+  /// Opened for ONE branch (Branches management › Medicines): starts on "By medicine"
+  /// with the Branch filter on [branchId]. The other branches stay one filter change away.
+  final bool focusBranch;
+
+  /// Back button of a standalone (pushed) page; null inside the shell.
+  final VoidCallback? onBack;
 
   @override
   State<ProformaAccessPage> createState() => _ProformaAccessPageState();
@@ -59,6 +66,11 @@ class _ProformaAccessPageState extends State<ProformaAccessPage> {
     _hq = ProformaBranchAccess.isHqLevel(_role);
     _ownBranch = ProformaBranchAccess.branchKey(LocalStorageService.getActiveUserBranchId()) ??
         ProformaBranchAccess.branchKey(widget.branchId);
+    final focus = widget.focusBranch ? ProformaBranchAccess.branchKey(widget.branchId) : null;
+    if (focus != null) {
+      _tab = 1;
+      _branchView = focus;
+    }
     ProformaBranchAccess.revision.addListener(_reload);
     _reload();
   }
@@ -194,6 +206,7 @@ class _ProformaAccessPageState extends State<ProformaAccessPage> {
       subtitle: 'Which medicines each branch sees in its proforma',
       icon: GIcons.catalogue,
       breadcrumbs: const ['Dispensary'],
+      onBack: widget.onBack,
       actions: [
         FilledButton.icon(
           onPressed: () async {

@@ -27,6 +27,8 @@ import '../services/camp_session_service.dart';
 import '../services/stock/expiry_format.dart';
 import '../services/stock/expiry_service.dart';
 import '../services/stock/batch_merge.dart';
+import '../services/stock/stock_add_approval.dart';
+import '../services/family_fix.dart';
 import '../services/stock/stock_actions.dart';
 import '../services/stock/stock_ledger.dart';
 import '../services/stock/stock_log.dart';
@@ -76,6 +78,7 @@ class RequestUtils {
       'delete_medicine'     => 'Delete Medicine Request',
       'merge_batches'       => 'Merge Batches Request',
       'patient_edit'        => 'Patient Edit: $patient',
+      'family_fix'          => 'Fix Family: $patient',
       'token_exception'     => 'Token Exception: $patient',
       _                     => 'Request',
     };
@@ -85,7 +88,7 @@ class RequestUtils {
   /// deletions, warning for patient edits and token exceptions, brand for stock work.
   static Color _tone(String type, GComfortColors c) => switch (type) {
         'token_reversal' || 'delete_medicine' => c.danger,
-        'patient_edit' || 'token_exception' => c.warning,
+        'patient_edit' || 'token_exception' || 'family_fix' => c.warning,
         'dispense' || 'add_stock' || 'change_prescription' || 'edit_medicine' || 'merge_batches' => c.brand,
         _ => c.textSecondary,
       };
@@ -1461,7 +1464,8 @@ class _StableRequestTabState extends State<_StableRequestTab>
             _buildTokenExceptionView(data)
           else if (data['items'] != null || data['draftItems'] != null)
             _buildItemsView(data, doc.id, requestType),
-          if (requestType == BatchMerge.requestType && (data['summary'] ?? '').toString().trim().isNotEmpty)
+          if ((requestType == BatchMerge.requestType || StockAddApproval.isOurs(data) || requestType == FamilyFix.requestType) &&
+              (data['summary'] ?? '').toString().trim().isNotEmpty)
             _noteBlock('What approving does:', data['summary'].toString(), c.brand),
           if (docReason.isNotEmpty) _noteBlock('Approval Reason:', docReason, c.brand),
           const SizedBox(height: Gsp.sp4),
@@ -2813,6 +2817,15 @@ class _StableRequestTabState extends State<_StableRequestTab>
         debugPrint('Failed to broadcast patient edit: $e');
       }
     }
+    else if (requestType == FamilyFix.requestType) {
+      // Family fix (user, 2026-12-09): who holds the CNIC, who is a child, names / dates,
+      // who leaves the family. Throws a plain sentence when it cannot be applied; the
+      // request then stays pending.
+      // Each record is saved the normal way, which sends it over the LAN and queues it for
+      // the cloud; removals go through the normal patient delete.
+      await FamilyFix.apply({...data, 'requestId': docId},
+          approvedBy: reviewerName ?? LocalStorageService.getActiveUsername());
+    }
     else if (requestType == 'token_reversal') {
       final tokenSerial = data['tokenSerial'] as String? ??
           data['tokenId']     as String?;
@@ -2881,6 +2894,13 @@ class _StableRequestTabState extends State<_StableRequestTab>
         debugPrint('Failed to broadcast token reversal: $e');
       }
 
+    }
+    else if (requestType == 'add_stock' && StockAddApproval.isOurs(data)) {
+      // New stock that waited for approval (branch setting, 2026-12-09): one once-only
+      // movement per line, made from the request id. Throws a plain sentence when a line
+      // cannot be added; the request then stays pending.
+      await StockAddApproval.applyRequest({...data, 'requestId': docId},
+          approvedBy: reviewerName ?? LocalStorageService.getActiveUsername());
     }
     else if (requestType == 'add_stock') {
       final itemsToUse = _safeItemList(data['draftItems']).isNotEmpty

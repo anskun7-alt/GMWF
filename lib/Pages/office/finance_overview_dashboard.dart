@@ -13,7 +13,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:intl/intl.dart';
+import '../../services/branch_operations_fund.dart';
 import '../../services/finance_ledger_storage.dart';
+import 'branch_operations_money.dart' show BranchFundsHqCard;
 import '../../widgets/bank_logo_widget.dart';
 import '../../widgets/erp/office_erp.dart';
 import '../../widgets/gmwf_empty_state.dart';
@@ -305,6 +307,11 @@ class _FinanceOverviewDashboardState extends State<FinanceOverviewDashboard> {
                 Expanded(child: accounts),
               ]);
             }),
+            // HQ gives each branch its monthly operations money (user, 2026-12-09).
+            if (BranchOperationsFund.canSet(widget.userRole)) ...[
+              const SizedBox(height: Gsp.sp3),
+              const BranchFundsHqCard(),
+            ],
             const SizedBox(height: Gsp.sp3),
             _buildJournalCard(c),
           ],

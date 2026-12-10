@@ -56,9 +56,8 @@ Installer/*
 !Installer/GMWF_Version.isi
 !Installer/LICENSE_EULA.txt
 !Installer/gmwf.ico
-!Installer/gmwf_logo_*.png
 !Installer/gmwf_logo_*.bmp
-!Installer/gmwf_sidebar_art.png
+!Installer/wizard_art/
 !Installer/gmwf_wizard_large.bmp
 !Installer/gmwf_wizard_small.bmp
 *.exe
@@ -105,5 +104,4 @@ sandbox/
 # Tesseract text reader (137 MB, set up by tool/setup_tesseract.ps1)
 windows/tesseract/
 # Setup wizard artwork (after the *.png rule so it wins)
-!Installer/gmwf_logo_*.png
-!Installer/gmwf_sidebar_art.png
+!Installer/wizard_art/*.png

@@ -1,6 +1,7 @@
 import 'package:gmwf/pages/office/duty/my_tasks_panel.dart';
 import 'package:gmwf/widgets/gmwf_logout.dart';
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_phone_bottom_bar.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -897,129 +898,15 @@ class MadrassaMotionBottomBar extends StatefulWidget {
 }
 
 class _MadrassaMotionBottomBarState extends State<MadrassaMotionBottomBar> {
-  late final ScrollController _scrollController;
-
+  // The shared phone bar (lib/widgets/gmwf_phone_bottom_bar.dart): the dashboard's
+  // few-screen users (Supervisor…) get exactly this design too (user, 2026-12-09).
   @override
-  void initState() {
-    super.initState();
-    _scrollController = ScrollController();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToSelected(animate: false));
-  }
-
-  @override
-  void didUpdateWidget(covariant MadrassaMotionBottomBar oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.selectedIndex != widget.selectedIndex) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToSelected(animate: true));
-    }
-  }
-
-  @override
-  void dispose() {
-    _scrollController.dispose();
-    super.dispose();
-  }
-
-  void _scrollToSelected({bool animate = true}) {
-    if (!_scrollController.hasClients) return;
-    const itemWidth = 72.0;
-    final screenWidth = MediaQuery.of(context).size.width;
-    final targetOffset = (widget.selectedIndex * itemWidth) - (screenWidth / 2) + (itemWidth / 2);
-    final clampedOffset = targetOffset.clamp(0.0, _scrollController.position.maxScrollExtent);
-    if (animate) {
-      _scrollController.animateTo(
-        clampedOffset,
-        duration: const Duration(milliseconds: 280),
-        curve: Curves.easeOutCubic,
+  Widget build(BuildContext context) => GmwfPhoneBottomBar(
+        selectedIndex: widget.selectedIndex,
+        onTabSelected: widget.onTabSelected,
+        titles: widget.titles,
+        icons: widget.icons,
+        activeIcons: widget.activeIcons,
+        labelStyle: (base) => context.urduStyle(style: base),
       );
-    } else {
-      _scrollController.jumpTo(clampedOffset);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    // Theme colours (the user's GMWF / Nexus / Twilight choice, light or dark):
-    // flat surface, a soft brand pill behind the selected icon, no gradient.
-    final c = context.comfort;
-    final bg = c.surface;
-    final borderColor = c.border;
-    final brand = c.brand;
-    final brandSoft = c.brandSoft;
-    final inactiveColor = c.textMuted;
-
-    return Container(
-      decoration: BoxDecoration(
-        color: bg,
-        border: Border(top: BorderSide(color: borderColor)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: SizedBox(
-          height: 62,
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final totalItems = widget.titles.length;
-              final canFitAll = constraints.maxWidth >= (totalItems * 68.0);
-              final itemWidth = canFitAll ? (constraints.maxWidth / totalItems) : 72.0;
-
-              return ListView.builder(
-                controller: _scrollController,
-                scrollDirection: Axis.horizontal,
-                physics: const BouncingScrollPhysics(),
-                itemCount: totalItems,
-                itemBuilder: (context, i) {
-                  final isSelected = widget.selectedIndex == i;
-                  return InkWell(
-                    onTap: () {
-                      HapticFeedback.selectionClick();
-                      widget.onTabSelected(i);
-                    },
-                    borderRadius: BorderRadius.circular(12),
-                    child: Container(
-                      width: itemWidth,
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          AnimatedContainer(
-                            duration: const Duration(milliseconds: 200),
-                            curve: Curves.easeOutCubic,
-                            height: 30,
-                            width: 56,
-                            decoration: BoxDecoration(
-                              color: isSelected ? brandSoft : Colors.transparent,
-                              borderRadius: BorderRadius.circular(15),
-                            ),
-                            child: Icon(
-                              isSelected ? widget.activeIcons[i] : widget.icons[i],
-                              size: 20,
-                              color: isSelected ? brand : inactiveColor,
-                            ),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            widget.titles[i],
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: context.urduStyle(
-                              style: TextStyle(
-                                color: isSelected ? brand : inactiveColor,
-                                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                                fontSize: 11,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                },
-              );
-            },
-          ),
-        ),
-      ),
-    );
-  }
 }

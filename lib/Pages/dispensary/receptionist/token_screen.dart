@@ -31,6 +31,8 @@ import 'package:gmwf/services/staff_patient_link_service.dart';
 import 'package:gmwf/services/cloud_messaging_service.dart';
 import 'package:gmwf/design/design_system.dart';
 import 'package:gmwf/utils/branch_labels.dart';
+import 'package:gmwf/services/family_fix.dart';
+import 'package:gmwf/pages/dispensary/widgets/family_fix_dialog.dart';
 
 class TokenScreen extends StatefulWidget {
   final String branchId;
@@ -3563,6 +3565,26 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                                 constraints: const BoxConstraints(),
                                 onPressed: _requestEditPatient,
                               ),
+                              const SizedBox(width: 8),
+                              // Fix the whole family (user, 2026-12-09): who holds the CNIC,
+                              // children, names / dates, remove a person — sent for approval.
+                              Builder(builder: (_) {
+                                final fam = FamilyFix.familyOf(_patientData!, _patientData!['patientId']);
+                                if (fam.length != 13) return const SizedBox.shrink();
+                                final issues = familyFixProblems(fam);
+                                return TextButton.icon(
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: issues.isEmpty ? c.textSecondary : c.warning,
+                                    visualDensity: VisualDensity.compact,
+                                  ),
+                                  onPressed: () async {
+                                    final sent = await showFamilyFixDialog(context, cnic: fam, branchId: widget.branchId);
+                                    if (sent && mounted) setState(() {});
+                                  },
+                                  icon: Icon(issues.isEmpty ? Icons.family_restroom_rounded : Icons.report_problem_rounded, size: 18),
+                                  label: Text(issues.isEmpty ? 'Fix family' : 'Fix family (${issues.length})'),
+                                );
+                              }),
                             ],
                           ),
                           const SizedBox(height: 10),

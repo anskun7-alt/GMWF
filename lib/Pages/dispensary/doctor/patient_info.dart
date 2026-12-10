@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:hive/hive.dart';
 import 'package:gmwf/design/components/flushbar_compat.dart';
 import '../../../services/local_storage_service.dart';
+import '../../../services/token_patient_rules.dart';
 import '../../../services/staff_patient_link_service.dart';
 import '../../../services/vitals_temp_unit.dart';
 import '../../../realtime/realtime_manager.dart';
@@ -888,7 +889,11 @@ class PatientInfo extends StatelessWidget {
     final recWeight = recVitals['weight'];
 
     final pId = (patient['patientId'] ?? '').toString().trim();
-    final localPatient = pId.isNotEmpty ? LocalStorageService.getLocalPatient(pId) : null;
+    // The record found by the token's id only when it is the token's person (on some PCs
+    // that id holds another family member, 2026-12-09); else the token's own details.
+    final localPatient = pId.isNotEmpty
+        ? TokenPatientRules.recordFor(LocalStorageService.getLocalPatient(pId), patient)
+        : null;
     final resolvedCanonicalName = LocalStorageService.resolveCanonicalPatientName(localPatient ?? patient);
     final patientName = (resolvedCanonicalName.isNotEmpty
             ? resolvedCanonicalName

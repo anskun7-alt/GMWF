@@ -3801,19 +3801,47 @@ class _UsersScreenState extends State<UsersScreen>
     final families = <String, List<Map<String, dynamic>>>{};
     final adultsWithoutChildren = <Map<String, dynamic>>[];
 
+    // Families are matched on the CNIC's DIGITS (user, 2026-12-09: families with an adult
+    // showed as "Unknown"): an adult saved "42301-3924331-4" and children saved under
+    // "4230139243314" are one family. Adult / child is the app's one rule
+    // (isChildPatientRecord), not a bare `isAdult == true`.
+    String digits(Object? v) => (v ?? '').toString().replaceAll(RegExp(r'\D'), '');
+    String familyOf(Map<String, dynamic> d) {
+      final g = digits(d['guardianCnic']);
+      if (g.length == 13) return g;
+      final pid = (d['patientId'] ?? d['id'] ?? '').toString();
+      if (pid.contains('_child_')) {
+        final fromId = digits(pid.split('_child_').first);
+        if (fromId.length == 13) return fromId;
+      }
+      return '';
+    }
+
     for (final data in list) {
-      if (data['isAdult'] == true) {
-        final cnic = data['cnic'] as String? ?? '';
-        if (cnic.isNotEmpty) cnicToGuardian[cnic] = data;
+      if (!LocalStorageService.isChildPatientRecord(data)) {
+        final cnic = digits(data['cnic'] ?? data['patientCnic']);
+        if (cnic.length == 13) cnicToGuardian.putIfAbsent(cnic, () => data);
         adultsWithoutChildren.add(data);
       } else {
-        final guardianCnic = data['guardianCnic'] as String? ?? 'Unknown';
-        families.putIfAbsent(guardianCnic, () => []);
-        families[guardianCnic]!.add(data);
+        final family = familyOf(data);
+        families.putIfAbsent(family, () => []).add(data);
       }
     }
     for (final gc in families.keys) {
-      adultsWithoutChildren.removeWhere((a) => a['cnic'] == gc);
+      adultsWithoutChildren.removeWhere((a) => digits(a['cnic'] ?? a['patientCnic']) == gc);
+    }
+
+    // The family's heading: the adult's name; with no adult record on this PC, the
+    // guardian name the children carry; else plainly that the adult is not here.
+    String familyTitle(String key, List<Map<String, dynamic>> kids) {
+      final g = cnicToGuardian[key];
+      if (g != null) return _patientName(g);
+      for (final k in kids) {
+        final n = (k['guardianName'] ?? '').toString().trim();
+        if (LocalStorageService.isValidPatientNameValue(n)) return '$n (adult not on this PC)';
+      }
+      if (key.isEmpty) return 'Children with no guardian CNIC';
+      return 'Adult not on this PC · ${key.substring(0, 5)}-${key.substring(5, 12)}-${key.substring(12)}';
     }
 
     String famBranch(Map<String, dynamic> d) {
@@ -3951,7 +3979,7 @@ class _UsersScreenState extends State<UsersScreen>
         final entry = familyList[i];
         return group(
           icon: GIcons.guardian,
-          title: (cnicToGuardian[entry.key]?['name'] ?? 'Unknown').toString(),
+          title: familyTitle(entry.key, entry.value),
           subtitle: '${entry.value.length} child${entry.value.length != 1 ? 'ren' : ''}',
           members: [?cnicToGuardian[entry.key], ...entry.value],
           rows: [

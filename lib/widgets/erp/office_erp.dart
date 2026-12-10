@@ -368,7 +368,8 @@ class OfficeErpPage extends StatelessWidget {
                   if (breadcrumbs.isNotEmpty)
                     Text(breadcrumbs.join('  ›  '), style: GText.caption(c.textMuted).copyWith(fontSize: 11)),
                   Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
-                    Text(title, style: GText.h3(c.textPrimary)),
+                    // A long title on a phone shortens with "…" instead of running out.
+                    Flexible(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.h3(c.textPrimary))),
                     if (subtitle != null && !narrow) ...[
                       const SizedBox(width: Gsp.sp3),
                       Flexible(child: Text(subtitle!, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.caption(c.textMuted))),
@@ -911,6 +912,14 @@ class OfficeErpCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.comfort;
     final body = Padding(padding: padding, child: child);
+    // Phones: the buttons go on their own line under the title (beside it
+    // they ran out of the card at 400 px). Screen width, not a LayoutBuilder,
+    // so cards inside IntrinsicHeight keep working.
+    final stackActions = actions.isNotEmpty && MediaQuery.sizeOf(context).width < OfficeErp.phoneWidth;
+    final titleBlock = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+      if (title != null) Text(title!, style: GText.body1Bold(c.textPrimary)),
+      if (subtitle != null) Text(subtitle!, style: GText.caption(c.textMuted)),
+    ]);
     return Container(
       decoration: BoxDecoration(color: c.surface, borderRadius: OfficeErp.radius, border: Border.all(color: c.border)),
       clipBehavior: Clip.antiAlias,
@@ -918,15 +927,15 @@ class OfficeErpCard extends StatelessWidget {
         if (title != null || actions.isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(Gsp.sp4, Gsp.sp3, Gsp.sp3, Gsp.sp3),
-            child: Row(children: [
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                  if (title != null) Text(title!, style: GText.body1Bold(c.textPrimary)),
-                  if (subtitle != null) Text(subtitle!, style: GText.caption(c.textMuted)),
-                ]),
-              ),
-              ...actions,
-            ]),
+            child: stackActions
+                ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+                    if (title != null || subtitle != null) ...[titleBlock, const SizedBox(height: Gsp.sp2)],
+                    Wrap(spacing: Gsp.sp2, runSpacing: Gsp.sp2, children: actions),
+                  ])
+                : Row(children: [
+                    Expanded(child: titleBlock),
+                    ...actions,
+                  ]),
           ),
         if (toolbar != null) ...[
           if (title != null || actions.isNotEmpty) Divider(height: 1, color: c.border),

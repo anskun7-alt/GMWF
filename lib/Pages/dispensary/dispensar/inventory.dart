@@ -22,6 +22,9 @@ import '../widgets/medicine_icon_badge.dart';
 import '../widgets/batch_tools_dialogs.dart';
 import '../widgets/expiry_month_picker.dart';
 import 'package:gmwf/services/stock/batch_merge.dart';
+import 'package:gmwf/services/stock/stock_add_approval.dart';
+import 'package:gmwf/services/stock/medicine_name_gate.dart';
+import 'package:gmwf/services/branch_desk_settings.dart';
 import 'package:gmwf/services/stock/nebulization_kit.dart';
 import 'package:gmwf/pages/request.dart';
 import 'package:gmwf/services/local_storage_service.dart';
@@ -239,6 +242,11 @@ class _InventoryPageState extends State<InventoryPage>
 
   static const _editRequestTypes = {'edit_medicine', 'delete_medicine', BatchMerge.requestType};
 
+  /// Requests listed here: edits, deletes, merges, and new stock that waits for approval
+  /// (branch setting "New stock needs approval", 2026-12-09).
+  static bool _isStockRequest(Map<String, dynamic> data) =>
+      _editRequestTypes.contains(data['requestType']?.toString() ?? '') || StockAddApproval.isOurs(data);
+
   late final TabController _tabCtrl;
   final _searchCtrl = TextEditingController();
   Timer? _searchDebounce;
@@ -409,6 +417,8 @@ class _InventoryPageState extends State<InventoryPage>
     CampSessionService.activeCampNotifier.addListener(_onActiveCampChanged);
     RealtimeManager.isLanHealthyNotifier.addListener(_onLanHealthChanged);
     ProformaBranchAccess.revision.addListener(_onProformaAccessChanged);
+    // "Dispenser sees medicine names" switched at HQ: names / barcodes change at once.
+    BranchDeskSettings.revision.addListener(_onDeskSettingsChanged);
 
     _initSync();
     if (!_isAllBranchesMode && initBranch.contains('karachi')) {
@@ -533,6 +543,52 @@ class _InventoryPageState extends State<InventoryPage>
 
   /// Strictly follows the branch passed by the top-bar branch selector (never silently
   /// substitutes another branch's data when a specific branch is selected).
+  // ── Medicine names for the dispenser (user, 2026-12-09) ─────────────────────
+  /// Whether this user sees barcodes instead of names for a row: the rule of the row's own
+  /// branch / camp (HQ / the Chairman set it in Branches management › Medicines).
+  bool _hideFor(Map b) {
+    final pool = StockPool.fromKey(b['pool']?.toString());
+    if (pool != null) return MedicineNameGate.hidesNames(pool.branch, camp: pool.camp);
+    final branch = _isAllBranchesMode ? (b['branchId'] ?? _effectiveBranchId).toString() : _effectiveBranchId;
+    final camp = (b['campId'] ?? b['dispensaryId'] ?? _selectedCampFilter)?.toString();
+    return MedicineNameGate.hidesNames(branch, camp: camp);
+  }
+
+  /// What the screen shows for a medicine: its name, or its barcode (TAB-001) while names
+  /// are hidden. Display only: records, logs and requests keep the real name.
+  String _shownName(Map b, {String? name}) =>
+      MedicineNameGate.labelOf(b, hide: _hideFor(b), name: name ?? (b['name'] ?? b['formula'] ?? '').toString());
+
+  /// The medicine of an activity-log line: its name, or its barcode while names are hidden
+  /// (looked up by name when the line carries no barcode).
+  String _logShownName(Map data, String title, String type) {
+    if (!_hideFor(data)) return title;
+    final details = data['details'];
+    final code = [
+      data['barcode'],
+      data['medicineCode'],
+      data['rollNo'],
+      if (details is Map) details['barcode'],
+    ].map((v) => (v ?? '').toString().trim()).firstWhere(
+          (v) => MasterProformaService.normalizeProformaBarcode(v) != null,
+          orElse: () => '',
+        );
+    if (code.isNotEmpty) return MedicineNameGate.label(hide: true, name: title, barcode: code, type: type);
+    final pool = StockPool.fromKey(data['pool']?.toString());
+    return MedicineNameGate.labelByName(
+      hide: true,
+      name: title,
+      branchId: pool?.branch ?? (data['branchId'] ?? _effectiveBranchId).toString(),
+      camp: pool?.camp ?? (data['campId'] ?? data['dispensaryId'])?.toString(),
+      type: type,
+    );
+  }
+
+  void _onDeskSettingsChanged() {
+    if (!mounted) return;
+    setState(_processData);
+  }
+
   String get _effectiveBranchId {
     final b = _scopedBranchId.trim().toLowerCase();
     if (b.isEmpty || b == 'all' || b == 'global' || b == 'unknown') return 'all';
@@ -781,6 +837,7 @@ class _InventoryPageState extends State<InventoryPage>
     CampSessionService.activeCampNotifier.removeListener(_onActiveCampChanged);
     RealtimeManager.isLanHealthyNotifier.removeListener(_onLanHealthChanged);
     ProformaBranchAccess.revision.removeListener(_onProformaAccessChanged);
+    BranchDeskSettings.revision.removeListener(_onDeskSettingsChanged);
     try {
       _stockListenable?.removeListener(_debouncedLoadDataFromHive);
       _stockListenable = null;
@@ -923,13 +980,16 @@ class _InventoryPageState extends State<InventoryPage>
         return false;
       }
 
-      final name = b['name'].toString().toLowerCase();
-      final formula = (b['formula'] ?? '').toString().toLowerCase();
+      // While names are hidden a typed NAME finds nothing (barcodes still do).
+      final nameHidden = MedicineNameGate.isHidden(b, hide: _hideFor(b));
+      final name = nameHidden ? '' : b['name'].toString().toLowerCase();
+      final formula = nameHidden ? '' : (b['formula'] ?? '').toString().toLowerCase();
       final barcode = (b['barcode'] ?? b['code'] ?? '').toString().toLowerCase();
       final packBarcode = (b['packBarcode'] ?? '').toString().toLowerCase();
       final type = b['type'];
       final query = _searchCtrl.text.trim().toLowerCase();
-      return (name.contains(query) || formula.contains(query) || barcode.contains(query) || packBarcode.contains(query) || MasterProformaService.barcodeMatchesQuery(barcode, query)) &&
+      final byName = query.isEmpty || (!nameHidden && (name.contains(query) || formula.contains(query)));
+      return (byName || barcode.contains(query) || packBarcode.contains(query) || MasterProformaService.barcodeMatchesQuery(barcode, query)) &&
           (_filterType == 'All' || type == _filterType);
     }).toList();
 
@@ -942,6 +1002,7 @@ class _InventoryPageState extends State<InventoryPage>
         if (_filterMissingBarcodeOnly && !_isBatchMissingOfficialBarcode(b, officialBarcodes)) {
           return false;
         }
+        if (MedicineNameGate.isHidden(b, hide: _hideFor(b))) return false;
         final name = b['name'].toString().toLowerCase();
         final formula = (b['formula'] ?? '').toString().toLowerCase();
         final type = b['type'];
@@ -1875,7 +1936,7 @@ class _InventoryPageState extends State<InventoryPage>
 
     final reason = await _askRemovalReason(
       count: 1,
-      scope: '${batchData['name']} (${batchData['type'] ?? '—'} ${batchData['dose'] ?? ''}) · '
+      scope: '${_shownName(batchData)} (${batchData['type'] ?? '—'} ${batchData['dose'] ?? ''}) · '
           'Qty ${batchData['quantity'] ?? 0} · ${_getBranchName()}',
     );
     if (reason == null || !mounted) return;
@@ -1897,7 +1958,7 @@ class _InventoryPageState extends State<InventoryPage>
             content: Text(
               res.hasErrors
                   ? '⚠️ Removed ${res.localRemoved}, error: ${res.errors.first}'
-                  : '✅ "${batchData['name']}" removed and logged.',
+                  : '✅ "${_shownName(batchData)}" removed and logged.',
             ),
             backgroundColor: res.hasErrors ? context.comfort.warning : context.comfort.success,
             duration: const Duration(seconds: 4),
@@ -2671,7 +2732,7 @@ class _InventoryPageState extends State<InventoryPage>
     }).toList()
       ..sort((a, b) => (_logTime(b) ?? DateTime(2000)).compareTo(_logTime(a) ?? DateTime(2000)));
 
-    final title = (rows.first['name'] ?? 'Medicine').toString();
+    final title = _shownName(rows.first, name: (rows.first['name'] ?? 'Medicine').toString());
     final total = batches.fold<double>(0, (s, b) => s + (StockReader.qty(b) > 0 ? StockReader.qty(b) : 0));
     String f(num v) => v == v.roundToDouble() ? NumberFormat('#,###').format(v) : v.toStringAsFixed(1);
     String day(DateTime? t) => t == null ? '—' : DateFormat('dd-MM-yyyy').format(t.toLocal());
@@ -2834,7 +2895,7 @@ class _InventoryPageState extends State<InventoryPage>
                           padding: const EdgeInsets.only(right: 6),
                           child: Tooltip(message: 'Given out next', child: Icon(Icons.arrow_right_alt_rounded, size: 16, color: c.warning)),
                         ),
-                      Expanded(child: txt((b['name'] ?? '—').toString())),
+                      Expanded(child: txt(_shownName(b, name: (b['name'] ?? '—').toString()))),
                     ])
                   ),
                   (3, txt([(b['type'] ?? '').toString(), (b['dose'] ?? '').toString()].where((s) => s.trim().isNotEmpty).join(' · '))),
@@ -5190,8 +5251,10 @@ class _InventoryPageState extends State<InventoryPage>
       final type = (b['type'] ?? '').toString().trim();
       final rawName = (b['name'] ?? '').toString().trim();
       final rawFormula = (b['formula'] ?? '').toString().trim();
+      final nameHidden = MedicineNameGate.isHidden(b, hide: _hideFor(b));
+      final shownName = nameHidden ? _shownName(b) : rawName;
       final showFormulaSubtitle =
-          rawFormula.isNotEmpty && rawFormula.toLowerCase() != rawName.toLowerCase();
+          !nameHidden && rawFormula.isNotEmpty && rawFormula.toLowerCase() != rawName.toLowerCase();
       final barcode = (b['barcode'] ?? b['rollNo'] ?? '').toString().trim();
       final itemCode = (b['code'] ?? b['itemCode'] ?? '').toString().trim();
       final packBarcode = (b['packBarcode'] ?? '').toString().trim();
@@ -5333,7 +5396,7 @@ class _InventoryPageState extends State<InventoryPage>
                               style: TextStyle(fontSize: 13, color: c.textPrimary),
                               children: [
                                 TextSpan(
-                                  text: rawName,
+                                  text: shownName,
                                   style: TextStyle(
                                     fontWeight: FontWeight.w700,
                                     color: isWarning ? c.danger : c.textPrimary,
@@ -5656,7 +5719,7 @@ class _InventoryPageState extends State<InventoryPage>
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          '${i + 1}. ${b['name']}',
+                          '${i + 1}. ${_shownName(b)}',
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -5922,12 +5985,7 @@ class _InventoryPageState extends State<InventoryPage>
           }
           var docs = snap.data?.docs ?? [];
 
-          docs = docs.where((d) {
-            final t =
-                (d.data() as Map<String, dynamic>)['requestType']?.toString() ??
-                    '';
-            return _editRequestTypes.contains(t);
-          }).toList();
+          docs = docs.where((d) => _isStockRequest(d.data() as Map<String, dynamic>)).toList();
 
           if (docs.isEmpty) {
             return _emptyState(
@@ -6036,7 +6094,7 @@ class _InventoryPageState extends State<InventoryPage>
             if (_logFilter != 'all' && _logGroup((e['action'] ?? '').toString()) != _logFilter) return false;
             if (q.isEmpty) return true;
             final v = _logView(e);
-            return '${v.title} ${v.person} ${v.detail ?? ''} ${e['reason'] ?? ''} ${e['serial'] ?? ''}'
+            return '${_logShownName(e, v.title, v.type)} ${v.person} ${v.detail ?? ''} ${e['reason'] ?? ''} ${e['serial'] ?? ''}'
                 .toLowerCase()
                 .contains(q);
           }).toList()
@@ -6124,7 +6182,7 @@ class _InventoryPageState extends State<InventoryPage>
     final action = (data['action'] ?? '').toString();
     final view = _logView(data);
     final group = view.group;
-    final medicineName = view.title;
+    final medicineName = _logShownName(data, view.title, view.type);
     final medicineType = view.type;
     final dose = view.dose;
     final performedBy = view.person;
@@ -6300,12 +6358,7 @@ class _InventoryPageState extends State<InventoryPage>
           }
           var docs = snap.data?.docs ?? [];
 
-          docs = docs.where((d) {
-            final t =
-                (d.data() as Map<String, dynamic>)['requestType']?.toString() ??
-                    '';
-            return _editRequestTypes.contains(t);
-          }).toList();
+          docs = docs.where((d) => _isStockRequest(d.data() as Map<String, dynamic>)).toList();
 
           if (docs.isEmpty) {
             return _emptyState(
@@ -6422,18 +6475,21 @@ class _InventoryPageState extends State<InventoryPage>
       'edit_medicine' => c.infoBg,
       'delete_medicine' => c.dangerBg,
       BatchMerge.requestType => c.warningBg,
+      StockAddApproval.requestType => c.successBg,
       _ => c.surfaceSunken,
     };
     Color badgeFg = switch (requestType) {
       'edit_medicine' => c.info,
       'delete_medicine' => c.danger,
       BatchMerge.requestType => c.warning,
+      StockAddApproval.requestType => c.success,
       _ => c.textSecondary,
     };
     String typeLabel = switch (requestType) {
       'edit_medicine' => 'EDIT MEDICINE',
       'delete_medicine' => 'DELETE MEDICINE',
       BatchMerge.requestType => 'MERGE BATCHES',
+      StockAddApproval.requestType => 'NEW STOCK',
       _ => requestType.replaceAll('_', ' ').toUpperCase(),
     };
 
@@ -6461,6 +6517,7 @@ class _InventoryPageState extends State<InventoryPage>
                   'edit_medicine' => 'Edit Medicine Request',
                   'delete_medicine' => 'Delete Medicine Request',
                   BatchMerge.requestType => 'Merge Batches Request',
+                  StockAddApproval.requestType => 'New Stock Request',
                   _ => 'Inventory Request',
                 },
                 style: TextStyle(
@@ -6693,6 +6750,11 @@ class _InventoryPageState extends State<InventoryPage>
           // Two once-only movements made from the request id (approving twice, or on the
           // Requests screen too, moves the stock once). Throws when it cannot be done.
           await BatchMerge.applyRequest({...data, 'requestId': docId}, approvedBy: reviewerName);
+          _loadDataFromHive();
+        } else if (StockAddApproval.isOurs(data)) {
+          // New stock that waited for approval: one once-only movement per line, made
+          // from the request id (approving here and on the Requests screen adds it once).
+          await StockAddApproval.applyRequest({...data, 'requestId': docId}, approvedBy: reviewerName);
           _loadDataFromHive();
         } else if (requestType == 'register_medicine') {
           final itemsToUse = _safeItemList(data['draftItems']).isNotEmpty
@@ -7014,6 +7076,16 @@ class _InventoryPageState extends State<InventoryPage>
       if (key == 'barcode' && v != null && v.toString().isNotEmpty) {
         return MasterProformaService.displayBarcodeFor(v.toString(), type: m['type']?.toString());
       }
+      if (key == 'name' && v != null && v.toString().isNotEmpty) {
+        return _shownName({
+          ...m,
+          'barcode': m['barcode'] ?? proposedData['barcode'] ?? originalData['barcode'],
+          'type': m['type'] ?? proposedData['type'] ?? originalData['type'],
+          'pool': m['pool'] ?? data['pool'],
+          'campId': m['campId'] ?? data['campId'],
+          'branchId': m['branchId'] ?? data['branchId'],
+        }, name: v.toString());
+      }
       return v?.toString() ?? '—';
     }
 
@@ -7171,7 +7243,7 @@ class _InventoryPageState extends State<InventoryPage>
           final campId = (m['dispensaryId'] ?? m['campId'] ?? 'all').toString();
           final campLabel = CampSessionService.getCampLabel(campId);
           return DataRow(cells: [
-            DataCell(Text(m['name']?.toString() ?? '—',
+            DataCell(Text(_shownName(m, name: m['name']?.toString() ?? '—'),
                 style: const TextStyle(
                     fontWeight: FontWeight.w600, fontSize: 12))),
             DataCell(Row(children: [
@@ -7212,7 +7284,7 @@ class _InventoryPageState extends State<InventoryPage>
   Widget _itemsCompact(List<Map<String, dynamic>> items) {
     return Column(
       children: items.map((m) {
-        final name = m['name']?.toString() ?? '—';
+        final name = _shownName(m, name: m['name']?.toString() ?? '—');
         final type = m['type']?.toString() ?? '';
         final dose = (m['dose']?.toString().isNotEmpty == true)
             ? ' · ${m['dose']}'

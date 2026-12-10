@@ -116,9 +116,12 @@ class ServerNav {
 
     return [
       const GNavItem.section('Today'),
-      item(ServerSection.overview),
-      item(ServerSection.desks, badge: deskCount > 0 ? deskCount : null),
-      item(ServerSection.attendance),
+      // User, 2026-12-09: these three as boxes side by side; their pages open below.
+      GNavItem.tiles('today', [
+        item(ServerSection.overview),
+        item(ServerSection.desks, badge: deskCount > 0 ? deskCount : null),
+        item(ServerSection.attendance),
+      ]),
       const GNavItem.section('Server'),
       item(ServerSection.network),
       item(ServerSection.records),

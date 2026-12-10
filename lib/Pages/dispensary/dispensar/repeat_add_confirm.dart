@@ -45,11 +45,14 @@ class RepeatAddConfirm {
   }
 
   /// True = go ahead (nothing repeats, or the user chose to add again).
+  /// [shownName] = what the screen shows for a medicine (its barcode while the branch /
+  /// camp hides names from the dispenser); matching always uses the real name.
   static Future<bool> check(
     BuildContext context,
     List<PendingAdd> adds, {
     required String branchId,
     String camp = '',
+    String Function(PendingAdd add)? shownName,
   }) async {
     final hits = find(adds, branchId: branchId, camp: camp);
     if (hits.isEmpty) return true;
@@ -83,7 +86,7 @@ class RepeatAddConfirm {
                     ),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(
-                        [a.name, a.type, a.dose].where((s) => s.trim().isNotEmpty).join(' · '),
+                        [shownName?.call(a) ?? a.name, a.type, a.dose].where((s) => s.trim().isNotEmpty).join(' · '),
                         style: TextStyle(color: c.textPrimary, fontWeight: FontWeight.w700, fontSize: 13),
                       ),
                       const SizedBox(height: 3),

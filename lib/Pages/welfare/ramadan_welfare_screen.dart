@@ -19,6 +19,7 @@ import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf/widgets/gmwf_select.dart';
+import 'package:gmwf/widgets/gmwf_pickers.dart' show DayFirstDateInputFormatter, GmwfDates;
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:gmwf/widgets/erp/office_erp.dart';
 import 'package:gmwf/pages/home/home_module_host.dart';
@@ -33,8 +34,18 @@ import '../../services/ramadan_welfare_service.dart';
 import '../../services/ramadan_year.dart';
 import '../../services/card_photo_reader.dart';
 import 'card_live_camera.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart' show confirmGmwf;
+import 'package:gmwf/widgets/photo_viewer.dart' show GmwfPhotoViewer;
+import 'package:intl/intl.dart' show DateFormat;
+import '../../services/image_upload_service.dart' show ImageUploadService;
+import 'package:gmwf/widgets/gmwf_notify.dart' show GmwfNotify;
 import 'package:file_picker/file_picker.dart';
 import 'package:image_picker/image_picker.dart' show ImagePicker, ImageSource;
+
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'ramadan_bulk_import_page.dart' show openRamadanBulkImport;
+
+part 'ramadan_handover_tab.dart';
 
 class RamadanWelfareScreen extends StatefulWidget {
   final String branchId;
@@ -56,8 +67,40 @@ class _RamadanWelfareScreenState extends State<RamadanWelfareScreen> {
   final _nameCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
   final _notesCtrl = TextEditingController();
+  final _fatherCtrl = TextEditingController();
+  final _dobCtrl = TextEditingController();
+  final _cnicFocus = FocusNode();
   final _nameFocus = FocusNode();
   final _phoneFocus = FocusNode();
+
+  /// Camera kept open on the entry page, reading card after card (user,
+  /// 2026-12-09). Remembered on this PC.
+  late bool _cameraOn = _savedCameraOn();
+  int _readAgain = 0; // changes = the camera may give the same card again
+  int _savedHere = 0; // entries saved on this screen since it was opened
+  bool _fromCard = false; // the form holds what the camera / scanner read
+  bool _phoneFromCopy = false; // the phone was read from the copy: ask to confirm
+  String _readWarning = ''; // the copy was hard to read / written over (amber note)
+  static const _cameraOnKey = 'ramadan_entry_camera_on';
+  static bool get _cameraPossible => CardPhotoReader.isAvailable || CardPhotoReader.isPhone;
+
+  static bool _savedCameraOn() {
+    try {
+      if (_cameraPossible && Hive.isBoxOpen('app_settings')) return Hive.box('app_settings').get(_cameraOnKey) == true;
+    } catch (e, st) {
+      logQuiet(e, st, 'ramadan_welfare_screen#camera_on_read');
+    }
+    return false;
+  }
+
+  void _setCameraOn(bool on) {
+    setState(() => _cameraOn = on);
+    try {
+      if (Hive.isBoxOpen('app_settings')) Hive.box('app_settings').put(_cameraOnKey, on);
+    } catch (e, st) {
+      logQuiet(e, st, 'ramadan_welfare_screen#camera_on_save');
+    }
+  }
   final int _familyMembers = 1;
 
   /// Ramadan (Hijri year) the whole screen shows and new entries are saved
@@ -119,6 +162,9 @@ class _RamadanWelfareScreenState extends State<RamadanWelfareScreen> {
     _nameCtrl.dispose();
     _phoneCtrl.dispose();
     _notesCtrl.dispose();
+    _fatherCtrl.dispose();
+    _dobCtrl.dispose();
+    _cnicFocus.dispose();
     _nameFocus.dispose();
     _phoneFocus.dispose();
     _searchCtrl.dispose();
@@ -144,6 +190,19 @@ class _RamadanWelfareScreenState extends State<RamadanWelfareScreen> {
     } else if (_duplicateData != null) {
       if (mounted) setState(() => _duplicateData = null);
     }
+    // The camera panel pauses while a full CNIC is in the form: rebuild only
+    // when that changes (not on every key).
+    final paused = _cameraPaused;
+    if (paused != _shownPaused && mounted) setState(() => _shownPaused = paused);
+  }
+
+  bool _shownPaused = false;
+
+  /// A camera read arriving while the form holds another card (typed by hand
+  /// while the still was being read) is dropped; "Read again" gets it back.
+  void _onCameraRead(CnicParsedResult r) {
+    if (_cameraPaused) return;
+    _applyRead(r);
   }
 
   void _showToast(String msg, Color color, {bool floating = false}) {
@@ -167,54 +226,121 @@ class _RamadanWelfareScreenState extends State<RamadanWelfareScreen> {
       builder: (ctx) => const _CnicScanDialog(),
     );
     if (parsed == null || !mounted) return;
-    // Everything read from the card is shown first; the user checks / corrects
-    // it and only then is it put into the form (user, 2026-12-03).
-    final ok = await showDialog<CnicParsedResult>(
-      context: context,
-      builder: (ctx) => _CnicConfirmDialog(read: parsed),
-    );
-    if (ok == null || !mounted) return;
+    // Straight into the form (user, 2026-12-09: thousands of cards, no extra
+    // "check the details" box each time). The form fields are the check:
+    // everything read can be corrected there before Enter saves it.
+    _applyRead(parsed);
+  }
+
+  /// Puts what was read from a card into the form (any earlier, unsaved
+  /// details are replaced) and puts the cursor where typing is needed next.
+  void _applyRead(CnicParsedResult r) {
+    if (!mounted) return;
+    final cnic = CnicParserUtil.normalizeCnic(CnicParserUtil.toAsciiDigits(r.cnic));
+    var name = r.name.trim();
+    var urdu = r.nameUrdu.trim();
+    if (name.isEmpty && urdu.isNotEmpty) {
+      name = urdu;
+      urdu = '';
+    }
     setState(() {
-      _cnicCtrl.text = ok.cnic;
-      _nameCtrl.text = ok.name;
-      _cardCnic = ok.cnic;
-      _cardFatherName = ok.fatherName;
-      _cardNameUrdu = ok.nameUrdu;
-      _cardDob = ok.dob;
+      _cnicCtrl.text = cnic.length == 13 ? CnicParserUtil.formatCnic(cnic) : r.cnic;
+      _nameCtrl.text = CnicParserUtil.hasUrdu(name) ? name : name.toUpperCase();
+      _fatherCtrl.text = r.fatherName.trim();
+      _dobCtrl.text = RegExp(r'^\d{2}-\d{2}-\d{4}$').hasMatch(r.dob.trim()) ? r.dob.trim() : '';
+      // A number written on the copy (sometimes by hand) is filled in but
+      // marked: the person confirms it before Enter.
+      // The camera picks the number seen most often over its stills; a
+      // scanner / photo read looks in the text itself.
+      final mobile = r.phone.isNotEmpty
+          ? MobileRead(phone: r.phone, problem: r.phoneProblem)
+          : CnicParserUtil.readMobile(r.rawText);
+      _phoneCtrl.text = mobile.phone;
+      _phoneFromCopy = mobile.phone.isNotEmpty;
+      _readWarning = switch (mobile.problem) {
+        MobileProblem.none => '',
+        MobileProblem.doubtful =>
+          'The phone on the copy was hard to read: some digits were guessed. Read it back to the person before Enter.',
+        MobileProblem.overlap =>
+          'The phone is written over the card details. Check the name and date of birth against the card as well.',
+        MobileProblem.unclear =>
+          'A number starting with 03 is written on the copy but could not be read clearly. Ask the person and type it.',
+        MobileProblem.several =>
+          'More than one number is written on the copy. Ask the person which one is theirs and type it.',
+      };
+      _notesCtrl.clear();
+      _cardCnic = _cnicCtrl.text;
+      _cardNameUrdu = urdu;
+      _fromCard = true;
     });
     _onFieldChanged();
-    if (ok.name.isNotEmpty) {
-      _phoneFocus.requestFocus();
-    } else {
+    if (_duplicateData != null) return; // banner says it; the next card can come
+    if (_nameCtrl.text.isEmpty) {
       _nameFocus.requestFocus();
+    } else {
+      _phoneFocus.requestFocus();
+      // A phone read from the copy is selected: typing the right one replaces it.
+      if (_phoneFromCopy) {
+        _phoneCtrl.selection = TextSelection(baseOffset: 0, extentOffset: _phoneCtrl.text.length);
+      }
     }
   }
 
-  // Extra details confirmed from a card read; saved with the next entry.
+  /// Empties the form (Esc): skip this card and go on with the next one.
+  void _clearEntry() {
+    setState(() {
+      for (final c in [_cnicCtrl, _nameCtrl, _phoneCtrl, _notesCtrl, _fatherCtrl, _dobCtrl]) {
+        c.clear();
+      }
+      _duplicateData = null;
+      _cardCnic = '';
+      _cardNameUrdu = '';
+      _fromCard = false;
+      _phoneFromCopy = false;
+      _readWarning = '';
+      _readAgain++; // the camera may read the same card again
+    });
+    _cnicFocus.requestFocus();
+  }
+
+  /// The camera waits while the form holds a card that can still be saved.
+  bool get _cameraPaused =>
+      CnicParserUtil.normalizeCnic(_cnicCtrl.text).length == 13 && _duplicateData == null && !_isSaving;
+
+  // The Urdu name read from a card (the form shows one name); saved with the
+  // next entry while the CNIC is still the one read.
   String _cardCnic = '';
-  String _cardFatherName = '';
   String _cardNameUrdu = '';
-  String _cardDob = '';
 
   bool _cardCnicMatches(String cnic) =>
       _cardCnic.isNotEmpty && CnicParserUtil.normalizeCnic(_cardCnic) == CnicParserUtil.normalizeCnic(cnic);
 
   Future<void> _submitRegistration() async {
+    if (_isSaving) return;
     final cnic = _cnicCtrl.text.trim();
     final name = _nameCtrl.text.trim();
     final phone = _phoneCtrl.text.trim();
+    final father = _fatherCtrl.text.trim();
+    final dob = _dobCtrl.text.trim();
 
     if (cnic.length < 13) {
       _showError('Please enter a valid 13-digit CNIC number.');
+      _cnicFocus.requestFocus();
       return;
     }
     if (name.isEmpty) {
       _showError('Please enter the beneficiary full name.');
+      _nameFocus.requestFocus();
       return;
     }
     final phoneDigits = phone.replaceAll(RegExp(r'[^0-9]'), '');
     if (phoneDigits.length != 11) {
       _showError('Please enter a valid 11-digit mobile phone number (e.g. 03001234567).');
+      _phoneFocus.requestFocus();
+      return;
+    }
+    if (dob.isNotEmpty && GmwfDates.parse(dob) == null) {
+      _showError('Date of birth must be dd-mm-yyyy, or left empty.');
       return;
     }
 
@@ -233,9 +359,7 @@ class _RamadanWelfareScreenState extends State<RamadanWelfareScreen> {
 
     setState(() => _isSaving = true);
     try {
-      final opName = FirebaseAuth.instance.currentUser?.displayName ??
-          FirebaseAuth.instance.currentUser?.email?.split('@').first ??
-          'Office Staff';
+      final opName = _operatorName();
 
       final res = await RamadanWelfareService.registerBeneficiary(
         cnic: cnic,
@@ -247,27 +371,35 @@ class _RamadanWelfareScreenState extends State<RamadanWelfareScreen> {
         familyMembers: _familyMembers,
         notes: _notesCtrl.text,
         ramadanYear: _year,
-        // Card details only belong to this entry while the CNIC is the read one.
-        fatherName: _cardCnicMatches(cnic) ? _cardFatherName : '',
+        // Father / birth date are form fields now (seen and corrected there);
+        // the Urdu name read from a card only while the CNIC is the read one.
+        fatherName: father,
         nameUrdu: _cardCnicMatches(cnic) ? _cardNameUrdu : '',
-        dateOfBirth: _cardCnicMatches(cnic) ? _cardDob : '',
+        dateOfBirth: dob,
       );
 
       if (mounted) {
         setState(() {
           _isSaving = false;
-          _cnicCtrl.clear();
-          _nameCtrl.clear();
-          _phoneCtrl.clear();
-          _notesCtrl.clear();
+          for (final c in [_cnicCtrl, _nameCtrl, _phoneCtrl, _notesCtrl, _fatherCtrl, _dobCtrl]) {
+            c.clear();
+          }
           _duplicateData = null;
           _cardCnic = '';
-          _cardFatherName = '';
           _cardNameUrdu = '';
-          _cardDob = '';
+          _fromCard = false;
+          _phoneFromCopy = false;
+          _readWarning = '';
+          _savedHere++;
         });
 
-        _showToast('✅ Beneficiary registered! Serial: ${res['serialNo']}', context.comfort.success, floating: true);
+        _showToast(
+            'Saved: $name · Serial ${res['serialNo']}',
+            context.comfort.success,
+            floating: true);
+        // Ready for the next card: the camera reads it by itself, else type /
+        // scan the next CNIC.
+        _cnicFocus.requestFocus();
       }
     } catch (e) {
       if (mounted) {
@@ -278,6 +410,17 @@ class _RamadanWelfareScreenState extends State<RamadanWelfareScreen> {
   }
 
   void _showError(String msg) => _showToast(msg, context.comfort.danger, floating: true);
+
+  static String _operatorName() {
+    try {
+      final u = FirebaseAuth.instance.currentUser;
+      return u?.displayName ?? u?.email?.split('@').first ?? 'Office Staff';
+    } catch (e, st) {
+      // Sign-in service not started (offline start): the save must still work.
+      logQuiet(e, st, 'ramadan_welfare_screen#operator');
+      return 'Office Staff';
+    }
+  }
 
   Future<void> _runLuckyDraw() async {
     final count = _drawCampaign == 'libaas'
@@ -379,6 +522,7 @@ class _RamadanWelfareScreenState extends State<RamadanWelfareScreen> {
         final rationsCount = allRegs.where((r) => r['campaign'] == 'rations' || r['campaign'] == 'both').length;
         final libaasCount = allRegs.where((r) => r['campaign'] == 'libaas' || r['campaign'] == 'both').length;
         final totalWinners = allRegs.where((r) => r['isWinner'] == true).length;
+        final totalGiven = allRegs.where(RamadanWelfareService.isGiven).length;
         final hosted = HomeModuleHost.isModuleRoot(context);
 
         final Widget body;
@@ -387,6 +531,13 @@ class _RamadanWelfareScreenState extends State<RamadanWelfareScreen> {
             body = _buildBeneficiaryVaultTab(allRegs);
           case 2:
             body = _buildLuckyDrawTab(allRegs);
+          case 3:
+            body = _HandoverTab(
+              key: ValueKey('handover_$_year'),
+              branchId: widget.branchId,
+              year: _year,
+              givenHere: totalGiven,
+            );
           default:
             body = _buildDataEntryTab();
         }
@@ -420,9 +571,14 @@ class _RamadanWelfareScreenState extends State<RamadanWelfareScreen> {
                 if (!hosted) const MyTasksButton(),
               ],
               tabs: OfficeErpTabs(
-                labels: const ['Hybrid Data Entry', 'Beneficiary Vault', '1,000 Lucky Draw'],
-                icons: const [Icons.app_registration_rounded, Icons.badge_rounded, Icons.casino_rounded],
-                counts: [null, allRegs.length, null],
+                labels: const ['Hybrid Data Entry', 'Beneficiary Vault', '1,000 Lucky Draw', 'Hand over'],
+                icons: const [
+                  Icons.app_registration_rounded,
+                  Icons.badge_rounded,
+                  Icons.casino_rounded,
+                  Icons.volunteer_activism_rounded,
+                ],
+                counts: [null, allRegs.length, null, totalGiven],
                 selected: _tab,
                 onChanged: (i) => setState(() => _tab = i),
               ),
@@ -430,6 +586,8 @@ class _RamadanWelfareScreenState extends State<RamadanWelfareScreen> {
                 OfficeErpStat(label: 'Rations', value: '$rationsCount', icon: GIcons.groceries, color: c.success),
                 OfficeErpStat(label: 'Libaas', value: '$libaasCount', icon: GIcons.clothes, color: c.info),
                 OfficeErpStat(label: 'Winners', value: '$totalWinners', icon: Icons.emoji_events_rounded, color: c.warning),
+                OfficeErpStat(
+                    label: 'Given (this PC)', value: '$totalGiven', icon: Icons.volunteer_activism_rounded, color: c.brand),
               ]),
               child: body,
             ),
@@ -443,21 +601,88 @@ class _RamadanWelfareScreenState extends State<RamadanWelfareScreen> {
 
   Widget _buildDataEntryTab() {
     return CallbackShortcuts(
-      bindings: {const SingleActivator(LogicalKeyboardKey.f2): _openCnicScan},
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.f2): _openCnicScan,
+        const SingleActivator(LogicalKeyboardKey.escape): _clearEntry,
+      },
       child: _dataEntryBody(),
     );
   }
 
-  Widget _dataEntryBody() {
+  /// The camera panel kept open beside (wide screens) or above the form.
+  Widget _cameraCard() {
     final c = context.comfort;
-    return SingleChildScrollView(
-      child: Align(
-        alignment: AlignmentDirectional.topStart,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 760),
-          child: Column(
+    return OfficeErpCard(
+      expand: false,
+      title: 'Camera: reads card after card',
+      subtitle: 'Front of the card or a copy, any way round. Saved here: $_savedHere',
+      actions: [
+        TextButton.icon(
+          onPressed: () => setState(() => _readAgain++),
+          icon: const Icon(Icons.refresh_rounded, size: 16),
+          label: const Text('Read again'),
+        ),
+        TextButton.icon(
+          onPressed: () => _setCameraOn(false),
+          icon: const Icon(Icons.videocam_off_rounded, size: 16),
+          label: const Text('Turn off'),
+        ),
+      ],
+      padding: const EdgeInsets.all(Gsp.sp3),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          cardLiveCameraPanel(
+            onRead: _onCameraRead,
+            paused: _cameraPaused,
+            readAgainToken: _readAgain,
+          ),
+          const SizedBox(height: Gsp.sp2),
+          Text(
+            'Card read → the form fills → type what is missing (phone) → Enter saves → next card. '
+            'Esc skips a card.',
+            style: GText.caption(c.textMuted),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _dataEntryBody() {
+    return LayoutBuilder(builder: (context, box) {
+      final camera = _cameraOn && _cameraPossible;
+      final side = camera && box.maxWidth >= 1100;
+      final form = _entryColumn(showCameraAbove: camera && !side);
+      return SingleChildScrollView(
+        child: Align(
+          alignment: AlignmentDirectional.topStart,
+          child: side
+              ? ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1260),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: form),
+                      const SizedBox(width: Gsp.sp3),
+                      SizedBox(width: 460, child: _cameraCard()),
+                    ],
+                  ),
+                )
+              : ConstrainedBox(constraints: const BoxConstraints(maxWidth: 760), child: form),
+        ),
+      );
+    });
+  }
+
+  Widget _entryColumn({required bool showCameraAbove}) {
+    final c = context.comfort;
+    return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (showCameraAbove) ...[
+                _cameraCard(),
+                const SizedBox(height: Gsp.sp3),
+              ],
               // Campaign Selector
               OfficeErpCard(
                 expand: false,
@@ -500,7 +725,8 @@ class _RamadanWelfareScreenState extends State<RamadanWelfareScreen> {
                               '[${(_duplicateData!['campaign'] ?? '').toString().toUpperCase()}] '
                               'in ${RamadanYear.label(_year)} '
                               'on ${_duplicateData!['registeredAt']?.toString().split('T').first ?? 'N/A'} '
-                              'by Staff: ${_duplicateData!['operatorName'] ?? 'Unknown'}.',
+                              'by Staff: ${_duplicateData!['operatorName'] ?? 'Unknown'}. '
+                              'Press Esc (or show the next card) to go on.',
                               style: GText.caption(c.textPrimary),
                             ),
                           ],
@@ -518,23 +744,83 @@ class _RamadanWelfareScreenState extends State<RamadanWelfareScreen> {
                     ? 'Saved for ${RamadanYear.label(_year)}'
                     : 'Saved for ${RamadanYear.label(_year)} — not the current Ramadan (${RamadanYear.label(RamadanYear.current())})',
                 actions: [
+                  if (_cameraPossible && !_cameraOn)
+                    OutlinedButton.icon(
+                      onPressed: () => _setCameraOn(true),
+                      icon: const Icon(Icons.videocam_rounded, size: 16),
+                      label: const Text('Keep camera on'),
+                    ),
                   Tooltip(
-                    message: 'Scan the code on the back of the card, or paste it (F2)',
+                    message: 'Scan the code on the back of the card, a photo, or paste it (F2)',
                     child: OutlinedButton.icon(
                       onPressed: _openCnicScan,
                       icon: const Icon(Icons.qr_code_scanner_rounded, size: 16),
-                      label: const Text('Scan / Paste CNIC Barcode'),
+                      label: const Text('Scan (F2)'),
                     ),
                   ),
+                  if (!kIsWeb)
+                    Tooltip(
+                      message: 'Many card photos or a folder of scans at once, for Rations, Libaas or both',
+                      child: OutlinedButton.icon(
+                        onPressed: () => openRamadanBulkImport(
+                          context,
+                          campaign: _selectedCampaign,
+                          ramadanYear: _year,
+                          branchId: widget.branchId,
+                          operatorName: _operatorName(),
+                        ).then((_) {
+                          if (mounted) setState(() {});
+                        }),
+                        icon: const Icon(Icons.photo_library_rounded, size: 16),
+                        label: const Text('Bulk photos'),
+                      ),
+                    ),
                 ],
                 padding: const EdgeInsets.all(Gsp.sp4),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // CNIC Field
+                    if (_fromCard && _cnicCtrl.text.isNotEmpty) ...[
+                      Row(children: [
+                        Icon(GIcons.checkCircle, size: 16, color: c.success),
+                        const SizedBox(width: Gsp.sp2),
+                        Expanded(
+                          child: Text(
+                            _nameCtrl.text.isEmpty
+                                ? 'Read from the card. The name is not readable (Urdu only, or written over): type it, then the phone, then Enter.'
+                                : _phoneFromCopy
+                                    ? 'Read from the card and the copy. Confirm the phone with the person, then Enter.'
+                                    : 'Read from the card. Compare with the card, type the phone, then Enter.',
+                            style: GText.caption(c.success),
+                          ),
+                        ),
+                      ]),
+                      if (_readWarning.isNotEmpty) ...[
+                        const SizedBox(height: Gsp.sp2),
+                        Container(
+                          padding: const EdgeInsets.all(Gsp.sp2),
+                          decoration: BoxDecoration(
+                            color: c.warning.withValues(alpha: 0.10),
+                            borderRadius: OfficeErp.radius,
+                            border: Border.all(color: c.warning.withValues(alpha: 0.6)),
+                          ),
+                          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Icon(GIcons.warning, size: 18, color: c.warning),
+                            const SizedBox(width: Gsp.sp2),
+                            Expanded(child: Text(_readWarning, style: GText.body2Bold(c.warning))),
+                          ]),
+                        ),
+                      ],
+                      const SizedBox(height: Gsp.sp3),
+                    ],
+                    // CNIC Field (Enter → name)
                     TextField(
                       controller: _cnicCtrl,
+                      focusNode: _cnicFocus,
+                      autofocus: !CardPhotoReader.isPhone,
                       keyboardType: TextInputType.number,
+                      textInputAction: TextInputAction.next,
+                      onSubmitted: (_) => _nameFocus.requestFocus(),
                       inputFormatters: [const _AsciiDigitsFormatter(), CNICInputFormatter(), LengthLimitingTextInputFormatter(15)],
                       style: GText.body1Bold(c.textPrimary),
                       decoration: const InputDecoration(
@@ -545,7 +831,7 @@ class _RamadanWelfareScreenState extends State<RamadanWelfareScreen> {
                     ),
                     const SizedBox(height: Gsp.sp3),
 
-                    // Full Name Field
+                    // Full Name Field (Enter → phone)
                     // English or Urdu; the field turns right-to-left for Urdu.
                     _AutoDirField(
                       controller: _nameCtrl,
@@ -555,42 +841,102 @@ class _RamadanWelfareScreenState extends State<RamadanWelfareScreen> {
                       label: 'Full Name (Name on Card) *',
                       hint: 'e.g. MUHAMMAD ZEESHAN / محمد ذیشان',
                       icon: GIcons.profile,
+                      onSubmitted: () => _phoneFocus.requestFocus(),
                     ),
                     const SizedBox(height: Gsp.sp3),
 
-                    // Phone Number Field (Max 11 digits)
+                    // Phone Number Field (Max 11 digits; Enter saves)
                     TextField(
                       controller: _phoneCtrl,
                       focusNode: _phoneFocus,
                       keyboardType: TextInputType.phone,
+                      textInputAction: TextInputAction.done,
+                      onSubmitted: (_) {
+                        if (_duplicateData == null) _submitRegistration();
+                      },
+                      // Typed by the operator: no longer "read from the copy".
+                      onChanged: (_) {
+                        if (_phoneFromCopy) setState(() => _phoneFromCopy = false);
+                      },
                       inputFormatters: [const _AsciiDigitsFormatter(), FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(11)],
-                      style: GText.body1(c.textPrimary),
-                      decoration: const InputDecoration(
+                      style: GText.body1Bold(_phoneFromCopy ? c.warning : c.textPrimary),
+                      decoration: InputDecoration(
                         labelText: 'Mobile Phone Number * (11 Digits)',
                         hintText: 'e.g. 03001234567',
-                        prefixIcon: Icon(GIcons.phone, size: 18),
+                        prefixIcon: const Icon(GIcons.phone, size: 18),
+                        helperText: _phoneFromCopy
+                            ? 'Read from the number written on the copy: ask the person, then Enter (or type the right one)'
+                            : 'Enter saves the entry',
+                        helperStyle: _phoneFromCopy ? GText.caption(c.warning) : null,
+                        helperMaxLines: 2,
                       ),
+                    ),
+                    const SizedBox(height: Gsp.sp3),
+
+                    // From the card when readable; optional (Tab to reach).
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          flex: 3,
+                          child: _AutoDirField(
+                            controller: _fatherCtrl,
+                            label: 'Father / husband name (optional)',
+                            icon: GIcons.users,
+                            onSubmitted: () {
+                              if (_duplicateData == null) _submitRegistration();
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: Gsp.sp3),
+                        Expanded(
+                          flex: 2,
+                          child: TextField(
+                            controller: _dobCtrl,
+                            keyboardType: TextInputType.number,
+                            inputFormatters: [const _AsciiDigitsFormatter(), const DayFirstDateInputFormatter()],
+                            onSubmitted: (_) {
+                              if (_duplicateData == null) _submitRegistration();
+                            },
+                            decoration: const InputDecoration(
+                              labelText: 'Date of birth (optional)',
+                              hintText: 'dd-mm-yyyy',
+                              prefixIcon: Icon(GIcons.calendar, size: 18),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: Gsp.sp4),
 
-                    SizedBox(
-                      height: 44,
-                      child: FilledButton.icon(
-                        onPressed: (_isSaving || _duplicateData != null) ? null : _submitRegistration,
-                        icon: _isSaving
-                            ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(color: c.onBrand, strokeWidth: 2))
-                            : const Icon(Icons.how_to_reg_rounded, size: 18),
-                        label: Text(_isSaving ? 'REGISTERING BENEFICIARY...' : 'SUBMIT BENEFICIARY ENTRY'),
+                    Row(children: [
+                      SizedBox(
+                        height: 44,
+                        child: OutlinedButton.icon(
+                          onPressed: _isSaving ? null : _clearEntry,
+                          icon: const Icon(GIcons.close, size: 18),
+                          label: const Text('Clear (Esc)'),
+                        ),
                       ),
-                    ),
+                      const SizedBox(width: Gsp.sp3),
+                      Expanded(
+                        child: SizedBox(
+                          height: 44,
+                          child: FilledButton.icon(
+                            onPressed: (_isSaving || _duplicateData != null) ? null : _submitRegistration,
+                            icon: _isSaving
+                                ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(color: c.onBrand, strokeWidth: 2))
+                                : const Icon(Icons.how_to_reg_rounded, size: 18),
+                            label: Text(_isSaving ? 'SAVING…' : 'SAVE ENTRY (Enter)'),
+                          ),
+                        ),
+                      ),
+                    ]),
                   ],
                 ),
               ),
             ],
-          ),
-        ),
-      ),
-    );
+          );
   }
 
   Widget _campaignChip(String id, String label, IconData icon) {
@@ -1130,10 +1476,13 @@ class _CnicScanDialogState extends State<_CnicScanDialog> {
       _reading = true;
       _problem = null;
     });
-    // Barcode / QR (back of the card) and printed text (front), joined.
-    final code = await CardPhotoReader.readCode(path);
-    // Whole photo (no frame to cut to); sharpness check + black-and-white retry.
+    // Printed text first (fast); the barcode / QR (back of the card) only
+    // when the text gives no CNIC.
     final front = await CardPhotoReader.readCardFront(path);
+    final textHasCnic = front.res.ok && CnicParserUtil.parseCardFrontText(front.res.text).cnic.isNotEmpty;
+    final code = textHasCnic
+        ? (codeFound: false, read: CnicParsedResult.empty())
+        : await CardPhotoReader.readCode(path);
     final prepared = front.preparedPath;
     if (prepared != null) {
       try {
@@ -1320,7 +1669,7 @@ class _CnicScanDialogState extends State<_CnicScanDialog> {
               ]),
           ],
           const SizedBox(height: Gsp.sp3),
-          _scanNote(c, 'You check every detail before it goes into the form.', icon: GIcons.checkCircle),
+          _scanNote(c, 'What is read goes straight into the form; correct anything there before saving.', icon: GIcons.checkCircle),
         ],
       ),
       // Footer buttons of one size (user, 2026-12-08).
@@ -1427,17 +1776,19 @@ class _AutoDirField extends StatelessWidget {
     this.hint,
     this.icon,
     this.focusNode,
-    this.inputFormatters,
     this.upperCase = false,
     this.style,
+    this.onSubmitted,
   });
+
+  /// Enter in the field (moves on / saves).
+  final VoidCallback? onSubmitted;
 
   final TextEditingController controller;
   final String label;
   final String? hint;
   final IconData? icon;
   final FocusNode? focusNode;
-  final List<TextInputFormatter>? inputFormatters;
   final bool upperCase;
   final TextStyle? style;
 
@@ -1450,8 +1801,9 @@ class _AutoDirField extends StatelessWidget {
         return TextField(
           controller: controller,
           focusNode: focusNode,
-          inputFormatters: inputFormatters,
           style: style,
+          textInputAction: onSubmitted == null ? null : TextInputAction.next,
+          onSubmitted: onSubmitted == null ? null : (_) => onSubmitted!(),
           textDirection: urdu ? TextDirection.rtl : TextDirection.ltr,
           textAlign: TextAlign.start,
           textCapitalization: upperCase ? TextCapitalization.characters : TextCapitalization.none,
@@ -1462,121 +1814,6 @@ class _AutoDirField extends StatelessWidget {
           ),
         );
       },
-    );
-  }
-}
-
-/// Shows what was read from the card; every field can be corrected. Only
-/// "Use these details" puts them into the form.
-class _CnicConfirmDialog extends StatefulWidget {
-  const _CnicConfirmDialog({required this.read});
-  final CnicParsedResult read;
-
-  @override
-  State<_CnicConfirmDialog> createState() => _CnicConfirmDialogState();
-}
-
-class _CnicConfirmDialogState extends State<_CnicConfirmDialog> {
-  late final _cnic = TextEditingController(text: widget.read.cnic);
-  late final _name = TextEditingController(text: widget.read.name);
-  late final _nameUrdu = TextEditingController(text: widget.read.nameUrdu);
-  late final _father = TextEditingController(text: widget.read.fatherName);
-  late final _dob = TextEditingController(text: widget.read.dob);
-  String? _problem;
-
-  @override
-  void dispose() {
-    for (final c in [_cnic, _name, _nameUrdu, _father, _dob]) {
-      c.dispose();
-    }
-    super.dispose();
-  }
-
-  void _use() {
-    final cnic = CnicParserUtil.normalizeCnic(CnicParserUtil.toAsciiDigits(_cnic.text));
-    if (cnic.length != 13) {
-      setState(() => _problem = 'The CNIC must have 13 digits.');
-      return;
-    }
-    final dob = _dob.text.trim();
-    if (dob.isNotEmpty && !RegExp(r'^\d{2}-\d{2}-\d{4}$').hasMatch(dob)) {
-      setState(() => _problem = 'Date of birth must be dd-mm-yyyy, or left empty.');
-      return;
-    }
-    // One name for the form: English if given, else the Urdu one.
-    var name = _name.text.trim();
-    var urdu = _nameUrdu.text.trim();
-    if (name.isEmpty && urdu.isNotEmpty) {
-      name = urdu;
-      urdu = '';
-    }
-    Navigator.pop(
-      context,
-      CnicParsedResult(
-        cnic: CnicParserUtil.formatCnic(cnic),
-        name: CnicParserUtil.hasUrdu(name) ? name : name.toUpperCase(),
-        nameUrdu: urdu,
-        fatherName: _father.text.trim(),
-        dob: dob,
-        rawText: widget.read.rawText,
-        isSuccess: true,
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.comfort;
-    final missing = <String>[
-      if (widget.read.cnic.isEmpty) 'CNIC',
-      if (widget.read.name.isEmpty) 'name',
-      if (widget.read.fatherName.isEmpty) 'father / husband name',
-    ];
-    return _RamadanDialog(
-      icon: Icons.fact_check_rounded,
-      tone: c.brand,
-      title: 'Check the card details',
-      subtitle: 'Read from the card. Compare with the card and correct anything wrong.',
-      body: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _AutoDirField(
-            controller: _cnic,
-            label: 'CNIC *',
-            icon: Icons.badge_rounded,
-            inputFormatters: [const _AsciiDigitsFormatter(), CNICInputFormatter(), LengthLimitingTextInputFormatter(15)],
-            style: GText.body1Bold(c.textPrimary),
-          ),
-          const SizedBox(height: Gsp.sp3),
-          _AutoDirField(controller: _name, label: 'Name (English)', icon: GIcons.profile, upperCase: true),
-          const SizedBox(height: Gsp.sp3),
-          _AutoDirField(controller: _nameUrdu, label: 'Name (Urdu) — optional', hint: 'نام', icon: GIcons.profile),
-          const SizedBox(height: Gsp.sp3),
-          _AutoDirField(controller: _father, label: 'Father / husband name', icon: GIcons.users),
-          const SizedBox(height: Gsp.sp3),
-          _AutoDirField(controller: _dob, label: 'Date of birth (dd-mm-yyyy)', hint: '01-01-1990', icon: GIcons.calendar),
-          if (missing.isNotEmpty) ...[
-            const SizedBox(height: Gsp.sp3),
-            Text(
-              'Not found on the card: ${missing.join(', ')}. Type it from the card if needed.',
-              style: GText.caption(c.warning),
-            ),
-          ],
-          if (_problem != null) ...[
-            const SizedBox(height: Gsp.sp2),
-            Text(_problem!, style: GText.caption(c.danger)),
-          ],
-        ],
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-        FilledButton.icon(
-          onPressed: _use,
-          icon: const Icon(GIcons.checkCircle, size: 18),
-          label: const Text('Use these details'),
-        ),
-      ],
     );
   }
 }

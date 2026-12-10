@@ -1,9 +1,16 @@
 ﻿// ══════════════════════════════════════════════════════════════════════════════
 // GMWF Management System — setup wizard design (Inno Setup 7)
 // Redesign 2026-12-09 (user: "make it even more better looking"): Windows 11 style
-// with GMWF stone backgrounds (set in the .iss), transparent PNG logo per DPI,
-// gold step timeline, Rub el Hizb pattern at the sidebar foot, version pill, larger
-// headings, gold-accented cards, success badge. Artwork: tool\installer_art.ps1.
+// with GMWF stone backgrounds (set in the .iss), larger headings, gold-accented cards,
+// success badge.
+// Second round, same day (user: "icons or dots instead of the numbers, the done task
+// golden, gradients"): the sidebar is an emerald gradient picture with the logo, step
+// icons, current-step highlight, star lattice and version pill laid over it as
+// transparent PNGs, and its text drawn straight onto the gradient. Steps: finished =
+// gold ring + tick, current = gold disc + the step's icon, later = quiet disc + icon.
+// Six short bars under the page header show the same progress. Cards have a thin line.
+// Artwork: Installer\wizard_art\, drawn by tool\installer_art.ps1 (-PreviewDir <folder>
+// also draws a picture of the finished sidebar).
 // ──────────────────────────────────────────────────────────────────────────────
 // Included from the [Code] section of GMWFSetup.iss and GMWFSetup_x86.iss.
 // Before the #include, the .iss must define:
@@ -12,8 +19,8 @@
 //   MyArchLabel   "64-bit" or "32-bit"
 //
 // Look (matches gmwf_ui tokens):
-//   • Emerald sidebar (emerald 900 #0C3B29) with the real GMWF logo, a gold
-//     (gold 400 #D4A853) accent on the current step, six steps:
+//   • Emerald sidebar (gradient emerald 800 → 950) with the real GMWF logo, gold
+//     (gold 400 #D4A853) for the current and the finished steps, six steps:
 //     Welcome · License · Location · Options · Install · Done.
 //   • Light and dark follow Windows (WizardStyle=modern dynamic); Inno styles
 //     the native controls, this file colours the custom ones to match.
@@ -41,25 +48,29 @@ var
   GHeaderH:        Integer;
   GPrevVersion:    String;
 
-  // Sidebar
+  // Sidebar: a gradient picture with transparent pictures and labels laid over it
+  // (Installer\wizard_art, drawn by tool\installer_art.ps1).
   GSidebar:        TPanel;
+  GArtIdx:         Integer;                              // which per-scale set, 0..6
+  GSidebarBg:      TBitmapImage;                         // emerald gradient
+  GSidebarArt:     TBitmapImage;                         // star lattice at the foot
   GLogo:           TBitmapImage;
-  GBrandTitle:     TNewStaticText;
-  GBrandOrg:       TNewStaticText;
-  GBrandSub:       TNewStaticText;
-  GStepRow:        array[1..GSTEP_COUNT] of TPanel;
-  GStepBar:        array[1..GSTEP_COUNT] of TPanel;
-  GStepDot:        array[1..GSTEP_COUNT] of TPanel;
-  GStepIcon:       array[1..GSTEP_COUNT] of TNewStaticText;
-  GStepText:       array[1..GSTEP_COUNT] of TNewStaticText;
-  GStepLink:       array[1..GSTEP_COUNT] of TPanel;  // timeline below the step's tile
-  GStepLinkTop:    array[1..GSTEP_COUNT] of TPanel;  // timeline above the step's tile
-  GSidebarArt:     TBitmapImage;
+  GBrandTitle:     TLabel;
+  GBrandOrg:       TLabel;
+  GBrandSub:       TLabel;
+  GStepGlow:       TBitmapImage;                         // soft highlight behind the current step
+  GStepTodo:       array[1..GSTEP_COUNT] of TBitmapImage; // quiet disc + the step's icon
+  GStepCur:        array[1..GSTEP_COUNT] of TBitmapImage; // gold disc + the step's icon
+  GStepDone:       array[1..GSTEP_COUNT] of TBitmapImage; // gold ring + gold tick
+  GStepText:       array[1..GSTEP_COUNT] of TLabel;
+  GStepLink:       array[1..GSTEP_COUNT] of TPanel;      // rail from this step down to the next
+  GStepRowTop:     array[1..GSTEP_COUNT] of Integer;
+  GStepRowH:       Integer;
   GSidebarEdge:    TPanel;
-  GVersionPill:    TPanel;
-  GSidebarFoot:    TNewStaticText;
+  GVersionPill:    TBitmapImage;
+  GSidebarFoot:    TLabel;
   GBottomLine:     TPanel;
-  GHeaderRule:     TPanel;
+  GHeadSeg:        array[1..GSTEP_COUNT] of TPanel;      // step progress under the page header
   GWelcomeRule:    TPanel;
   GFactStripe:     array[1..3] of TPanel;
   GDoneRing:       TPanel;
@@ -178,6 +189,82 @@ begin
   Result.SetBounds(X, Y, W, H);
 end;
 
+// Text drawn straight onto what is behind it (the sidebar gradient).
+function GLabel(Parent: TWinControl; const X, Y, W, H: Integer; const Caption: String;
+  const Size: Integer; const Semi: Boolean; const Color: TColor): TLabel;
+begin
+  Result := TLabel.Create(WizardForm);
+  Result.Parent := Parent;
+  Result.AutoSize := False;
+  Result.WordWrap := False;
+  Result.ShowAccelChar := False;
+  Result.Transparent := True;
+  Result.SetBounds(X, Y, W, H);
+  Result.StyleElements := Result.StyleElements - [seFont];
+  GFont(Result.Font, Size, Semi, Color);
+  Result.Caption := Caption;
+end;
+
+// A thin line round a card, so it reads as a card on the stone background.
+procedure GOutline(Card: TPanel);
+begin
+  GBox(Card, 0, 0, Card.Width, ScaleY(1), GPal.CardLine);
+  GBox(Card, 0, Card.Height - ScaleY(1), Card.Width, ScaleY(1), GPal.CardLine);
+  GBox(Card, 0, 0, ScaleX(1), Card.Height, GPal.CardLine);
+  GBox(Card, Card.Width - ScaleX(1), 0, ScaleX(1), Card.Height, GPal.CardLine);
+end;
+
+// ── Artwork ──────────────────────────────────────────────────────────────────
+// Small artwork is never stretched (Windows stretches without smoothing): each piece is
+// drawn once per window scale, files <name>_s0 … _s6 for Setup's own scales at
+// 100 / 125 / 150 / 175 / 200 / 225 / 250 %. The largest set that still fits is used.
+function GArtIndex(): Integer;
+var
+  F, i: Integer;
+  K: array[0..6] of Integer;
+begin
+  K[0] := 1000; K[1] := 1336; K[2] := 1668; K[3] := 2000; K[4] := 2134; K[5] := 2468; K[6] := 2735;
+  F := ScaleX(1000);
+  Result := 0;
+  for i := 0 to 6 do
+    if K[i] <= F + 12 then Result := i;
+end;
+
+// A transparent PNG at its own size. A picture that cannot be loaded is hidden and logged;
+// the wizard still works without it.
+function GArt(Parent: TWinControl; const Name: String; const PerScale: Boolean): TBitmapImage;
+var
+  FileName: String;
+begin
+  Result := TBitmapImage.Create(WizardForm);
+  Result.Parent := Parent;
+  Result.BackColor := clNone;
+  Result.Stretch := False;
+  Result.Center := False;
+  if PerScale then
+    FileName := Name + '_s' + IntToStr(GArtIdx) + '.png'
+  else
+    FileName := Name + '.png';
+  try
+    if not FileExists(ExpandConstant('{tmp}\' + FileName)) then
+      ExtractTemporaryFile(FileName);
+    Result.PngImage.LoadFromFile(ExpandConstant('{tmp}\' + FileName));
+    Result.Width := Result.PngImage.Width;
+    Result.Height := Result.PngImage.Height;
+  except
+    Log('[GMWF] Artwork ' + FileName + ' could not be loaded: ' + GetExceptionMessage);
+    Result.SetBounds(0, 0, 0, 0);
+    Result.Visible := False;
+  end;
+end;
+
+// Centres a picture in the space the layout gives it.
+procedure GPlace(Img: TBitmapImage; const X, Y, SlotW, SlotH: Integer);
+begin
+  Img.Left := X + (SlotW - Img.Width) div 2;
+  Img.Top := Y + (SlotH - Img.Height) div 2;
+end;
+
 // Native wizard labels: keep our font and colour even when a dark style is on.
 procedure GStyleNative(Ctl: TNewStaticText; const Size: Integer; const Semi: Boolean; const Color: TColor);
 begin
@@ -231,130 +318,124 @@ begin
   end;
 end;
 
-// Step tiles: done = emerald tile with a gold tick, current = gold tile with an emerald
-// number on a lighter row with a gold bar, later = dim tile. The timeline between tiles
-// turns gold up to the current step.
+// Steps: finished = gold ring with a gold tick, current = gold disc with the step's icon
+// on a soft highlighted row, later = quiet disc with the step's icon. The rail between
+// the discs is gold up to the current step. The same count is shown as six short bars
+// under the page header.
 procedure UpdateGMWFSidebar(const PageID: Integer);
 var
   i, Active: Integer;
-  RowColor, LinkDone, LinkTodo: TColor;
 begin
   Active := MapPageToStep(PageID);
-  LinkDone := GPal.Gold;
-  LinkTodo := GPal.SidebarActive;
   for i := 1 to GSTEP_COUNT do
   begin
-    if GStepRow[i] = nil then Continue;
-    if i = Active then RowColor := GPal.SidebarActive else RowColor := GPal.Sidebar;
-    GStepRow[i].Color := RowColor;
-    if i = Active then GStepBar[i].Color := GPal.Gold else GStepBar[i].Color := RowColor;
+    if GStepText[i] = nil then Continue;
+    GStepTodo[i].Visible := i > Active;
+    GStepCur[i].Visible := i = Active;
+    GStepDone[i].Visible := i < Active;
 
     if i = Active then
-    begin
-      GStepDot[i].Color := GPal.Gold;
-      GStepIcon[i].Caption := IntToStr(i);
-      GFont(GStepIcon[i].Font, 9, True, StrToColor('#07261A'));
-      GFont(GStepText[i].Font, 10, True, GPal.SidebarText);
-    end
+      GFont(GStepText[i].Font, 10, True, GPal.SidebarText)
     else if i < Active then
-    begin
-      GStepDot[i].Color := StrToColor('#13523A');
-      GStepIcon[i].Caption := '✓';
-      GFont(GStepIcon[i].Font, 10, True, GPal.Gold);
-      GFont(GStepText[i].Font, 10, False, GPal.SidebarText);
-    end
+      GFont(GStepText[i].Font, 10, False, StrToColor('#E6EFE9'))
     else
-    begin
-      GStepDot[i].Color := StrToColor('#0F4632');
-      GStepIcon[i].Caption := IntToStr(i);
-      GFont(GStepIcon[i].Font, 9, False, GPal.SidebarMuted);
       GFont(GStepText[i].Font, 10, False, GPal.SidebarMuted);
-    end;
 
-    // Line below tile i leads to step i+1; above tile i comes from step i-1.
     if GStepLink[i] <> nil then
-      if i < Active then GStepLink[i].Color := LinkDone else GStepLink[i].Color := LinkTodo;
-    if GStepLinkTop[i] <> nil then
-      if i <= Active then GStepLinkTop[i].Color := LinkDone else GStepLinkTop[i].Color := LinkTodo;
+      if i < Active then GStepLink[i].Color := GPal.Gold else GStepLink[i].Color := StrToColor('#1F5E46');
+
+    if GHeadSeg[i] <> nil then
+      if i <= Active then GHeadSeg[i].Color := GPal.Gold else GHeadSeg[i].Color := GPal.CardLine;
   end;
+
+  if GStepGlow <> nil then
+  begin
+    GPlace(GStepGlow, ScaleX(12), GStepRowTop[Active], ScaleX(216), GStepRowH);
+    // On a very short window the rows are too low for the highlight.
+    GStepGlow.Visible := (GStepGlow.Height > 0) and (GStepRowH >= GStepGlow.Height);
+  end;
+
   if GEyebrow <> nil then
     GEyebrow.Caption := 'STEP ' + IntToStr(Active) + ' OF ' + IntToStr(GSTEP_COUNT);
 end;
 
+// One step: three pictures in the same place (only one shows), its name, and the rail
+// down to the next step. Sizes are wizard units and match tool\installer_art.ps1.
 procedure GCreateStep(const Index: Integer; const Title: String; const TopY, RowH: Integer);
 var
-  RowW, DotS, DotY, LinkX, LinkW: Integer;
+  Slot, SlotX, SlotY, DiscD, LineW, LineLen: Integer;
 begin
-  RowW := GSidebarW - ScaleX(24);
-  DotS := ScaleX(24);
-  DotY := (RowH - DotS) div 2;
-  LinkW := ScaleX(2);
-  LinkX := ScaleX(14) + (DotS - LinkW) div 2;
+  Slot := ScaleX(34);     // picture: a 26-unit disc with room for its glow
+  SlotX := ScaleX(20);
+  SlotY := TopY + (RowH - Slot) div 2;
+  DiscD := ScaleX(26);
+  GStepRowTop[Index] := TopY;
 
-  GStepRow[Index] := GBox(GSidebar, ScaleX(12), TopY, RowW, RowH, GPal.Sidebar);
-  GStepBar[Index] := GBox(GStepRow[Index], 0, ScaleY(8), ScaleX(3), RowH - ScaleY(16), GPal.Sidebar);
-  if Index > 1 then
-    GStepLinkTop[Index] := GBox(GStepRow[Index], LinkX, 0, LinkW, DotY, GPal.SidebarActive);
+  GStepTodo[Index] := GArt(GSidebar, 'gmwf_step_todo_' + IntToStr(Index), True);
+  GPlace(GStepTodo[Index], SlotX, SlotY, Slot, Slot);
+  GStepCur[Index] := GArt(GSidebar, 'gmwf_step_cur_' + IntToStr(Index), True);
+  GPlace(GStepCur[Index], SlotX, SlotY, Slot, Slot);
+  GStepCur[Index].Visible := False;
+  GStepDone[Index] := GArt(GSidebar, 'gmwf_step_done', True);
+  GPlace(GStepDone[Index], SlotX, SlotY, Slot, Slot);
+  GStepDone[Index].Visible := False;
+
+  GStepText[Index] := GLabel(GSidebar, ScaleX(64), TopY + (RowH - ScaleY(20)) div 2,
+    GSidebarW - ScaleX(84), ScaleY(20), Title, 10, False, GPal.SidebarMuted);
+
   if Index < GSTEP_COUNT then
-    GStepLink[Index] := GBox(GStepRow[Index], LinkX, DotY + DotS, LinkW, RowH - DotY - DotS, GPal.SidebarActive);
-  GStepDot[Index] := GBox(GStepRow[Index], ScaleX(14), DotY, DotS, DotS, StrToColor('#0F4632'));
-  GStepIcon[Index] := GText(GStepDot[Index], 0, (DotS - ScaleY(18)) div 2, DotS, ScaleY(18),
-    IntToStr(Index), 9, False, GPal.SidebarMuted);
-  GStepIcon[Index].Alignment := taCenter;
-  GStepText[Index] := GText(GStepRow[Index], ScaleX(50), (RowH - ScaleY(20)) div 2, RowW - ScaleX(58), ScaleY(20),
-    Title, 10, False, GPal.SidebarMuted);
-end;
-
-// Transparent PNG logo drawn for each DPI (tool\installer_art.ps1); the old .bmp set is
-// the fallback.
-procedure GLoadLogo(const Want: Integer);
-var
-  Best, i: Integer;
-  Sizes: array[0..4] of Integer;
-  FileName: String;
-begin
-  Sizes[0] := 72; Sizes[1] := 90; Sizes[2] := 108; Sizes[3] := 126; Sizes[4] := 144;
-  Best := Sizes[0];
-  for i := 0 to 4 do
-    if Abs(Sizes[i] - Want) < Abs(Best - Want) then Best := Sizes[i];
-  FileName := 'gmwf_logo_' + IntToStr(Best) + '.png';
-  try
-    ExtractTemporaryFile(FileName);
-    GLogo.PngImage.LoadFromFile(ExpandConstant('{tmp}\' + FileName));
-  except
-    Log('[GMWF] PNG logo could not be loaded: ' + GetExceptionMessage);
-    try
-      ExtractTemporaryFile('gmwf_logo_75.bmp');
-      GLogo.Bitmap.LoadFromFile(ExpandConstant('{tmp}\gmwf_logo_75.bmp'));
-    except
-      Log('[GMWF] Sidebar logo could not be loaded: ' + GetExceptionMessage);
-    end;
+  begin
+    LineW := ScaleX(2);
+    LineLen := RowH - DiscD - ScaleY(4);
+    if LineLen >= ScaleY(4) then
+      GStepLink[Index] := GBox(GSidebar, SlotX + (Slot - LineW) div 2,
+        TopY + (RowH + DiscD) div 2 + ScaleY(2), LineW, LineLen, StrToColor('#1F5E46'));
   end;
 end;
 
 procedure GBuildSidebar();
 var
-  i, Y, RowH, LogoS, StepsEnd, PillH, PillY, ArtTop: Integer;
+  i, Y, RowH, LogoS, PillW, PillH, PillY: Integer;
   Titles: array[1..GSTEP_COUNT] of String;
 begin
+  GArtIdx := GArtIndex();
   GSidebar := GBox(WizardForm, 0, 0, GSidebarW, WizardForm.ClientHeight, GPal.Sidebar);
 
-  // Gold hairline down the sidebar's right edge.
-  GSidebarEdge := GBox(GSidebar, GSidebarW - ScaleX(1), 0, ScaleX(1), GSidebar.Height, StrToColor('#6E5A2A'));
+  // Pictures and labels are drawn in the order they are made: background first.
+  GSidebarBg := GArt(GSidebar, 'gmwf_side_bg', False);
+  GSidebarBg.Stretch := True;   // a smooth gradient: safe to stretch
+  GSidebarBg.SetBounds(0, 0, GSidebarW, GSidebar.Height);
 
-  LogoS := ScaleX(72);
-  GLogo := TBitmapImage.Create(WizardForm);
-  GLogo.Parent := GSidebar;
-  GLogo.SetBounds(ScaleX(24), ScaleY(26), LogoS, LogoS);
-  GLogo.Stretch := True;
-  GLogo.BackColor := GPal.Sidebar;
-  GLoadLogo(LogoS);
+  GSidebarArt := GArt(GSidebar, 'gmwf_side_lattice', True);
+  GSidebarArt.Left := 0;
+  GSidebarArt.Top := GSidebar.Height - GSidebarArt.Height;
 
-  GBrandTitle := GText(GSidebar, ScaleX(24), ScaleY(26) + LogoS + ScaleY(12), GSidebarW - ScaleX(40), ScaleY(30),
+  GStepGlow := GArt(GSidebar, 'gmwf_step_row', True);
+  GStepGlow.Visible := False;
+
+  LogoS := ScaleX(64);
+  GLogo := GArt(GSidebar, 'gmwf_logo', True);
+  GPlace(GLogo, ScaleX(24), ScaleY(22), LogoS, LogoS);
+  if GLogo.Width = 0 then
+  begin
+    // The old .bmp logo is the fallback.
+    try
+      ExtractTemporaryFile('gmwf_logo_75.bmp');
+      GLogo.Bitmap.LoadFromFile(ExpandConstant('{tmp}\gmwf_logo_75.bmp'));
+      GLogo.BackColor := GPal.Sidebar;
+      GLogo.Stretch := True;
+      GLogo.SetBounds(ScaleX(24), ScaleY(22), LogoS, LogoS);
+      GLogo.Visible := True;
+    except
+      Log('[GMWF] Sidebar logo could not be loaded: ' + GetExceptionMessage);
+    end;
+  end;
+
+  GBrandTitle := GLabel(GSidebar, ScaleX(24), ScaleY(92), GSidebarW - ScaleX(40), ScaleY(32),
     'GMWF', 18, True, GPal.SidebarText);
-  GBrandOrg := GText(GSidebar, ScaleX(24), GBrandTitle.Top + ScaleY(32), GSidebarW - ScaleX(40), ScaleY(18),
+  GBrandOrg := GLabel(GSidebar, ScaleX(24), ScaleY(124), GSidebarW - ScaleX(32), ScaleY(18),
     'Gulzar Madina Welfare Foundation', 8, True, GPal.Gold);
-  GBrandSub := GText(GSidebar, ScaleX(24), GBrandOrg.Top + ScaleY(18), GSidebarW - ScaleX(40), ScaleY(18),
+  GBrandSub := GLabel(GSidebar, ScaleX(24), ScaleY(141), GSidebarW - ScaleX(40), ScaleY(18),
     'Management System', 9, False, GPal.SidebarMuted);
 
   Titles[1] := 'Welcome';
@@ -364,59 +445,34 @@ begin
   Titles[5] := 'Install';
   Titles[6] := 'Done';
 
+  PillW := ScaleX(150);
   PillH := ScaleY(26);
-  PillY := GSidebar.Height - PillH - ScaleY(20);
-  Y := GBrandSub.Top + ScaleY(34);
-  // Rows shrink on a short window so the pattern and the version pill still fit.
-  RowH := (PillY - ScaleY(70) - Y) div GSTEP_COUNT;
+  PillY := GSidebar.Height - PillH - ScaleY(18);
+  Y := ScaleY(174);
+  // Rows shrink on a short window so the version pill still fits.
+  RowH := (PillY - ScaleY(12) - Y) div GSTEP_COUNT;
   if RowH > ScaleY(40) then RowH := ScaleY(40);
   if RowH < ScaleY(30) then RowH := ScaleY(30);
+  GStepRowH := RowH;
   for i := 1 to GSTEP_COUNT do
     GCreateStep(i, Titles[i], Y + (i - 1) * RowH, RowH);
-  StepsEnd := Y + GSTEP_COUNT * RowH;
-
-  // Rub el Hizb pattern fading in below the steps (behind the version pill).
-  ArtTop := StepsEnd + ScaleY(10);
-  if GSidebar.Height - ArtTop > ScaleY(40) then
-  begin
-    GSidebarArt := TBitmapImage.Create(WizardForm);
-    GSidebarArt.Parent := GSidebar;
-    GSidebarArt.SetBounds(0, ArtTop, GSidebarW - ScaleX(1), GSidebar.Height - ArtTop);
-    GSidebarArt.Stretch := False;
-    GSidebarArt.Center := False;
-    GSidebarArt.BackColor := GPal.Sidebar;
-    try
-      ExtractTemporaryFile('gmwf_sidebar_art.png');
-      GSidebarArt.PngImage.LoadFromFile(ExpandConstant('{tmp}\gmwf_sidebar_art.png'));
-      GSidebarArt.Stretch := True;
-      // Keep the pattern's proportions: crop instead of squeezing.
-      GSidebarArt.Height := (GSidebarArt.Width * 440) div 480;
-      GSidebarArt.Top := GSidebar.Height - GSidebarArt.Height;
-      if GSidebarArt.Top < ArtTop then
-      begin
-        GSidebarArt.Top := ArtTop;
-        GSidebarArt.Height := GSidebar.Height - ArtTop;
-        GSidebarArt.Stretch := False;
-      end;
-    except
-      Log('[GMWF] Sidebar art could not be loaded: ' + GetExceptionMessage);
-      GSidebarArt.Visible := False;
-    end;
-    GSidebarArt.SendToBack;
-  end;
 
   // Version pill at the foot.
-  GVersionPill := GBox(GSidebar, ScaleX(24), PillY, ScaleX(150), PillH, GPal.SidebarActive);
-  GSidebarFoot := GText(GVersionPill, ScaleX(10), (PillH - ScaleY(16)) div 2, ScaleX(140), ScaleY(16),
+  GVersionPill := GArt(GSidebar, 'gmwf_pill', True);
+  GPlace(GVersionPill, ScaleX(24), PillY, PillW, PillH);
+  GSidebarFoot := GLabel(GSidebar, ScaleX(24), PillY + (PillH - ScaleY(16)) div 2, PillW, ScaleY(16),
     'v{#MyAppVersion}  ·  {#MyArchLabel}', 8, True, GPal.Gold);
-  GVersionPill.BringToFront;
+  GSidebarFoot.Alignment := taCenter;
+
+  // Gold hairline down the sidebar's right edge.
+  GSidebarEdge := GBox(GSidebar, GSidebarW - ScaleX(1), 0, ScaleX(1), GSidebar.Height, StrToColor('#6E5A2A'));
   GSidebarEdge.BringToFront;
 end;
 
 // ── Header (all inner pages) ─────────────────────────────────────────────────
 procedure GLayoutFrame();
 var
-  OuterH: Integer;
+  OuterH, SegGap, SegW, i: Integer;
 begin
   GBottomLine := GBox(WizardForm, GSidebarW, WizardForm.CancelButton.Top - ScaleY(14),
     GContentW, ScaleY(1), GPal.CardLine);
@@ -442,9 +498,12 @@ begin
   WizardForm.PageDescriptionLabel.SetBounds(ScaleX(32), ScaleY(70), GContentW - ScaleX(64), ScaleY(22));
   GStyleNative(WizardForm.PageDescriptionLabel, 10, False, GPal.TextSoft);
 
-  // Short gold rule under the header, then a hairline across.
-  GHeaderRule := GBox(WizardForm.MainPanel, ScaleX(32), GHeaderH - ScaleY(2), ScaleX(36), ScaleY(2), GPal.Gold);
-  GBox(WizardForm.MainPanel, ScaleX(68), GHeaderH - ScaleY(1), GContentW - ScaleX(100), ScaleY(1), GPal.CardLine);
+  // Step progress under the header: six short bars, gold up to the current step.
+  SegGap := ScaleX(6);
+  SegW := (GContentW - ScaleX(64) - (GSTEP_COUNT - 1) * SegGap) div GSTEP_COUNT;
+  for i := 1 to GSTEP_COUNT do
+    GHeadSeg[i] := GBox(WizardForm.MainPanel, ScaleX(32) + (i - 1) * (SegW + SegGap),
+      GHeaderH - ScaleY(3), SegW, ScaleY(3), GPal.CardLine);
 end;
 
 // ── Welcome ──────────────────────────────────────────────────────────────────
@@ -504,12 +563,14 @@ begin
   for i := 1 to 3 do
   begin
     GFactCard[i] := GBox(Page, X + (i - 1) * (CardW + Gap), ScaleY(206), CardW, ScaleY(62), GPal.Card);
+    GOutline(GFactCard[i]);
     GFactStripe[i] := GBox(GFactCard[i], 0, 0, CardW, ScaleY(3), GPal.Gold);
     GFactKey[i] := GText(GFactCard[i], ScaleX(14), ScaleY(13), CardW - ScaleX(24), ScaleY(14), Keys[i], 7, True, GPal.TextMuted);
     GFactVal[i] := GText(GFactCard[i], ScaleX(14), ScaleY(29), CardW - ScaleX(24), ScaleY(24), Vals[i], 12, True, GPal.Text);
   end;
 
   GWelcomeNote := GBox(Page, X, ScaleY(280), W, ScaleY(48), GPal.Card);
+  GOutline(GWelcomeNote);
   GWelcomeNoteBar := GBox(GWelcomeNote, 0, 0, ScaleX(3), ScaleY(48), GPal.Gold);
   GWelcomeNoteTxt := GText(GWelcomeNote, ScaleX(16), ScaleY(7), W - ScaleX(28), ScaleY(36),
     'Setup never deletes your records. They are kept in your Windows user profile, ' +
@@ -529,13 +590,15 @@ begin
 
   WizardForm.LicenseLabel1.Visible := False;
 
-  GLicenseCard := GBox(Page, X, ScaleY(2), W, ScaleY(56), GPal.Card);
-  GLicenseTitle := GText(GLicenseCard, ScaleX(14), ScaleY(8), W - ScaleX(28), ScaleY(16), 'In short', 9, True, GPal.Brand);
-  GLicenseText := GText(GLicenseCard, ScaleX(14), ScaleY(26), W - ScaleX(28), ScaleY(26),
-    'GMWF is for Gulzar Madina Welfare''s own work only. Keep your login to yourself and keep ' +
+  GLicenseCard := GBox(Page, X, ScaleY(2), W, ScaleY(60), GPal.Card);
+  GOutline(GLicenseCard);
+  GBox(GLicenseCard, 0, 0, ScaleX(3), ScaleY(60), GPal.Gold);
+  GLicenseTitle := GText(GLicenseCard, ScaleX(16), ScaleY(8), W - ScaleX(30), ScaleY(16), 'In short', 9, True, GPal.Brand);
+  GLicenseText := GText(GLicenseCard, ScaleX(16), ScaleY(26), W - ScaleX(30), ScaleY(30),
+    'GMWF is for Gulzar Madina Welfare Foundation''s own work only. Keep your login to yourself and keep ' +
     'patient, donor and staff details confidential.', 8, False, GPal.TextSoft);
 
-  MemoTop := ScaleY(70);
+  MemoTop := ScaleY(74);
   WizardForm.LicenseMemo.SetBounds(X, MemoTop, W, InnerH - MemoTop - ScaleY(62));
   WizardForm.LicenseMemo.ReadOnly := True;
   WizardForm.LicenseMemo.ScrollBars := ssVertical;
@@ -609,6 +672,7 @@ begin
   WizardForm.DirBrowseButton.SetBounds(X + W - BtnW, ScaleY(61), BtnW, ScaleY(27));
 
   GSpaceCard := GBox(Page, X, ScaleY(104), W, ScaleY(56), GPal.Card);
+  GOutline(GSpaceCard);
   GSpaceCard.SendToBack;
   WizardForm.DiskSpaceLabel.AutoSize := False;
   WizardForm.DiskSpaceLabel.WordWrap := True;
@@ -727,6 +791,7 @@ begin
   Names[5] := 'Finish up';
   RowH := ScaleY(27);
   GStageCard := GBox(Page, X, ScaleY(80), W, RowH * GSTAGE_COUNT + ScaleY(16), GPal.Card);
+  GOutline(GStageCard);
   for i := 1 to GSTAGE_COUNT do
   begin
     GStageIcon[i] := GText(GStageCard, ScaleX(16), ScaleY(9) + (i - 1) * RowH, ScaleX(18), ScaleY(18), '○', 9, False, GPal.TextMuted);
@@ -803,6 +868,8 @@ begin
   end;
 
   GNextCard := GBox(Page, X, ScaleY(190), W, ScaleY(124), GPal.Card);
+  GOutline(GNextCard);
+  GBox(GNextCard, 0, 0, ScaleX(3), ScaleY(124), GPal.Gold);
   GNextTitle := GText(GNextCard, ScaleX(16), ScaleY(10), W - ScaleX(32), ScaleY(18), 'What''s next', 10, True, GPal.Brand);
   for i := 1 to 3 do
     GNextLine[i] := GText(GNextCard, ScaleX(16), ScaleY(34) + (i - 1) * ScaleY(29), W - ScaleX(32), ScaleY(28), Lines[i], 9, False, GPal.TextSoft);

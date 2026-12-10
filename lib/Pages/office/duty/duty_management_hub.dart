@@ -195,9 +195,12 @@ class _DutyManagementHubState extends State<DutyManagementHub> {
     if (_isHqManager) {
       return sup != SupervisorRoles.chairman; // HQ manager does not approve themselves
     }
-    if (_normRole == 'branch manager' || _normRole == 'branch_manager') {
-      return _branchKey(emp['branchId']) == _branchKey(widget.branchId);
+    // Everyone below HQ: their own branch only (user, 2026-12-09).
+    final empBranch = _branchKey(emp['branchId']);
+    if (!_global && (empBranch.isEmpty || empBranch != _branchKey(widget.branchId))) {
+      return false;
     }
+    if (_normRole == 'branch manager' || _normRole == 'branch_manager') return true;
     if (_normRole.contains('school')) {
       return sup == SupervisorRoles.schoolPrincipal;
     }

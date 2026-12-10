@@ -1,7 +1,10 @@
 // lib/services/ramadan_welfare_service.dart
 
+import 'dart:io' show Platform;
 import 'dart:math';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
+import '../utils/quiet_log.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:uuid/uuid.dart';
 import '../utils/cnic_parser_util.dart';
@@ -11,12 +14,66 @@ import 'ramadan_year.dart';
 class RamadanWelfareService {
   static const String boxName = 'ramadan_registrations';
 
+  /// Card pictures of older entries (face blurred; no longer made since
+  /// 2026-12-10, only read where they exist), one per
+  /// entry id; the hand-over picture under `<id>#given`. A lazy box: pictures
+  /// are read one at a time, never all held in memory (9,000 × ~40 KB).
+  static const String pictureBoxName = 'ramadan_card_pictures';
+
+  /// Fields of the cloud entry document that hold the pictures. They are
+  /// never stored in the entries box (only in [pictureBoxName]).
+  static const cloudPictureField = 'cardPicture';
+  static const cloudGivenPictureField = 'givenPicture';
+
   static Future<void> init() async {
     await LocalStorageService.openBoxSafe(boxName);
+    try {
+      if (!Hive.isBoxOpen(pictureBoxName)) await Hive.openLazyBox(pictureBoxName);
+    } catch (e, st) {
+      logQuiet(e, st, 'ramadan_welfare_service#picture_box');
+    }
     debugPrint('[RamadanWelfareService] Storage initialized');
   }
 
   static Box get _box => Hive.box(boxName);
+
+  static Future<LazyBox?> _picturesBox() async {
+    try {
+      if (Hive.isBoxOpen(pictureBoxName)) return Hive.lazyBox(pictureBoxName);
+      // The uploader may run before the Ramadan screen was opened.
+      return await Hive.openLazyBox(pictureBoxName);
+    } catch (e, st) {
+      logQuiet(e, st, 'ramadan_welfare_service#picture_box_open');
+      return null;
+    }
+  }
+
+  static String givenPictureKey(String id) => '$id#given';
+
+  /// The stored picture record (`jpeg` = base64, `side`, `faces`, …) of an
+  /// entry ([given] = the one taken at hand-over), or null.
+  static Future<Map<String, dynamic>?> pictureOf(String id, {bool given = false}) async {
+    if (id.isEmpty) return null;
+    final box = await _picturesBox();
+    if (box == null) return null;
+    try {
+      final v = await box.get(given ? givenPictureKey(id) : id);
+      return v is Map ? Map<String, dynamic>.from(v) : null;
+    } catch (e, st) {
+      logQuiet(e, st, 'ramadan_welfare_service#picture_read');
+      return null;
+    }
+  }
+
+  static Future<void> _putPicture(String key, Map<String, dynamic> record) async {
+    final box = await _picturesBox();
+    if (box == null) throw StateError('The card picture could not be stored on this PC');
+    await box.put(key, record);
+  }
+
+  /// Called by the uploader: the entry's picture goes into the same cloud
+  /// document (no extra write). Null when there is none.
+  static Future<Map<String, dynamic>?> pictureForUpload(String id, {bool given = false}) => pictureOf(id, given: given);
 
   /// Check if CNIC or Phone Number is already registered for the target campaign.
   /// (Names can be duplicated, but CNIC or Phone numbers cannot be duplicated).
@@ -85,6 +142,7 @@ class RamadanWelfareService {
     String fatherName = '', // from the card (scan / photo), confirmed by the user
     String nameUrdu = '',
     String dateOfBirth = '', // dd-mm-yyyy
+    Map<String, dynamic>? cardPicture, // CardPictureResult.toRecord(), face already blurred
   }) async {
     final normCnic = CnicParserUtil.normalizeCnic(cnic);
     final formattedCnic = CnicParserUtil.formatCnic(normCnic);
@@ -115,9 +173,12 @@ class RamadanWelfareService {
       'winTimestamp': null,
       'winPassNo': null,
       'syncStatus': 'pending',
+      if (cardPicture != null) 'hasCardPicture': true,
+      if (cardPicture != null) 'cardPictureSide': cardPicture['side'],
     };
 
-    // 1. Save to local Hive
+    // 1. Save to local Hive (the picture in its own lazy box, first).
+    if (cardPicture != null) await _putPicture(id, cardPicture);
     await _box.put(id, data);
 
     // 2. Queue for Firestore & LAN server sync
@@ -226,5 +287,128 @@ class RamadanWelfareService {
     }
 
     return winners;
+  }
+
+  // ── Hand over (user, 2026-12-09): the ration / libaas was given ──
+
+  /// Entries of [cnic] for that Ramadan on this PC (rations and / or libaas).
+  static List<Map<String, dynamic>> localEntriesFor(String cnic, {required int ramadanYear, String? branchId}) {
+    final n = CnicParserUtil.normalizeCnic(cnic);
+    if (n.length != 13) return [];
+    return getRegistrations(branchId: branchId, ramadanYear: ramadanYear)
+        .where((r) => CnicParserUtil.normalizeCnic((r['normCnic'] ?? r['cnic'] ?? '').toString()) == n)
+        .toList();
+  }
+
+  /// Looks the CNIC up in the cloud too (entries made on other PCs, and
+  /// hand-overs marked there). Found entries are stored on this PC (their
+  /// pictures in the picture box, never in the entry). Returns null when the
+  /// cloud could not be asked (no internet, daily limit…), else the
+  /// entries of that Ramadan.
+  static Future<List<Map<String, dynamic>>?> cloudEntriesFor(String cnic,
+      {required int ramadanYear, required String branchId}) async {
+    final n = CnicParserUtil.normalizeCnic(cnic);
+    if (n.length != 13) return [];
+    final b = branchId.toLowerCase().trim().isEmpty ? 'global' : branchId.toLowerCase().trim();
+    try {
+      final snap = await FirebaseFirestore.instance
+          .collection('branches')
+          .doc(b)
+          .collection('ramadan_registrations')
+          .where('normCnic', isEqualTo: n)
+          .get(const GetOptions(source: Source.server))
+          .timeout(const Duration(seconds: 10));
+      final out = <Map<String, dynamic>>[];
+      for (final d in snap.docs) {
+        final cloud = Map<String, dynamic>.from(d.data());
+        if (RamadanYear.ofEntry(cloud) != ramadanYear) continue;
+        out.add(await mergeCloudEntry(d.id, cloud));
+      }
+      return out;
+    } catch (e, st) {
+      logQuiet(e, st, 'ramadan_welfare_service#cloud_lookup');
+      return null;
+    }
+  }
+
+  /// Stores a cloud copy of an entry on this PC: pictures go to the picture
+  /// box; an entry already here only takes the hand-over from the cloud
+  /// (when it has none itself). Returns the entry as now stored.
+  @visibleForTesting
+  static Future<Map<String, dynamic>> mergeCloudEntry(String id, Map<String, dynamic> cloud) async {
+    final pic = cloud.remove(cloudPictureField);
+    final givenPic = cloud.remove(cloudGivenPictureField);
+    cloud.updateAll((k, v) => v is Timestamp ? v.toDate().toIso8601String() : v);
+    cloud['id'] = (cloud['id'] ?? id).toString();
+    final key = cloud['id'] as String;
+    if (pic is Map && await pictureOf(key) == null) await _putPicture(key, Map<String, dynamic>.from(pic));
+    if (givenPic is Map && await pictureOf(key, given: true) == null) {
+      await _putPicture(givenPictureKey(key), Map<String, dynamic>.from(givenPic));
+    }
+    final localRaw = _box.get(key);
+    Map<String, dynamic> stored;
+    if (localRaw is Map) {
+      stored = Map<String, dynamic>.from(localRaw);
+      if (!isGiven(stored) && isGiven(cloud)) {
+        for (final f in handoverFields) {
+          if (cloud.containsKey(f)) stored[f] = cloud[f];
+        }
+        await _box.put(key, stored);
+      }
+    } else {
+      stored = {...cloud, 'syncStatus': 'synced', 'fromCloud': true};
+      await _box.put(key, stored);
+    }
+    return stored;
+  }
+
+  static const handoverFields = ['given', 'givenAt', 'givenBy', 'givenOnPc', 'givenNote', 'hasGivenPicture'];
+
+  static bool isGiven(Map r) => r['given'] == true || (r['givenAt'] ?? '').toString().isNotEmpty;
+
+  /// Marks the entry as given (ration / libaas collected). Refused (returns
+  /// the entry as it is, with `alreadyGiven: true`) when it was given already.
+  /// [picture] = optional picture taken at hand-over (face blurred).
+  static Future<Map<String, dynamic>> markGiven({
+    required String id,
+    required String givenBy,
+    String note = '',
+    Map<String, dynamic>? picture,
+  }) async {
+    final raw = _box.get(id);
+    if (raw is! Map) throw StateError('Entry $id is not on this PC');
+    final entry = Map<String, dynamic>.from(raw);
+    if (isGiven(entry)) return {...entry, 'alreadyGiven': true};
+    String pc = '';
+    try {
+      pc = kIsWeb ? 'web' : Platform.localHostname;
+    } catch (e, st) {
+      logQuiet(e, st, 'ramadan_welfare_service#pc_name');
+    }
+    final now = DateTime.now().toIso8601String();
+    entry
+      ..['given'] = true
+      ..['givenAt'] = now
+      ..['givenBy'] = givenBy
+      ..['givenOnPc'] = pc
+      ..['givenNote'] = note.trim();
+    if (picture != null) {
+      entry['hasGivenPicture'] = true;
+      await _putPicture(givenPictureKey(id), picture);
+    }
+    await _box.put(id, entry);
+    await LocalStorageService.enqueueSync({
+      'type': 'ramadan_handover',
+      'branchId': entry['branchId'],
+      'hiveKey': id,
+      // Only the hand-over fields (merged into the entry's cloud document).
+      'data': {
+        'id': id,
+        'branchId': entry['branchId'],
+        for (final f in handoverFields)
+          if (entry.containsKey(f)) f: entry[f],
+      },
+    });
+    return entry;
   }
 }

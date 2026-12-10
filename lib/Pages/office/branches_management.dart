@@ -19,6 +19,11 @@ import '../admin/branch_facility_editor.dart';
 import '../branches_register.dart';
 import '../../services/local_storage_service.dart';
 import '../../services/branch_desk_settings.dart';
+import '../../services/stock/proforma_branch_access.dart';
+import '../../services/stock/stock_add_approval.dart';
+import '../../services/stock/stock_pool.dart';
+import '../dispensary/proforma_access/proforma_access_page.dart';
+import '../dispensary/dispensar/inventory.dart';
 import '../../services/branch_records.dart';
 import '../../services/branch_create_permission.dart';
 import '../../services/offline_auth_service.dart';
@@ -1446,6 +1451,174 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
     _rev.value++;
   }
 
+  String get _myRole =>
+      (widget.currentUserRole ?? LocalStorageService.getActiveUserData()['role'] ?? '').toString();
+
+  /// The medicine rules are HQ's check on a branch: HQ and the Chairman change them
+  /// (user, 2026-12-09); everyone else sees what is set.
+  bool get _canSetMedicineRules => StockAddApproval.canChangeSetting(_myRole);
+
+  /// Sets one medicine rule for a branch, or for one camp of it. Dated and sent like dual
+  /// tokens (this PC at once, the branch's desks through the LAN server and the cloud).
+  Future<void> _setMedicineRule(String branchId, DeskSetting rule, bool value, {String? camp, required String place}) async {
+    await BranchDeskSettings.setCampRule(branchId, rule, value, camp: camp);
+    if (!mounted) return;
+    setState(() {});
+    _rev.value++;
+    final String message;
+    if (rule == DeskSetting.stockAddApproval) {
+      message = value ? 'New stock in $place now needs approval.' : 'New stock in $place is added directly again.';
+    } else {
+      message = value
+          ? 'The dispenser in $place now sees medicine names.'
+          : 'The dispenser in $place now sees barcodes only.';
+    }
+    AppToast.show(message: message, kind: GToastKind.success);
+  }
+
+  /// The two medicine rules of a branch: one block for the whole branch, or one block per
+  /// camp where the branch has camps (each camp has its own stock, so its own rules).
+  Widget _medicineRulesBox(String branchId, String branchName) {
+    final c = context.comfort;
+    final pools = StockPool.allFor(branchId);
+    final camps = [for (final p in pools) if (p.camp != null) p.camp!];
+    final places = <(String?, String)>[
+      if (camps.isEmpty) (null, branchName) else for (final camp in camps) (camp, CampSessionService.getCampLabel(camp, branchId)),
+    ];
+    final canChange = _canSetMedicineRules;
+
+    Widget rule(IconData icon, String label, String state, String tip, bool on, ValueChanged<bool> onChanged) => Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp3, Gsp.sp1, Gsp.sp1, Gsp.sp1),
+          child: Row(children: [
+            Icon(icon, size: 16, color: c.textSecondary),
+            const SizedBox(width: Gsp.sp2),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  Flexible(child: Text(label, style: GText.body2(c.textPrimary))),
+                  const SizedBox(width: Gsp.sp1),
+                  Tooltip(message: tip, child: Icon(GIcons.info, size: 14, color: c.textMuted)),
+                ]),
+                Text(state, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.caption(on ? c.success : c.textMuted)),
+              ]),
+            ),
+            Switch(value: on, onChanged: canChange ? onChanged : null),
+          ]),
+        );
+
+    final blocks = <Widget>[];
+    for (final (camp, label) in places) {
+      final approval = BranchDeskSettings.isStockAddApprovalNeeded(branchId, camp: camp);
+      final names = BranchDeskSettings.dispenserSeesMedicineNames(branchId, camp: camp);
+      if (camps.isNotEmpty) {
+        blocks.add(Container(
+          width: double.infinity,
+          color: c.surfaceSunken,
+          padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp1),
+          child: Row(children: [
+            Icon(GIcons.location, size: 14, color: c.textSecondary),
+            const SizedBox(width: Gsp.sp1),
+            Expanded(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.body2Bold(c.textPrimary))),
+          ]),
+        ));
+      }
+      blocks.add(rule(
+        GIcons.medicine,
+        'New stock needs approval',
+        approval ? 'On — desk staff send a request first' : 'Off — stock is added directly',
+        'On: stock entered by desk staff (Update Stock, Add Medicine) waits as a request and is added only when a '
+            'Supervisor, Branch Manager or HQ approves it (or the Doctor, where doctors approve stock requests).\n'
+            'Off: stock goes straight onto the shelf.\n'
+            'Approvers always add directly.',
+        approval,
+        (v) => _setMedicineRule(branchId, DeskSetting.stockAddApproval, v, camp: camp, place: label),
+      ));
+      blocks.add(rule(
+        GIcons.visibility,
+        'Dispenser sees medicine names',
+        names ? 'On — names and barcodes' : 'Off — barcodes only (TAB-001)',
+        'Off: the dispensing desk shows each medicine by its barcode (TAB-001) with its form and strength, not its name.\n'
+            'On: the dispenser also sees the names.\n'
+            'Doctors, supervisors, managers and HQ always see names. A medicine with no barcode keeps its name.',
+        names,
+        (v) => _setMedicineRule(branchId, DeskSetting.medicineNames, v, camp: camp, place: label),
+      ));
+    }
+    if (!canChange) {
+      blocks.add(Padding(
+        padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),
+        child: Row(children: [
+          Icon(GIcons.lock, size: 14, color: c.textMuted),
+          const SizedBox(width: Gsp.sp2),
+          Expanded(child: Text('Only HQ and the Chairman can change these.', style: GText.caption(c.textMuted))),
+        ]),
+      ));
+    }
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(borderRadius: OfficeErp.radius, border: Border.all(color: c.border)),
+      child: Column(children: [
+        for (final (i, b) in blocks.indexed)
+          DecoratedBox(
+            decoration: BoxDecoration(border: i == 0 ? null : Border(top: BorderSide(color: c.border))),
+            child: b,
+          ),
+      ]),
+    );
+  }
+
+  /// Opens "Proforma per branch" for every branch (by type, by medicine, requests…).
+  void _openAllBranchMedicines() => _openBranchMedicines(null);
+
+  /// Whether this user gets Med Inventory's HQ tools (Register medicine, Sync from cloud,
+  /// Select to delete, Clean up): the same rule Med Inventory uses.
+  bool get _hasHqStockTools =>
+      InventoryPage.isHigherAuthorityRole(LocalStorageService.getActiveUserData());
+
+  /// Opens Med Inventory of one branch, where the HQ tools bar sits.
+  void _openBranchInventory(String branchId) {
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (routeCtx) => Scaffold(
+        backgroundColor: routeCtx.comfort.background,
+        appBar: AppBar(
+          title: Text('Med Inventory · ${LocalStorageService.getBranchName(branchId)}'),
+          backgroundColor: routeCtx.comfort.surface,
+          foregroundColor: routeCtx.comfort.textPrimary,
+          elevation: 0,
+        ),
+        body: SafeArea(child: InventoryPage(branchId: branchId)),
+      ),
+    )).then((_) {
+      if (mounted) {
+        setState(() {});
+        _rev.value++;
+      }
+    });
+  }
+
+  /// Opens "Proforma per branch" for one branch (which medicines it sees), or for every
+  /// branch when [branchId] is null.
+  void _openBranchMedicines(String? branchId) {
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (routeCtx) => Scaffold(
+        backgroundColor: routeCtx.comfort.background,
+        body: SafeArea(
+          child: ProformaAccessPage(
+            branchId: branchId,
+            role: _myRole,
+            focusBranch: branchId != null,
+            onBack: () => Navigator.of(routeCtx).pop(),
+          ),
+        ),
+      ),
+    )).then((_) {
+      if (mounted) {
+        setState(() {});
+        _rev.value++;
+      }
+    });
+  }
+
   /// Branches this user may see (branch managers: their own branch only).
   List<Map<String, dynamic>> _scopedBranches(Box box) {
     List<Map<String, dynamic>> allBranches = _readBranchMap(box).values.toList();
@@ -1647,6 +1820,11 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
                 tooltip: 'Refresh Branches',
                 onPressed: _refreshBranches,
               ),
+              OutlinedButton.icon(
+                icon: const Icon(GIcons.catalogue, size: 18),
+                label: const Text('Medicines in all branches'),
+                onPressed: _openAllBranchMedicines,
+              ),
               if (_canRegisterBranch)
                 FilledButton.icon(
                   icon: const Icon(GIcons.add, size: 18),
@@ -1728,6 +1906,7 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
     final f = _facilitiesOf(branch);
     final vitalsOn = _vitalsTokenOn(branch, branchId);
     final donationOn = _donationBoxOn(branch, branchId);
+    final hiddenMeds = ProformaBranchAccess.hiddenBarcodes(branchId).length;
 
     Widget sectionTitle(String text, {Widget? trailing}) => Padding(
           padding: const EdgeInsets.only(top: Gsp.sp4, bottom: Gsp.sp2),
@@ -1913,6 +2092,74 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
             () => _toggleDonationBox(branch, branchId),
           ),
         ]),
+
+        // Medicines (user, 2026-12-09): how new stock gets in, what the dispenser sees, and
+        // which medicines this branch has — in one place, per camp where the branch has
+        // camps. All of it works at once on the branch's desks.
+        // Shown for every branch (user, 2026-12-10): a branch whose facility list holds no
+        // dispensary (Gujrat, Jalal Pur Jattan) still has stock and desks to set.
+        ...[
+          sectionTitle('Medicines'),
+          if (f.disp.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: Gsp.sp2),
+              child: Text(
+                'No dispensary is listed under Facilities for this branch. These rules still apply to its desks.',
+                style: GText.caption(c.textMuted),
+              ),
+            ),
+          _medicineRulesBox(branchId, branchName),
+          const SizedBox(height: Gsp.sp2),
+          box([
+            Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp3, Gsp.sp2, Gsp.sp2, Gsp.sp2),
+              child: Row(children: [
+                Icon(GIcons.catalogue, size: 16, color: c.textSecondary),
+                const SizedBox(width: Gsp.sp2),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('Medicines shown here', style: GText.body2(c.textPrimary)),
+                    Text(
+                      hiddenMeds == 0 ? 'All proforma medicines shown' : '$hiddenMeds hidden in this branch',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GText.caption(hiddenMeds == 0 ? c.textMuted : c.warning),
+                    ),
+                  ]),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => _openBranchMedicines(branchId),
+                  icon: const Icon(GIcons.visibility, size: 16),
+                  label: const Text('Show / hide'),
+                ),
+              ]),
+            ),
+            if (_hasHqStockTools)
+              Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp3, Gsp.sp2, Gsp.sp2, Gsp.sp2),
+                child: Row(children: [
+                  Icon(GIcons.shield, size: 16, color: c.textSecondary),
+                  const SizedBox(width: Gsp.sp2),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('Stock and HQ tools', style: GText.body2(c.textPrimary)),
+                      Text(
+                        'Register medicine · Sync from cloud · Select to delete · Clean up',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: GText.caption(c.textMuted),
+                      ),
+                    ]),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => _openBranchInventory(branchId),
+                    icon: const Icon(GIcons.medicine, size: 16),
+                    label: const Text('Open stock'),
+                  ),
+                ]),
+              ),
+          ]),
+        ],
 
         if (madrassaFacts.isNotEmpty) OfficeErpFacts(title: 'Madrassa', facts: madrassaFacts),
 

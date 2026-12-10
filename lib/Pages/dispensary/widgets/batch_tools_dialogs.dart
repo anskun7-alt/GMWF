@@ -20,6 +20,7 @@ import 'package:gmwf/services/stock/stock_ledger.dart';
 import 'package:gmwf/services/stock/stock_movement.dart';
 import 'package:gmwf/services/stock/stock_pool.dart';
 import 'package:gmwf/services/stock/stock_reader.dart';
+import 'package:gmwf/services/stock/medicine_name_gate.dart';
 import 'package:gmwf/widgets/app_feedback.dart';
 import 'package:gmwf/widgets/gmwf_dialog.dart';
 import 'package:gmwf/widgets/gmwf_select.dart';
@@ -297,7 +298,10 @@ class _MergeBatchesDialogState extends State<_MergeBatchesDialog> {
     final months = _months;
     final keep = _b(_keepId);
     final name = [
-      (keep['name'] ?? '').toString(),
+      // Barcode instead of the name while this place hides names from the dispenser.
+      MedicineNameGate.labelOf(keep,
+          hide: MedicineNameGate.hidesNames(widget.pool.branch, camp: widget.pool.camp),
+          name: (keep['name'] ?? '').toString()),
       (keep['type'] ?? '').toString(),
       (keep['dose'] ?? '').toString(),
     ].where((s) => s.trim().isNotEmpty).join(' · ');
@@ -517,12 +521,15 @@ Future<bool> showNoExpiryDialog(
   final id = BatchTools.idOf(batch);
   if (id.isEmpty) return false;
   final others = BatchTools.sameMedicine(pool, id).where((b) => BatchTools.idOf(b) != id).toList();
+  // Barcode instead of the name while this place hides names from the dispenser.
+  final shownName = MedicineNameGate.labelOf(batch,
+      hide: MedicineNameGate.hidesNames(pool.branch, camp: pool.camp), name: (batch['name'] ?? '').toString());
   final choice = await showDialog<String>(
     context: context,
     builder: (ctx) {
       final c = ctx.comfort;
       final what = [
-        (batch['name'] ?? '').toString(),
+        shownName,
         (batch['type'] ?? '').toString(),
         (batch['dose'] ?? '').toString(),
       ].where((s) => s.trim().isNotEmpty).join(' · ');
@@ -612,10 +619,10 @@ Future<bool> showNoExpiryDialog(
   );
   if (choice == null || !context.mounted) return false;
 
-  final name = (batch['name'] ?? '').toString();
+  final name = (batch['name'] ?? '').toString(); // stored on the request: the real name
   switch (choice) {
     case 'add':
-      final stored = await pickExpiryMonth(context, futureOnly: false, title: 'Expiry month of $name');
+      final stored = await pickExpiryMonth(context, futureOnly: false, title: 'Expiry month of $shownName');
       if (stored == null || !context.mounted) return false;
       final action = ExpiryAction(
         pool: pool,
@@ -643,7 +650,7 @@ Future<bool> showNoExpiryDialog(
         AppFeedback.showSuccess(
           context,
           needsApproval ? 'Expiry sent for approval' : 'Expiry saved',
-          subtitle: '$name · ${ExpiryFormat.display(stored)}',
+          subtitle: '$shownName · ${ExpiryFormat.display(stored)}',
         );
       }
       return true;

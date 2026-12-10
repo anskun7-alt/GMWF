@@ -26,6 +26,9 @@ import 'package:gmwf/services/stock/expiry_format.dart';
 import 'package:gmwf/services/stock/expiry_rules.dart';
 import 'package:gmwf/services/stock/stock_log.dart';
 import 'package:gmwf/services/stock/stock_actions.dart';
+import 'package:gmwf/services/stock/stock_add_approval.dart';
+import 'package:gmwf/services/stock/medicine_name_gate.dart';
+import 'package:gmwf/services/branch_desk_settings.dart';
 import 'package:gmwf/services/stock/stock_ledger.dart';
 import 'package:gmwf/services/stock/stock_pool.dart';
 import 'package:gmwf/services/stock/stock_reader.dart';
@@ -387,6 +390,8 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
 
     _regNameCtrl.addListener(_onRegNameChanged);
     ProformaBranchAccess.revision.addListener(_onProformaAccessChanged);
+    // "Dispenser sees medicine names" switched at HQ: names / barcodes change at once.
+    BranchDeskSettings.revision.addListener(_onDeskSettingsChanged);
     CampSessionService.activeCampNotifier.addListener(_onActiveCampChanged);
     _loadAllMedicines();
   }
@@ -407,6 +412,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
     CampSessionService.activeCampNotifier.removeListener(_onActiveCampChanged);
     _regNameCtrl.removeListener(_onRegNameChanged);
     ProformaBranchAccess.revision.removeListener(_onProformaAccessChanged);
+    BranchDeskSettings.revision.removeListener(_onDeskSettingsChanged);
     _tabCtrl.dispose();
     _fadeCtrl.dispose();
     _searchCtrl.dispose();
@@ -1043,9 +1049,26 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
     return cleanType == filter;
   }
 
+  /// The dispenser of this branch / camp sees barcodes, not medicine names (user,
+  /// 2026-12-09; HQ / the Chairman set it in Branches management › Medicines).
+  bool get _hideNames => MedicineNameGate.hidesNames(_effectiveBranchId, camp: _effectiveTargetCamp);
+
+  /// What the screen shows for a medicine: its name, or its barcode (TAB-001) while names
+  /// are hidden. Display only: records, logs and requests keep the real name.
+  String _shownName(Map med, {bool? hide}) => MedicineNameGate.labelOf(
+        med,
+        hide: hide ?? _hideNames,
+        name: (med['name'] ?? med['formula'] ?? 'Medicine').toString(),
+      );
+
+  void _onDeskSettingsChanged() {
+    if (mounted) setState(() {});
+  }
+
   List<Map<String, dynamic>> _filterConsolidatedMedicines(List<Map<String, dynamic>> source) {
     final q = _searchCtrl.text.toLowerCase().trim();
     final qNum = int.tryParse(q);
+    final hide = _hideNames;
 
     return source.where((item) {
       final itemType = (item['type'] ?? 'Tablet').toString();
@@ -1068,9 +1091,10 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
       final bNum = int.tryParse(barcode);
       final numMatch = (qNum != null && bNum != null && qNum == bNum) || MasterProformaService.barcodeMatchesQuery(barcode, q);
 
-      return name.contains(q) ||
-          formula.contains(q) ||
-          dose.contains(q) ||
+      // While names are hidden a typed NAME finds nothing (barcodes still do).
+      final byName = !MedicineNameGate.isHidden(item, hide: hide) &&
+          (name.contains(q) || formula.contains(q) || dose.contains(q));
+      return byName ||
           barcode.contains(q) ||
           packBarcode.contains(q) ||
           numMatch;
@@ -1156,7 +1180,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
       await LocalStorageService.saveLocalInventoryLog(logData);
       await _uploadInventoryLog(logData);
 
-      _snack('+$qty added to ${_selectedMed!['name']} at $campLabel (${_currentBranchId.toUpperCase()})!');
+      _snack('+$qty added to ${_shownName(_selectedMed!)} at $campLabel (${_currentBranchId.toUpperCase()})!');
       _clearSelection();
       _loadAllMedicines();
     } catch (e) {
@@ -1836,7 +1860,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
                   ),
                 )
               : Icon(GIcons.search, color: c.brand, size: 17),
-          hintText: 'Search by formula, medicine name, dose, or barcode (TAB-001)...',
+          hintText: _hideNames ? 'Search by barcode (TAB-001)...' : 'Search by formula, medicine name, dose, or barcode (TAB-001)...',
           hintStyle: TextStyle(color: c.textMuted, fontSize: 12),
           suffixIcon: _searchCtrl.text.isNotEmpty
               ? IconButton(
@@ -2568,8 +2592,9 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
     final isDark = _isDark;
     final qty = _safeInt(med['quantity']);
     final type = med['type']?.toString() ?? 'Tablet';
-    final name = (med['name'] ?? med['formula'] ?? '').toString();
-    final formula = (med['formula'] ?? '').toString().trim();
+    final nameHidden = MedicineNameGate.isHidden(med, hide: _hideNames);
+    final name = nameHidden ? _shownName(med, hide: true) : (med['name'] ?? med['formula'] ?? '').toString();
+    final formula = nameHidden ? '' : (med['formula'] ?? '').toString().trim();
     final showFormulaSub = formula.isNotEmpty && formula.toLowerCase() != name.toLowerCase();
     final dose = (med['dose'] ?? '').toString();
     final barcode = (med['barcode'] ?? med['rollNo'] ?? '').toString().trim();
@@ -2945,7 +2970,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
 
   // ── Add Stock Pop-up Dialog ────────────────────────────────────────────────
   void _showAddStockDialog(Map<String, dynamic> med) {
-    final medName = (med['name'] ?? med['formula'] ?? 'Medicine').toString();
+    final medName = _shownName(med); // shown in the dialog header only
     final medType = med['type']?.toString() ?? 'Tablet';
     final medDose = med['dose']?.toString() ?? '';
     final curQty = _safeInt(med['quantity']);
@@ -3696,7 +3721,9 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      'Stock Impact: $beforeQty + $addQty = $afterQty units',
+                                      StockAddApproval.mustAsk(_effectiveBranchId, camp: targetCamp)
+                                          ? 'Needs approval — after approval: $beforeQty + $addQty = $afterQty units'
+                                          : 'Stock Impact: $beforeQty + $addQty = $afterQty units',
                                       style: TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.w700,
@@ -3754,9 +3781,11 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
                                       );
                                     },
                               icon: Icons.add_task_rounded,
-                              label: _hasMultiCamps && campLabel.isNotEmpty && campLabel != 'Inventory'
-                                  ? 'Add Stock to $campLabel'
-                                  : 'Add Stock to Inventory',
+                              label: StockAddApproval.mustAsk(_effectiveBranchId, camp: targetCamp)
+                                  ? 'Send for approval'
+                                  : _hasMultiCamps && campLabel.isNotEmpty && campLabel != 'Inventory'
+                                      ? 'Add Stock to $campLabel'
+                                      : 'Add Stock to Inventory',
                           ),
                         ],
           );
@@ -3837,8 +3866,50 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
         [(name: medName, type: medType, dose: medDose, qty: qty, expiry: expiryDateStr)],
         branchId: _effectiveBranchId,
         camp: targetCamp,
+        shownName: (_) => _shownName(med),
       );
       if (!goAhead) return;
+
+      // Branch setting "New stock needs approval" (user, 2026-12-09): for a user who
+      // cannot approve, the stock goes as ONE request. Nothing is added to the shelf until
+      // an approver says yes on the Requests screen.
+      if (StockAddApproval.mustAsk(_effectiveBranchId, camp: pool.camp)) {
+        final picked = (!isNewBatch && selectedExistingBatch != null) ? selectedExistingBatch : null;
+        final pickedId =
+            picked == null ? '' : (picked['medicineId'] ?? picked['id'] ?? picked['_docId'] ?? '').toString();
+        final exp = picked == null ? expiryDateStr : (picked['expiryDate'] ?? expiryDateStr).toString();
+        final barcode = (med['barcode'] ?? med['rollNo'] ?? '').toString();
+        final itemCode = (med['itemCode'] ?? med['code'] ?? '').toString();
+        final packBarcode = (med['packBarcode'] ?? '').toString();
+        await StockAddApproval.sendRequest(
+          pool: pool,
+          branchId: _effectiveBranchId,
+          month: _bookMonth,
+          source: 'Update Stock',
+          lines: [
+            StockAddLine(
+              name: medName,
+              formula: medFormula,
+              type: medType,
+              dose: medDose,
+              qty: qty.toDouble(),
+              expiry: exp,
+              targetBatchId: pickedId,
+              newBatchId: RequestUtils.generateDocId(medName, medType, medDose, expiryDateStr, campId: targetCamp),
+              codes: {
+                if (itemCode.isNotEmpty) 'code': itemCode,
+                if (itemCode.isNotEmpty) 'itemCode': itemCode,
+                if (barcode.isNotEmpty) 'barcode': barcode,
+                if (barcode.isNotEmpty) 'rollNo': barcode,
+                if (packBarcode.isNotEmpty) 'packBarcode': packBarcode,
+                'isCustomized': med['isCustomized'] == true,
+              },
+            ),
+          ],
+        );
+        _snack('Sent for approval: +$qty ${_shownName(med)} at $campLabel. It is added to stock once approved.');
+        return;
+      }
 
       // ── Option A: Restock to Existing Batch ────────────────────────────────
       if (!isNewBatch && selectedExistingBatch != null) {
@@ -3872,7 +3943,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
         await LocalStorageService.saveLocalInventoryLog(logData);
         await _uploadInventoryLog(logData);
 
-        _snack('+$qty added to $medName (Exp: ${_formatExpiryDisplay(selectedExistingBatch['expiryDate'] ?? expiryDateStr)}) at $campLabel!');
+        _snack('+$qty added to ${_shownName(med)} (Exp: ${_formatExpiryDisplay(selectedExistingBatch['expiryDate'] ?? expiryDateStr)}) at $campLabel!');
         _loadAllMedicines();
         return;
       }
@@ -3917,7 +3988,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
         await LocalStorageService.saveLocalInventoryLog(logData);
         await _uploadInventoryLog(logData);
 
-        _snack('+$qty added to existing batch of $medName (Exp: ${_formatExpiryDisplay(matchExisting['expiryDate'])}) at $campLabel!');
+        _snack('+$qty added to existing batch of ${_shownName(med)} (Exp: ${_formatExpiryDisplay(matchExisting['expiryDate'])}) at $campLabel!');
         _loadAllMedicines();
         return;
       }
@@ -3998,7 +4069,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
       await LocalStorageService.saveLocalInventoryLog(logData);
       await _uploadInventoryLog(logData);
 
-      _snack('+$qty added to $medName with new expiry (${_formatExpiryDisplay(expiryDateStr)}) at $campLabel!');
+      _snack('+$qty added to ${_shownName(med)} with new expiry (${_formatExpiryDisplay(expiryDateStr)}) at $campLabel!');
       _loadAllMedicines();
     } catch (e) {
       _snack('Error updating stock: $e', err: true);
@@ -4871,7 +4942,7 @@ class _EditRequestSheetState extends State<_EditRequestSheet> {
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(
-                    '${ask ? 'Request edit' : 'Edit batch'} · ${med['name'] ?? ''}',
+                    '${ask ? 'Request edit' : 'Edit batch'} · ${MedicineNameGate.labelOf(med, hide: MedicineNameGate.hidesNames(widget.branchId, camp: StockPool.fromKey(med['pool']?.toString())?.camp), name: (med['name'] ?? '').toString())}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: c.textPrimary),
