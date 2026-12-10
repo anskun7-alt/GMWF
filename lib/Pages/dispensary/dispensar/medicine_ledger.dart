@@ -5,19 +5,19 @@ import 'package:gmwf/utils/quiet_log.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
-import 'package:flutter/services.dart';
 import 'package:gmwf/design/design_system.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:intl/intl.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:gmwf/services/local_storage_service.dart';
 import 'package:gmwf/services/camp_session_service.dart';
 import 'package:gmwf/services/master_proforma_service.dart';
 import 'package:gmwf/services/stock/stock_month_book.dart';
+import 'package:gmwf/services/stock/stock_day_book.dart';
 import 'package:gmwf/services/stock/stock_pool.dart';
 import 'package:gmwf/services/stock/stock_reader.dart';
 import 'package:gmwf/widgets/global_module_wrapper.dart';
+import 'package:gmwf/pages/dispensary/widgets/ledger_day_view.dart';
 import '../../../realtime/realtime_manager.dart';
 import 'dart:async';
 
@@ -77,6 +77,8 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
   void _setViewMode(String mode) {
     if (mode == _viewMode) return;
     setState(() => _viewMode = mode);
+    // The medicine-wise report is only worked out while it is shown.
+    if (mode == 'medicine' && _reportData == null && !_isLoading) _loadReport();
     try {
       if (Hive.isBoxOpen('app_settings')) Hive.box('app_settings').put(_viewModeKey, mode);
     } catch (e, st) { logQuiet(e, st, 'medicine_ledger#2'); }
@@ -86,12 +88,12 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
   void initState() {
     super.initState();
     try {
-      if (Hive.isBoxOpen('app_settings') &&
-          Hive.box('app_settings').get(_viewModeKey, defaultValue: 'month') == 'medicine') {
-        _viewMode = 'medicine';
+      if (Hive.isBoxOpen('app_settings')) {
+        final saved = Hive.box('app_settings').get(_viewModeKey, defaultValue: 'month');
+        if (saved == 'medicine' || saved == 'day') _viewMode = saved as String;
       }
     } catch (e, st) { logQuiet(e, st, 'medicine_ledger#3'); }
-    StockMonthBook.backfillOnce().then((_) {
+    Future.wait([StockMonthBook.backfillOnce(), StockDayBook.backfillOnce()]).then((_) {
       if (mounted) setState(() {});
     });
     _selectedMed = widget.initialMedicine;
@@ -106,7 +108,13 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
 
   Future<void> _initData() async {
     await _loadMedicines();
-    _loadReport();
+    if (_viewMode == 'medicine') _loadReport();
+  }
+
+  /// Month changed from the navigator: only the medicine-wise report needs reloading
+  /// (month-wise and day-wise read this PC's stock book directly).
+  void _reloadReportIfShown() {
+    if (_viewMode == 'medicine') _loadReport();
   }
 
   // ── Data Fetching ──────────────────────────────────────────────────────────
@@ -180,8 +188,6 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
 
     try {
       final medId = _selectedMed != null ? (_selectedMed!['id'] ?? _selectedMed!['docId'] ?? '') : '';
-      final selectedType = _selectedMed != null ? (_selectedMed!['type'] ?? '').toString().toLowerCase() : '';
-      final isSelectedMedSyringe = _selectedMed != null ? selectedType.contains('syringe') : false;
       final selectedYear = _selectedMonth.year;
       final selectedMonthVal = _selectedMonth.month;
       final targetCamp = _selectedCampFilter.toLowerCase().trim();
@@ -707,6 +713,8 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
         Expanded(
           child: _viewMode == 'month'
               ? _buildMonthView()
+              : _viewMode == 'day'
+              ? _buildDayView()
               : _isLoading
               ? GmwfLoading(message: 'Loading the medicine ledger…')
               : _reportData == null
@@ -800,7 +808,7 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
                 _selectedMonth = DateTime(_selectedMonth.year, _selectedMonth.month - 1);
                 _reportData = null;
               });
-              _loadReport();
+              _reloadReportIfShown();
             },
             tooltip: 'Previous Month',
           ),
@@ -818,7 +826,7 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
                   _selectedMonth = DateTime(picked.year, picked.month);
                   _reportData = null;
                 });
-                _loadReport();
+                _reloadReportIfShown();
               }
             },
             borderRadius: BorderRadius.circular(6),
@@ -856,7 +864,7 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
                       _selectedMonth = DateTime(_selectedMonth.year, _selectedMonth.month + 1);
                       _reportData = null;
                     });
-                    _loadReport();
+                    _reloadReportIfShown();
                   },
             tooltip: 'Next Month',
           ),
@@ -902,16 +910,19 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         modeBtn('month', 'Month-wise', Icons.calendar_view_month_rounded),
         const SizedBox(width: 2),
+        modeBtn('day', 'Day-wise', Icons.calendar_today_rounded),
+        const SizedBox(width: 2),
         modeBtn('medicine', 'Medicine-wise', Icons.medication_rounded),
       ]),
     );
     final monthMode = _viewMode == 'month';
+    final bookMode = _viewMode != 'medicine'; // month-wise / day-wise read the stock book
 
     final refreshBtn = Tooltip(
-      message: monthMode ? 'Refresh' : 'Recalculate Report',
+      message: bookMode ? 'Refresh' : 'Recalculate Report',
       child: InkWell(
         onTap: () {
-          if (monthMode) {
+          if (bookMode) {
             _loadMedicines();
           } else {
             _loadReport(forceRecalculate: true);
@@ -998,28 +1009,52 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
 
   String _signed(double v) => v > 0 ? '+${_fmtQty(v)}' : _fmtQty(v);
 
+  /// The stock pools of the chosen camp, or of every pool of the branch.
+  List<StockPool> _bookPools() => _selectedCampFilter != 'all'
+      ? [
+          if (StockPool.of(widget.branchId, _selectedCampFilter,
+                  fallbackCamp: CampSessionService.getActiveCamp(widget.branchId)) case final p?)
+            p
+        ]
+      : StockPool.allFor(widget.branchId);
+
+  /// Batch id → display name, so the batches of one medicine are added together.
+  Map<String, String> _nameById() => <String, String>{
+        for (final m in _allMedicines) (m['id'] ?? '').toString(): (m['name'] ?? '').toString(),
+      };
+
+  /// The batch ids of the medicine picked at the top; null = all medicines.
+  Set<String>? _selectedMedIds() {
+    if (_selectedMed == null) return null;
+    final sel = (_selectedMed!['name'] ?? '').toString().toLowerCase();
+    return {
+      for (final m in _allMedicines)
+        if ((m['name'] ?? '').toString().toLowerCase() == sel) (m['id'] ?? '').toString(),
+    };
+  }
+
+  /// Day-wise: calendar of the chosen month from this PC's stock movements.
+  Widget _buildDayView() {
+    final nameById = _nameById();
+    return LedgerDayView(
+      month: _selectedMonth,
+      branchId: widget.branchId,
+      pools: _bookPools().map((p) => p.key).toSet(),
+      onlyMedicineIds: _selectedMedIds(),
+      nameOf: (m) {
+        final n = nameById[m.medicineId];
+        if (n != null && n.trim().isNotEmpty) return n;
+        final clean = MasterProformaService.cleanBrandToFormula(m.name);
+        return clean.isNotEmpty ? clean : m.name;
+      },
+    );
+  }
+
   Widget _buildMonthView() {
     final c = context.comfort;
-    final pools = _selectedCampFilter != 'all'
-        ? [
-            if (StockPool.of(widget.branchId, _selectedCampFilter,
-                    fallbackCamp: CampSessionService.getActiveCamp(widget.branchId)) case final p?)
-              p
-          ]
-        : StockPool.allFor(widget.branchId);
-
-    // Batch id → display name, so the batches of one medicine are added together.
-    final nameById = <String, String>{
-      for (final m in _allMedicines) (m['id'] ?? '').toString(): (m['name'] ?? '').toString(),
-    };
-    Set<String>? onlyIds;
-    if (_selectedMed != null) {
-      final sel = (_selectedMed!['name'] ?? '').toString().toLowerCase();
-      onlyIds = {
-        for (final m in _allMedicines)
-          if ((m['name'] ?? '').toString().toLowerCase() == sel) (m['id'] ?? '').toString(),
-      };
-    }
+    final pools = _bookPools();
+    final nameById = _nameById();
+    final onlyIds = _selectedMedIds();
 
     final months = StockMonthBook.months(
       pools: pools.map((p) => p.key).toSet(),
@@ -1159,6 +1194,24 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
                     cell(_signed(r.net), color: r.net >= 0 ? c.success : c.danger),
                   ]),
                 ),
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 4, 14, 0),
+                  child: TextButton.icon(
+                    onPressed: () {
+                      final y = int.tryParse(parts.isNotEmpty ? parts[0] : '');
+                      final m = int.tryParse(parts.length > 1 ? parts[1] : '');
+                      if (y == null || m == null) return;
+                      setState(() => _selectedMonth = DateTime(y, m));
+                      _setViewMode('day');
+                    },
+                    icon: Icon(Icons.calendar_today_rounded, size: 15, color: c.brand),
+                    label: Text('See day by day',
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c.brand)),
+                  ),
+                ),
+              ),
               const SizedBox(height: 6),
             ],
           ),
@@ -1420,7 +1473,7 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
                 physics: const NeverScrollableScrollPhysics(),
                 padding: const EdgeInsets.all(12),
                 itemCount: groups.length,
-                separatorBuilder: (_, __) => Divider(height: 10, color: c.border),
+                separatorBuilder: (_, _) => Divider(height: 10, color: c.border),
                 itemBuilder: (context, index) {
                   final name = groups.keys.elementAt(index);
                   final counts = groups[name]!;

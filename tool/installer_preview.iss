@@ -14,7 +14,7 @@
 ; ══════════════════════════════════════════════════════════════
 
 #ifndef MyAppVersion
-  #define MyAppVersion "1.6.7.4"
+  #define MyAppVersion "1.6.7.5"
 #endif
 ; Not the real app's id: the preview never reads or touches the real install.
 #define MyAppIdRaw "0F0E0D0C-1111-4222-8333-0A0B0C0D0E0F"

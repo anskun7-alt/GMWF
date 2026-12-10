@@ -2,7 +2,10 @@
 
 import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/master_proforma_service.dart';
+import 'dart:io';
 import 'dart:typed_data';
+import 'package:excel/excel.dart' as xl;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
@@ -116,6 +119,103 @@ class InventoryPdfHelper {
     return result;
   }
 
+  /// Type priority, then name: the order of the checklist PDF and Excel.
+  static List<Map<String, dynamic>> _sortForChecklist(List<Map<String, dynamic>> items) =>
+      [...items]..sort((a, b) {
+          final ta = (a['type'] ?? '').toString();
+          final tb = (b['type'] ?? '').toString();
+          final c  = _typeIdx(ta).compareTo(_typeIdx(tb));
+          if (c != 0) return c;
+          return (a['name'] ?? '')
+              .toString()
+              .toLowerCase()
+              .compareTo((b['name'] ?? '').toString().toLowerCase());
+        });
+
+  /// The same checklist as the PDF, as an Excel sheet (user, 2026-12-10):
+  /// same rows, order and columns, plus an empty "Physical count" column to fill in.
+  static Uint8List? buildInventoryChecklistExcelBytes({
+    required List<Map<String, dynamic>> items,
+    required String branchName,
+  }) {
+    final sorted = _sortForChecklist(items);
+    final excel = xl.Excel.createExcel();
+    excel.rename('Sheet1', 'Inventory');
+    final sheet = excel['Inventory'];
+    xl.TextCellValue t(Object? v) => xl.TextCellValue((v ?? '').toString());
+    final bold = xl.CellStyle(bold: true);
+
+    final totalQty = sorted.fold<int>(0, (s, b) => s + ((b['quantity'] as int?) ?? 0));
+    final lowCount = sorted.where((b) => ((b['quantity'] as int?) ?? 0) < 10).length;
+    sheet.appendRow([t('Inventory checklist'), t(branchName)]);
+    sheet.appendRow([t('Date'), t(DateFormat('dd-MM-yyyy, hh:mm a').format(DateTime.now()))]);
+    sheet.appendRow([t('Medicines'), xl.IntCellValue(sorted.length)]);
+    sheet.appendRow([t('Total units'), xl.IntCellValue(totalQty)]);
+    sheet.appendRow([t('Low stock (< 10 units)'), xl.IntCellValue(lowCount)]);
+    sheet.appendRow(<xl.CellValue?>[]);
+
+    const headers = ['No.', 'Group', 'Medicine', 'Barcode', 'Form', 'Dose', 'In stock', 'Physical count', 'Low stock'];
+    sheet.appendRow([for (final h in headers) t(h)]);
+    final headerRow = sheet.maxRows - 1;
+    for (var c = 0; c < headers.length; c++) {
+      sheet.cell(xl.CellIndex.indexByColumnRow(columnIndex: c, rowIndex: headerRow)).cellStyle = bold;
+    }
+
+    var idx = 0;
+    for (final item in sorted) {
+      final type = (item['type'] ?? '').toString();
+      final qty = (item['quantity'] as int?) ?? 0;
+      idx++;
+      sheet.appendRow([
+        xl.IntCellValue(idx),
+        t(_typeLabel(type)),
+        t(item['name']),
+        t(MasterProformaService.displayBarcode((item['barcode'] ?? item['code'] ?? '').toString(), type)),
+        t(type),
+        t(item['dose']),
+        xl.IntCellValue(qty),
+        null,
+        t(qty < 10 ? 'Low' : ''),
+      ]);
+    }
+    sheet.setColumnWidth(1, 16);
+    sheet.setColumnWidth(2, 40);
+    sheet.setColumnWidth(3, 14);
+    sheet.setColumnWidth(5, 14);
+    sheet.setColumnWidth(7, 16);
+
+    final bytes = excel.encode();
+    return bytes == null ? null : Uint8List.fromList(bytes);
+  }
+
+  /// Saves the checklist as an .xlsx file where the user picks. Returns the path, or null.
+  static Future<String?> exportInventoryChecklistExcel({
+    required List<Map<String, dynamic>> items,
+    required String branchName,
+  }) async {
+    final bytes = buildInventoryChecklistExcelBytes(items: items, branchName: branchName);
+    if (bytes == null) throw StateError('The Excel file could not be made');
+    final safeDate   = DateFormat('yyyy-MM-dd').format(DateTime.now());
+    final safeBranch = branchName
+        .replaceAll(RegExp(r'[^\w\s\-]'), '')
+        .replaceAll(' ', '_')
+        .toLowerCase();
+    final fileName = 'inventory_checklist_${safeBranch}_$safeDate.xlsx';
+    final out = await FilePicker.platform.saveFile(
+      dialogTitle:       'Save Inventory Checklist Excel',
+      fileName:          fileName,
+      bytes:             bytes,
+      type:              FileType.custom,
+      allowedExtensions: ['xlsx'],
+    );
+    if (out == null) return null;
+    // On desktop the picker only returns a path; write the file there.
+    if (!kIsWeb && !Platform.isAndroid && !Platform.isIOS) {
+      await File(out).writeAsBytes(bytes, flush: true);
+    }
+    return out;
+  }
+
   /// Builds the checklist PDF (GMWF look) without saving it.
   static Future<Uint8List> buildInventoryChecklistBytes({
     required List<Map<String, dynamic>> items,
@@ -128,16 +228,7 @@ class InventoryPdfHelper {
         logoBytes.isNotEmpty ? pw.MemoryImage(logoBytes) : null;
 
     // ── Sort: type priority → name alphabetically ─────────────────────────
-    final sorted = [...items]..sort((a, b) {
-        final ta = (a['type'] ?? '').toString();
-        final tb = (b['type'] ?? '').toString();
-        final c  = _typeIdx(ta).compareTo(_typeIdx(tb));
-        if (c != 0) return c;
-        return (a['name'] ?? '')
-            .toString()
-            .toLowerCase()
-            .compareTo((b['name'] ?? '').toString().toLowerCase());
-      });
+    final sorted = _sortForChecklist(items);
 
     // ── Metadata ──────────────────────────────────────────────────────────
     final dateStr  = DateFormat('dd-MM-yyyy').format(DateTime.now());

@@ -1,6 +1,7 @@
 // lib/pages/dispensary/dispensar/inventory.dart
 
 import 'package:gmwf/services/branch_records.dart';
+import 'package:gmwf/widgets/gmwf_notify.dart';
 import 'package:gmwf/services/branch_lock.dart';
 import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -276,6 +277,7 @@ class _InventoryPageState extends State<InventoryPage>
   final ScrollController _scrollController = ScrollController();
   int _displayLimit = 50;
   bool _isExportingPdf = false;
+  bool _isExportingExcel = false;
   bool _isRefreshingInventory = false;
   bool _isDeletingBatches = false;
   DateTime? _lastManualRefreshAt;
@@ -1080,6 +1082,25 @@ class _InventoryPageState extends State<InventoryPage>
       }
     } finally {
       if (mounted) setState(() => _isExportingPdf = false);
+    }
+  }
+
+  /// Same list, order and columns as the checklist PDF, as an Excel file (user, 2026-12-10).
+  Future<void> _exportExcel() async {
+    if (_isExportingExcel) return;
+    setState(() => _isExportingExcel = true);
+    try {
+      final path = await InventoryPdfHelper.exportInventoryChecklistExcel(
+        items: _groupedBatches,
+        branchName: _getBranchName(),
+      );
+      if (path != null && mounted) {
+        GmwfNotify.done(context, 'Inventory Excel saved', detail: path);
+      }
+    } catch (e) {
+      if (mounted) GmwfNotify.failed(context, 'Excel export', why: '$e');
+    } finally {
+      if (mounted) setState(() => _isExportingExcel = false);
     }
   }
 
@@ -4431,6 +4452,30 @@ class _InventoryPageState extends State<InventoryPage>
                   ),
                 ),
               ),
+      );
+
+      btns.add(
+        SizedBox(
+          height: ctrlHeight,
+          child: Tooltip(
+            message: 'Download Inventory Checklist Excel',
+            child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                backgroundColor: c.surfaceSunken,
+                foregroundColor: c.brand,
+                side: BorderSide(color: c.brand.withValues(alpha: 0.45)),
+                padding: btnPad,
+                shape: shape,
+              ),
+              onPressed: _isExportingExcel ? null : _exportExcel,
+              icon: const Icon(GIcons.download, size: 14),
+              label: Text(
+                _isExportingExcel ? 'Exporting...' : (isCompact ? 'Inventory Excel' : 'Excel'),
+                style: labelStyle,
+              ),
+            ),
+          ),
+        ),
       );
 
       // Non-higher-authority roles with Register permission (e.g. Branch Manager) keep Register
