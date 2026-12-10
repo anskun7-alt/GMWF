@@ -45,6 +45,16 @@ class BranchDirectory {
     return s;
   }
 
+  /// Display name of a branch id ("gujrat" / "grt" → "Gujrat"); unknown ids are title-cased.
+  static String nameOf(String? raw) {
+    final id = canonical(raw);
+    if (id == null) return 'All branches';
+    for (final b in list()) {
+      if (b['id'] == id) return b['name']!;
+    }
+    return _prettyName(id, null);
+  }
+
   static String _prettyName(String id, String? stored) {
     final n = (stored ?? '').trim();
     final fallback = _defaultNames[id] ?? id.replaceAll('_', ' ');

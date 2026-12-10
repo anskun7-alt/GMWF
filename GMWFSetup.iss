@@ -90,6 +90,20 @@ FinishedLabelNoIcons=GMWF Management System has been successfully installed on y
 FinishedLabel=GMWF Management System has been successfully installed on your computer.%n%nYour local data, records, and configurations have been fully preserved.%n%nClick Finish to close this wizard.
 
 [Files]
+; ── Wizard files (dontcopy): MUST stay first in [Files] ─────────
+; Solid compression: to pull out one file, Setup first unpacks every
+; file listed before it. Listed after the app (~300 MB) they made the
+; wizard wait for the whole app to unpack before it could appear.
+Source: "Installer\LICENSE_EULA.txt"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "Installer\gmwf_logo_60.bmp";  DestDir: "{tmp}"; Flags: dontcopy
+Source: "Installer\gmwf_logo_75.bmp";  DestDir: "{tmp}"; Flags: dontcopy
+Source: "Installer\gmwf_logo_90.bmp";  DestDir: "{tmp}"; Flags: dontcopy
+Source: "Installer\gmwf_logo_105.bmp"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "Installer\gmwf_logo_120.bmp"; DestDir: "{tmp}"; Flags: dontcopy
+; Sidebar artwork: gradient, logo, step icons, lattice; one set per window scale
+; (drawn by tool\installer_art.ps1 into Installer\wizard_art).
+Source: "Installer\wizard_art\*.png"; DestDir: "{tmp}"; Flags: dontcopy
+
 ; ── Main Flutter Release Build ───────────────────────────────
 Source: "build\windows\x64\runner\Release\*"; \
     DestDir: "{app}"; \
@@ -117,16 +131,6 @@ Source: "Installer\gmwf_trusted.cer"; \
 Source: "Installer\vc_redist.x64.exe"; \
     DestDir: "{tmp}"; \
     Flags: deleteafterinstall
-
-Source: "Installer\LICENSE_EULA.txt"; DestDir: "{tmp}"; Flags: dontcopy
-Source: "Installer\gmwf_logo_60.bmp";  DestDir: "{tmp}"; Flags: dontcopy
-Source: "Installer\gmwf_logo_75.bmp";  DestDir: "{tmp}"; Flags: dontcopy
-Source: "Installer\gmwf_logo_90.bmp";  DestDir: "{tmp}"; Flags: dontcopy
-Source: "Installer\gmwf_logo_105.bmp"; DestDir: "{tmp}"; Flags: dontcopy
-Source: "Installer\gmwf_logo_120.bmp"; DestDir: "{tmp}"; Flags: dontcopy
-; Sidebar artwork: gradient, logo, step icons, lattice; one set per window scale
-; (drawn by tool\installer_art.ps1 into Installer\wizard_art).
-Source: "Installer\wizard_art\*.png"; DestDir: "{tmp}"; Flags: dontcopy
 
 ; ── App icon (used by shortcuts & uninstaller) ───────────────
 Source: "Installer\gmwf.ico"; \

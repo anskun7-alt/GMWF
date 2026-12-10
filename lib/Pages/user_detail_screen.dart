@@ -2,6 +2,7 @@
 
 import 'package:gmwf/widgets/gmwf_loading.dart';
 import 'package:gmwf/utils/quiet_log.dart';
+import 'package:gmwf/services/branch_directory.dart';
 import 'package:gmwf/services/branch_records.dart';
 import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
@@ -283,6 +284,16 @@ class _UserDetailScreenState extends State<UserDetailScreen>
     _bankNameController.dispose();
     _bankAccountController.dispose();
     super.dispose();
+  }
+
+  /// The ACCOUNT's own branch (its branchId). The screen used to show the branch of the
+  /// list it was opened from, so a Sialkot account looked like Gujrat here (2026-12-10).
+  String _ownBranchName(Map<String, dynamic> data) {
+    final id = (data['branchId'] ?? data['branch'] ?? '').toString().trim();
+    if (id.isEmpty) return branchName ?? widget.branchId;
+    final low = id.toLowerCase();
+    if (low == 'all' || low == 'global') return 'All Branches';
+    return BranchDirectory.nameOf(low);
   }
 
   Future<void> _fetchBranchName() async {
@@ -650,8 +661,18 @@ class _UserDetailScreenState extends State<UserDetailScreen>
                               (b['id'] ?? '').toString().toLowerCase().trim():
                               (b['name'] ?? b['id'] ?? '').toString()
                             };
-                            final effectiveBranch = branchItems.contains(editedBranchId)
-                              ? editedBranchId : (branchItems.isNotEmpty ? branchItems.first : editedBranchId);
+                            // Same branch under another spelling ("grt" / "gujrat") is that
+                            // branch; never silently show the FIRST branch while the old
+                            // one is what gets saved.
+                            final wanted = BranchDirectory.canonical(editedBranchId) ?? editedBranchId;
+                            final sameBranch = branchItems
+                                .where((id) => (BranchDirectory.canonical(id) ?? id) == wanted)
+                                .firstOrNull;
+                            if (sameBranch != null && sameBranch != editedBranchId) {
+                              editedBranchId = sameBranch;
+                            }
+                            // No match: show "Choose…" (hint) rather than another branch.
+                            final String effectiveBranch = sameBranch ?? editedBranchId;
                             return Padding(
                               padding: const EdgeInsets.only(bottom: 12),
                               child: GmwfSelect<String>(
@@ -1419,6 +1440,10 @@ class _UserDetailScreenState extends State<UserDetailScreen>
         'usernameLower': _usernameController.text.trim().toLowerCase(),
         'email': _emailController.text.trim().toLowerCase(),
         'branchId': resolvedBranchId,
+        // Kept in step with the branch id (it stayed the OLD branch after a move).
+        'branchName': resolvedBranchId == 'all' || resolvedBranchId == 'global'
+            ? 'All Branches'
+            : BranchDirectory.nameOf(resolvedBranchId),
         'role': resolvedEditRole,
         'userRole': resolvedEditRole,
         'roles': [resolvedEditRole],
@@ -2091,7 +2116,7 @@ class _UserDetailScreenState extends State<UserDetailScreen>
     final username = (data['username'] ?? data['name'] ?? 'User').toString().trim();
     final uid = (data['uid'] ?? data['id'] ?? widget.userId).toString();
     final isKashif = email.contains('kashif') || username.toLowerCase() == 'kashif' || uid == 'e5I5hQJQNpe08MuKmOc937dcMR43';
-    final branch = (branchName ?? data['branchId'] ?? widget.branchId).toString().toUpperCase();
+    final branch = _ownBranchName(data).toUpperCase();
     final isOnline = DeviceInfoService.isUserOnline(data, thresholdMinutes: 5);
 
     final linkedEmpId = (data['linkedEmployeeId'] ?? data['employeeId'])?.toString();
@@ -2398,7 +2423,7 @@ class _UserDetailScreenState extends State<UserDetailScreen>
       Map<String, dynamic> data, RoleThemeData t) {
     final rawRole = (data['role'] as String? ?? 'N/A').trim();
     final role = rawRole.toLowerCase() == 'madrassa parent' ? 'GUARDIAN' : rawRole.toUpperCase();
-    final bId = (branchName ?? data['branchId'] ?? widget.branchId).toString().toUpperCase();
+    final bId = _ownBranchName(data).toUpperCase();
     final hasPassword = (data['password'] != null && data['password'].toString().isNotEmpty) ||
         (data['passwordHash'] != null && data['passwordHash'].toString().isNotEmpty);
 
@@ -2476,7 +2501,7 @@ class _UserDetailScreenState extends State<UserDetailScreen>
                   ),
                   Row(
                     children: [
-                      Expanded(child: _infoRow(t, 'Assigned Branch', branchName ?? widget.branchId, Icons.location_on_outlined)),
+                      Expanded(child: _infoRow(t, 'Assigned Branch', _ownBranchName(data), Icons.location_on_outlined)),
                       const SizedBox(width: Gsp.sp4),
                       Expanded(child: _infoRow(t, 'Residential Address', data['address'] ?? 'N/A', Icons.home_outlined)),
                     ],
@@ -2488,7 +2513,7 @@ class _UserDetailScreenState extends State<UserDetailScreen>
               children: [
                 _infoRow(t, 'Phone Number', data['phone'] ?? 'N/A', Icons.phone_outlined),
                 _infoRow(t, 'National ID / CNIC', data['identification'] ?? data['cnic'] ?? 'N/A', Icons.credit_card_outlined),
-                _infoRow(t, 'Assigned Branch', branchName ?? widget.branchId, Icons.location_on_outlined),
+                _infoRow(t, 'Assigned Branch', _ownBranchName(data), Icons.location_on_outlined),
                 _infoRow(t, 'Residential Address', data['address'] ?? 'N/A', Icons.home_outlined),
               ],
             );

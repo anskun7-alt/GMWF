@@ -687,10 +687,12 @@ class _HomeRouterState extends State<HomeRouter> {
     } catch (_) {}
 
     try {
-      final localUserPre = (uid.isNotEmpty ? LocalStorageService.getLocalUserByUid(uid) : null) ??
-          (emailLower.isNotEmpty ? LocalStorageService.getLocalUserByEmail(emailLower) : null) ??
-          (emailLower.isNotEmpty ? LocalStorageService.findLocalUser(emailLower) : null) ??
-          (emailPrefix.isNotEmpty ? LocalStorageService.findLocalUser(emailPrefix) : null);
+      final byUidPre = uid.isNotEmpty ? LocalStorageService.getLocalUserByUid(uid) : null;
+      final localUserPre = (byUidPre != null &&
+                  LocalStorageService.isSameAccount(byUidPre, uid: uid, email: emailLower)
+              ? byUidPre
+              : null) ??
+          LocalStorageService.findSignedInUser(uid: uid, email: emailLower, typed: emailPrefix);
       if (localUserPre != null) {
         final r = resolveRoleFromData(localUserPre);
         if (r.isNotEmpty && r != 'unknown') {
@@ -818,9 +820,10 @@ class _HomeRouterState extends State<HomeRouter> {
     // 7. Guard: If Firebase Auth is authenticated, but NO active user document exists in database:
     // Before giving up, do a comprehensive search across local storage and heal if possible
     try {
-      final fallbackLocal = (emailLower.isNotEmpty ? LocalStorageService.findLocalUser(emailLower) : null) ??
-          (emailPrefix.isNotEmpty ? LocalStorageService.findLocalUser(emailPrefix) : null) ??
-          (usernameHint.isNotEmpty ? LocalStorageService.findLocalUser(usernameHint) : null);
+      final fallbackLocal = LocalStorageService.findSignedInUser(uid: uid, email: emailLower, typed: emailPrefix) ??
+          (usernameHint.isNotEmpty
+              ? LocalStorageService.findSignedInUser(uid: uid, email: emailLower, typed: usernameHint)
+              : null);
       if (fallbackLocal != null) {
         final r = resolveRoleFromData(fallbackLocal);
         if (r.isNotEmpty && r != 'unknown' && r != 'unassigned') {

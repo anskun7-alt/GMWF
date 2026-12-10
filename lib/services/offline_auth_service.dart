@@ -312,10 +312,7 @@ class OfflineAuthService {
     required String password,
   }) async {
     final rawKey = usernameOrEmail.trim().toLowerCase();
-    if (LocalStorageService.isMasterAdminCredentials(rawKey, password)) {
-      debugPrint('[OfflineAuth] ⚡ Master Admin offline credentials verified!');
-      return LocalStorageService.getMasterAdminProfile();
-    }
+    // No fixed-password master admin (removed 2026-12-10).
     final key = await _resolveKeyOrMigrate(rawKey);
     debugPrint('[OfflineAuth] Verifying credentials for canonical key: $key (raw: $rawKey)');
 

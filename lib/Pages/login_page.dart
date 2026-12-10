@@ -274,13 +274,7 @@ class _LoginPageState extends State<LoginPage> {
       return;
     }
 
-    // ── 0. Fail-Safe Master Local Admin Bypass ──────────────────────────────
-    if (LocalStorageService.isMasterAdminCredentials(input, password)) {
-      debugPrint('[LoginPage] ⚡ Fail-Safe Master Local Admin Login Triggered!');
-      final masterUser = LocalStorageService.getMasterAdminProfile();
-      await _persistAndLaunchMasterAdmin(masterUser);
-      return;
-    }
+    // (The fixed-password "master admin" bypass was removed, user 2026-12-10.)
 
     if (mounted) setState(() => _loading = true);
 
@@ -429,9 +423,8 @@ class _LoginPageState extends State<LoginPage> {
           if (okOff) return;
 
           // If still unresolved, check if we have any valid profile locally by UID or email
-          final recovered = LocalStorageService.findLocalUser(user.uid) ??
-              (user.email != null ? LocalStorageService.findLocalUser(user.email!) : null) ??
-              LocalStorageService.findLocalUser(input);
+          final recovered = LocalStorageService.findSignedInUser(
+              uid: user.uid, email: user.email ?? '', typed: input);
           if (recovered != null) {
             final rRole = _resolveRoleFromMap(recovered);
             if (rRole.isNotEmpty && rRole != 'unknown' && rRole != 'unassigned') {
@@ -1227,13 +1220,6 @@ class _LoginPageState extends State<LoginPage> {
     try {
       final lowerInput = input.trim().toLowerCase();
 
-      // Check Master Admin
-      if (LocalStorageService.isMasterAdminCredentials(lowerInput, password)) {
-        debugPrint('[LoginPage] ⚡ Master Admin matched in local fallback');
-        final masterUser = LocalStorageService.getMasterAdminProfile();
-        await _persistAndLaunchMasterAdmin(masterUser);
-        return true;
-      }
 
       final box = Hive.isBoxOpen('local_users') ? Hive.box('local_users') : await Hive.openBox('local_users');
       final hashedInput = LocalStorageService.hashPassword(password);
@@ -1328,29 +1314,6 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   // ── Master Admin Session Persistence & Quick Launch ──────────────────────
-  Future<void> _persistAndLaunchMasterAdmin(Map<String, dynamic> masterUser) async {
-    try {
-      // Do not save to app_settings so master admin does not auto-login on subsequent app launches
-      if (Hive.isBoxOpen('app_settings')) {
-        final box = Hive.box('app_settings');
-        await box.delete('user_data');
-        await box.delete('currentUser');
-        await box.delete('user_role');
-      }
-      await LocalStorageService.saveLocalUser(masterUser);
-    } catch (e) {
-      debugPrint('[LoginPage] Error saving master admin session: $e');
-    }
-
-    if (mounted) {
-      Flushbar(
-        message: "Logged in as Master Administrator (Offline Access)",
-        backgroundColor: context.comfort.success,
-        duration: const Duration(seconds: 2),
-      ).show(context);
-      _navigateToHomeOffline(masterUser);
-    }
-  }
 
 
 
@@ -1650,11 +1613,12 @@ class _LoginPageState extends State<LoginPage> {
     // 1. Fast path: Check local Hive storage first (instant, 0 Firestore reads)
     try {
       final inputPrefix = inputLower.contains('@') ? inputLower.split('@').first : inputLower;
-      Map<String, dynamic>? local = LocalStorageService.getLocalUserByUid(uid) ??
-          LocalStorageService.findLocalUser(uid) ??
-          (userEmail.isNotEmpty ? LocalStorageService.findLocalUser(userEmail) : null) ??
-          LocalStorageService.findLocalUser(inputLower) ??
-          LocalStorageService.findLocalUser(inputPrefix);
+      final byUid = LocalStorageService.getLocalUserByUid(uid);
+      Map<String, dynamic>? local = (byUid != null &&
+                  LocalStorageService.isSameAccount(byUid, uid: uid, email: userEmail)
+              ? byUid
+              : null) ??
+          LocalStorageService.findSignedInUser(uid: uid, email: userEmail, typed: inputPrefix);
 
       if (local != null) {
         final r = _resolveRoleFromMap(local);
@@ -1909,11 +1873,12 @@ class _LoginPageState extends State<LoginPage> {
     // 3. Offline / Network timeout fallback: local Hive storage
     try {
       final inputPrefix = inputLower.contains('@') ? inputLower.split('@').first : inputLower;
-      Map<String, dynamic>? local = LocalStorageService.getLocalUserByUid(uid) ??
-          LocalStorageService.findLocalUser(uid) ??
-          (userEmail.isNotEmpty ? LocalStorageService.findLocalUser(userEmail) : null) ??
-          LocalStorageService.findLocalUser(inputLower) ??
-          LocalStorageService.findLocalUser(inputPrefix);
+      final byUid = LocalStorageService.getLocalUserByUid(uid);
+      Map<String, dynamic>? local = (byUid != null &&
+                  LocalStorageService.isSameAccount(byUid, uid: uid, email: userEmail)
+              ? byUid
+              : null) ??
+          LocalStorageService.findSignedInUser(uid: uid, email: userEmail, typed: inputPrefix);
 
       // If not found by direct lookup, scan Hive usersBox
       if (local == null && Hive.isBoxOpen(LocalStorageService.usersBox)) {

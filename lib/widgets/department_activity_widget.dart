@@ -25,7 +25,7 @@ class _Dept {
 }
 
 const _departments = <_Dept>[
-  _Dept('dispensary', 'Dispensary & OPD', GIcons.dispensary, ['receptionist', 'doctor', 'dispenser', 'pharmacist', 'supervisor']),
+  _Dept('dispensary', 'Dispensary & OPD', GIcons.dispensary, ['receptionist', 'doctor', 'dispenser', 'pharmacist', 'supervisor', 'server']),
   _Dept('madrassa', 'Madrassa', GIcons.madrassa, ['teacher', 'faculty', 'madrassa', 'madrassa admin']),
   _Dept('school', 'School & Library', GIcons.student, ['school', 'school admin', 'library']),
   _Dept('finance', 'Finance & Accounts', GIcons.money, ['finance manager', 'finance', 'donations', 'global accounts']),

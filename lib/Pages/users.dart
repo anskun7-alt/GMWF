@@ -11,6 +11,7 @@
 // The staff view itself is _buildStaffErp / _staffPanel.
 
 import 'package:gmwf/utils/quiet_log.dart';
+import 'package:gmwf/services/branch_directory.dart';
 import 'package:gmwf/services/branch_scope.dart';
 import 'package:gmwf/services/cloud/cloud_db.dart';
 import 'package:flutter/material.dart';
@@ -4004,10 +4005,21 @@ class _UsersScreenState extends State<UsersScreen>
       .join(' ');
 
   String _branchLabel(Map<String, dynamic> u, String branchId) {
-    final b = (u['branchName'] ?? u['branchId'] ?? u['branch'] ?? '').toString().trim();
-    if (b.isEmpty || b == 'all' || b == 'global') return 'All branches';
-    final match = _branches.where((x) => (x['id'] as String).toLowerCase() == b.toLowerCase()).firstOrNull;
-    return (match?['name'] ?? b).toString();
+    // The branch ID decides (it is what sign-in, the LAN server and sync use). `branchName`
+    // is often stale or holds a department ("Madrassa", "Clinic Doctor"), so it showed
+    // Sialkot for people working in Gujrat (2026-12-10).
+    final id = (u['branchId'] ?? u['branch'] ?? '').toString().trim();
+    if (id.isEmpty) {
+      final n = (u['branchName'] ?? '').toString().trim();
+      return n.isEmpty ? 'All branches' : n;
+    }
+    final low = id.toLowerCase();
+    if (low == 'all' || low == 'global') return 'All branches';
+    final canon = BranchDirectory.canonical(low) ?? low;
+    final match = _branches
+        .where((x) => (BranchDirectory.canonical((x['id'] as String).toLowerCase()) ?? (x['id'] as String).toLowerCase()) == canon)
+        .firstOrNull;
+    return (match?['name'] ?? BranchDirectory.nameOf(canon)).toString();
   }
 
   /// Status label + tone for a user row.
@@ -4330,7 +4342,8 @@ class _UsersScreenState extends State<UsersScreen>
       }
       return 'madrassa_faculty';
     }
-    if (role.contains('doc') || role.contains('dis') || role.contains('rec') || role.contains('nurse') || role.contains('sup') || role.contains('supervisor') || dept.contains('dispensary') || dept.contains('health')) {
+    // The LAN server PC belongs to the Dispensary (user, 2026-12-10).
+    if (role == 'server' || role.contains('doc') || role.contains('dis') || role.contains('rec') || role.contains('nurse') || role.contains('sup') || role.contains('supervisor') || dept.contains('dispensary') || dept.contains('health')) {
       return 'dispensary';
     }
     if (role.contains('kitchen') || role.contains('cook') || role.contains('food') || role.contains('token') || role.contains('daster') || dept.contains('kitchen') || dept.contains('daster')) {

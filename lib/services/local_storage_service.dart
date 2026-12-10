@@ -4571,62 +4571,54 @@ class LocalStorageService {
     return newId;
   }
 
-  static bool isMasterAdminCredentials(String input, String password) {
-    final lowerInput = input.trim().toLowerCase();
-    final lowerPass = password.trim();
-
-    final validUsernames = [
-      'admin',
-      'superadmin',
-      'gmwfadmin',
-      'masteradmin',
-      'administrator',
-      'admin@gmwf.org',
-      'admin@gmd.com',
-      'admin@gmwf.com',
-      'admin@system.com',
-      'admin@gmail.com',
-      'gmwf',
-    ];
-
-    final validPasswords = [
-      'admin',
-      'admin123',
-      'Admin@123',
-      'gmwf123',
-      '123456',
-      'Admin123',
-      'admin1122',
-    ];
-
-    return validUsernames.contains(lowerInput) && validPasswords.contains(lowerPass);
+  /// Whether [v] is the old offline master-admin record (made by the app, not a real account).
+  static bool isMasterAdminRecord(Object? v) {
+    if (v is! Map) return false;
+    final uid = (v['uid'] ?? v['id'] ?? '').toString().trim();
+    return uid == 'master-local-admin' || v['isMasterAdmin'] == true;
   }
 
-  static Map<String, dynamic> getMasterAdminProfile() {
-    return {
-      'uid': 'master-local-admin',
-      'id': 'master-local-admin',
-      'username': 'admin',
-      'usernameLower': 'admin',
-      'email': 'admin@gmwf.org',
-      'name': 'GMWF Master Administrator',
-      'role': 'admin',
-      'userRole': 'admin',
-      'roles': ['admin', 'superadmin', 'hq manager'],
-      'branchId': 'all',
-      'branchName': 'Central HQ / All Branches',
-      'status': 'active',
-      'accountStatus': 'active',
-      'isActive': true,
-      'isRevoked': false,
-      'accessRevoked': false,
-      'isMasterAdmin': true,
-      'password': 'admin',
-      'passwordHash': hashPassword('admin'),
-      'permissions': ['all'],
-      'createdAt': DateTime.now().toIso8601String(),
-      'syncStatus': 'synced',
-    };
+  /// Removes every copy of the old master-admin record (and its saved offline session).
+  static Future<int> removeMasterAdminCopies(Box box) async {
+    final keys = [for (final k in box.keys) if (isMasterAdminRecord(box.get(k))) k];
+    if (keys.isNotEmpty) {
+      await box.deleteAll(keys);
+      debugPrint('[LocalStorageService] Removed ${keys.length} copies of the old master admin.');
+    }
+    try {
+      if (Hive.isBoxOpen('app_settings')) {
+        final s = Hive.box('app_settings');
+        for (final k in const ['user_data', 'currentUser']) {
+          if (isMasterAdminRecord(s.get(k))) await s.delete(k);
+        }
+      }
+    } catch (e, st) { logQuiet(e, st, 'local_storage_service#master_admin'); }
+    return keys.length;
+  }
+
+  /// E-mails of the built-in accounts older builds seeded on every PC (fixed passwords).
+  static const List<String> retiredSeedEmails = ['server@gmd.com', 'doctor@gmd.com', 'dispenser@gmd.com', 'manager@gmd.com'];
+
+  static String _seedUid(String email) => 'local-${email.replaceAll('@', '_').replaceAll('.', '_')}';
+
+  /// Whether [v] is a copy the old seeding made: its uid is the seed's made-up uid. A real
+  /// sign-in account with the same e-mail has a Firebase uid and is never touched.
+  static bool isRetiredSeedRecord(Object? v) {
+    if (v is! Map) return false;
+    final email = (v['email'] ?? '').toString().toLowerCase().trim();
+    if (!retiredSeedEmails.contains(email)) return false;
+    final uid = (v['uid'] ?? v['id'] ?? '').toString().trim();
+    return uid == _seedUid(email);
+  }
+
+  /// Removes the seeded copies (every key that holds one). Returns how many keys.
+  static Future<int> removeSeededBuiltIns(Box box) async {
+    final keys = [for (final k in box.keys) if (isRetiredSeedRecord(box.get(k))) k];
+    if (keys.isNotEmpty) {
+      await box.deleteAll(keys);
+      debugPrint('[LocalStorageService] Removed ${keys.length} copies of retired built-in accounts.');
+    }
+    return keys.length;
   }
 
   static Future<void> seedLocalAdmins() async {
@@ -4635,61 +4627,16 @@ class LocalStorageService {
     }
     final box = Hive.box(usersBox);
 
-    // 1. Seed Permanent Master Admin
-    final master = getMasterAdminProfile();
-    final masterKeys = [
-      'user:admin',
-      'admin',
-      'user:superadmin',
-      'superadmin',
-      'user:admin@gmwf.org',
-      'admin@gmwf.org',
-      'user:admin@gmd.com',
-      'admin@gmd.com',
-      'user:master-local-admin',
-      'master-local-admin',
-    ];
-    for (final k in masterKeys) {
-      await box.put(k, master);
-    }
+    // No offline master admin any more (user, 2026-12-10): "admin" with fixed passwords
+    // ("123456", "admin123"…) opened any PC as administrator. Copies older builds saved go.
+    await removeMasterAdminCopies(box);
 
-    Future<void> seedOne(String email, String username, String password, String role,
-        String branchId, String branchName) async {
-      final uid = 'local-${email.replaceAll('@', '_').replaceAll('.', '_')}';
-      final payload = {
-        'email':        email,
-        'username':     username,
-        'usernameLower': username.toLowerCase(),
-        'password':     password,
-        'passwordHash': hashPassword(password),
-        'role':         role,
-        'userRole':     role,
-        'uid':          uid,
-        'id':           uid,
-        'branchId':     branchId,
-        'branchName':   branchName,
-        'status':       'active',
-        'accountStatus':'active',
-        'isActive':     true,
-        'isRevoked':    false,
-        'accessRevoked':false,
-        'createdAt':    DateTime.now().toIso8601String(),
-        'syncStatus':   'synced',
-      };
-
-      await box.put(uid, payload);
-      await box.put('user:$uid', payload);
-      if (email.isNotEmpty) await box.put('user:$email', payload);
-      if (username.isNotEmpty) await box.put('user:${username.toLowerCase()}', payload);
-    }
-
-    await seedOne('manager@gmd.com', 'manager', 'Manager@123', 'manager', 'all', 'HQ');
-    await seedOne('server@gmd.com',  'server',  'Server@123',  'server',  'sialkot', 'Server');
-    await seedOne('doctor@gmd.com',  'doctor',  'Doctor@123',  'doctor',  'sialkot', 'Clinic Doctor');
-    await seedOne('dispenser@gmd.com','dispenser','Dispenser@123','dispenser','sialkot', 'Clinic Dispenser');
+    // No built-in manager / server / doctor / dispenser accounts any more (user, 2026-12-10): they had
+    // fixed passwords on every PC and branch Sialkot. Copies an older build seeded are removed.
+    await removeSeededBuiltIns(box);
 
     await box.flush();
-    debugPrint('[LocalStorageService] Master Admin and default local accounts verified & seeded.');
+    debugPrint('[LocalStorageService] Built-in accounts checked (none are seeded).');
   }
 
   static Future<void> forceDeduplicatePatients() async {
@@ -5277,7 +5224,7 @@ class LocalStorageService {
             } else if (testSubject.contains('doctor') || testSubject.contains('dr.') || testSubject.contains('dr_') || testSubject.contains('physician')) {
               role = 'doctor';
               roleWasRepaired = true;
-            } else if (testSubject.contains('superadmin') || testSubject.contains('masteradmin') || isMasterAdminCredentials(usernameLower, '')) {
+            } else if (testSubject.contains('superadmin') || testSubject.contains('masteradmin')) {
               role = 'admin';
               roleWasRepaired = true;
             } else if (testSubject.contains('account') || testSubject.contains('finance')) {
@@ -5434,17 +5381,8 @@ class LocalStorageService {
       }
 
       // 7. Purge stray, duplicate, and obsolete keys in local_users
-      // Master admin keys to preserve
-      final master = getMasterAdminProfile();
-      final masterKeys = {
-        'user:admin', 'admin', 'user:superadmin', 'superadmin',
-        'user:admin@gmwf.org', 'admin@gmwf.org', 'user:admin@gmd.com', 'admin@gmd.com',
-        'user:master-local-admin', 'master-local-admin',
-      };
-      for (final mk in masterKeys) {
-        await box.put(mk, master);
-        validCanonicalKeys.add(mk);
-      }
+      // (The offline master admin is gone, 2026-12-10: nothing is written back here.)
+      await removeMasterAdminCopies(box);
 
       // Only old alias copies of an account repaired above are removed (same uid / e-mail).
       // Keys this repair does not know (offline sign-in data, other records) are left alone:
@@ -5649,41 +5587,90 @@ class LocalStorageService {
     if (identifier.trim().isEmpty) return null;
     if (!Hive.isBoxOpen(usersBox)) return null;
     final box = Hive.box(usersBox);
-    final target = identifier.toLowerCase().trim();
-
-    final direct = box.get('user:$target') ?? box.get(target);
-    if (direct is Map) return Map<String, dynamic>.from(direct);
-
-    final normTarget = target.replaceAll(RegExp(r'[^a-z0-9]'), '');
-    final targetPrefix = target.contains('@') ? target.split('@').first.replaceAll(RegExp(r'[^a-z0-9]'), '') : normTarget;
-
-    for (final key in box.keys) {
-      final val = box.get(key);
-      if (val is Map) {
-        final uEmail = (val['email'] ?? '').toString().toLowerCase().trim();
-        final uUid = (val['uid'] ?? val['id'] ?? '').toString().toLowerCase().trim();
-        final uName = (val['username'] ?? val['userName'] ?? val['name'] ?? '').toString().toLowerCase().trim();
-
-        if (uEmail == target || uUid == target || uName == target || (uEmail.isNotEmpty && uEmail.split('@').first == target)) {
-          return Map<String, dynamic>.from(val);
-        }
-
-        if (normTarget.isNotEmpty) {
-          final normEmail = uEmail.replaceAll(RegExp(r'[^a-z0-9]'), '');
-          final normUid = uUid.replaceAll(RegExp(r'[^a-z0-9]'), '');
-          final normName = uName.replaceAll(RegExp(r'[^a-z0-9]'), '');
-          final emailPrefix = uEmail.contains('@') ? uEmail.split('@').first.replaceAll(RegExp(r'[^a-z0-9]'), '') : '';
-
-          if (normEmail == normTarget ||
-              normUid == normTarget ||
-              normName == normTarget ||
-              (emailPrefix.isNotEmpty && (emailPrefix == targetPrefix || emailPrefix == normTarget)) ||
-              (normName.isNotEmpty && (normName == targetPrefix || normName.contains(normTarget) || normTarget.contains(normName)))) {
-            return Map<String, dynamic>.from(val);
-          }
-        }
-      }
+    final values = <Map>[];
+    for (final k in box.keys) {
+      final v = box.get(k);
+      if (v is Map) values.add(v);
     }
+    final hit = pickLocalUser(identifier, values);
+    return hit == null ? null : Map<String, dynamic>.from(hit);
+  }
+
+  /// The ONE rule for finding a saved account (user, 2026-12-10: Gujrat staff showed as
+  /// Sialkot). The old lookup matched e-mail PREFIXES and names CONTAINED in each other,
+  /// so `millia@grt.com` found Sialkot's `millia@skt.com` and `servers@grt.com` found a
+  /// "server" account; sign-in then saved that other person's branch under the signer's
+  /// own account (the Gujrat server ran as Sialkot and turned every Gujrat desk away).
+  /// Now: exact uid, then exact e-mail, then exact username / e-mail name — and when two
+  /// different accounts share that username, nothing is returned (never a guess).
+  /// The saved account of the person who just signed in ([uid] / [email] from the sign-in
+  /// service, [typed] = what they typed). A record that names ANOTHER uid or e-mail is never
+  /// returned, so its branch / role can not be saved under the signer's account.
+  static Map<String, dynamic>? findSignedInUser({String uid = '', String email = '', String typed = ''}) {
+    final u = uid.trim().toLowerCase();
+    final e = email.trim().toLowerCase();
+    final t = typed.trim().toLowerCase();
+    for (final id in [u, e, t, if (t.contains('@')) t.split('@').first, if (e.contains('@')) e.split('@').first]) {
+      if (id.isEmpty) continue;
+      final hit = findLocalUser(id);
+      if (hit != null && isSameAccount(hit, uid: u, email: e)) return hit;
+    }
+    return null;
+  }
+
+  /// Whether [record] can be the account with [uid] / [email]: a uid or e-mail it carries
+  /// must be the same (a record with neither is accepted).
+  static bool isSameAccount(Map record, {String uid = '', String email = ''}) {
+    String s(Object? v) => (v ?? '').toString().toLowerCase().trim();
+    final ru = s(record['uid']).isNotEmpty ? s(record['uid']) : s(record['id']);
+    final re = s(record['email']);
+    final u = uid.trim().toLowerCase();
+    final e = email.trim().toLowerCase();
+    if (u.isNotEmpty && ru.isNotEmpty && !ru.startsWith('local-') && ru != u) {
+      // Different uid: only the same e-mail can still prove it is the same person.
+      return e.isNotEmpty && re == e;
+    }
+    if (e.isNotEmpty && re.isNotEmpty && re != e) return u.isNotEmpty && ru == u;
+    return true;
+  }
+
+  static Map? pickLocalUser(String identifier, Iterable<Map> records) {
+    final t = identifier.toLowerCase().trim();
+    if (t.isEmpty) return null;
+    String s(Object? v) => (v ?? '').toString().toLowerCase().trim();
+    String idOf(Map v) {
+      final u = s(v['uid'] ?? v['id']);
+      return u.isNotEmpty ? 'u:$u' : 'e:${s(v['email'])}:${s(v['username'])}';
+    }
+
+    final byUid = <String, Map>{};
+    final byEmail = <String, Map>{};
+    final byName = <String, Map>{};
+    for (final v in records) {
+      final email = s(v['email']);
+      if (s(v['uid']) == t || s(v['id']) == t) byUid[idOf(v)] = v;
+      if (email.isNotEmpty && email == t) byEmail[idOf(v)] = v;
+      final names = {
+        s(v['usernameLower']),
+        s(v['username']),
+        if (email.contains('@')) email.split('@').first,
+      }..remove('');
+      if (!t.contains('@') && names.contains(t)) byName[idOf(v)] = v;
+    }
+    Map? newest(Map<String, Map> m) {
+      if (m.isEmpty) return null;
+      final list = m.values.toList()
+        ..sort((a, b) => s(b['updatedAt'] ?? b['lastModified']).compareTo(s(a['updatedAt'] ?? a['lastModified'])));
+      return list.first;
+    }
+
+    if (byUid.isNotEmpty) return newest(byUid);
+    // One account can be stored under several keys with the same uid; idOf groups them.
+    if (byEmail.isNotEmpty) return byEmail.length == 1 ? byEmail.values.first : newest(byEmail);
+    if (byName.length == 1) return byName.values.first;
+    // Copies of ONE account (same e-mail; one written before it had a uid) are not a clash.
+    final emails = byName.values.map((v) => s(v['email'])).toSet();
+    if (byName.isNotEmpty && emails.length == 1 && emails.first.isNotEmpty) return newest(byName);
     return null;
   }
 

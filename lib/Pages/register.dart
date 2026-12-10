@@ -119,7 +119,6 @@ class _RegisterState extends State<Register>
       'roles': [
         {'label': 'Branch Manager',   'icon': Icons.manage_accounts_rounded,      'type': 'normal',   'value': 'Branch Manager'},
         {'label': 'Office Boy',       'icon': Icons.confirmation_number_outlined, 'type': 'normal',   'value': 'Office Boy'},
-        {'label': 'Server',           'icon': Icons.shield_rounded,               'type': 'shield',   'value': 'Server'},
       ],
     },
     {
@@ -135,6 +134,8 @@ class _RegisterState extends State<Register>
         {'label': 'Doc + Receptionist',    'icon': Icons.swap_horiz_rounded, 'type': 'hybrid', 'value': 'doc+rec'},
         {'label': 'Doc + Dispenser',       'icon': Icons.swap_horiz_rounded, 'type': 'hybrid', 'value': 'doc+dis'},
         {'label': 'Doc + Rec + Dispenser', 'icon': Icons.swap_horiz_rounded, 'type': 'hybrid', 'value': 'doc+rec+dis'},
+        // The LAN server PC serves the dispensary desks (user, 2026-12-10).
+        {'label': 'Server',           'icon': Icons.dns_rounded,                  'type': 'shield',   'value': 'Server'},
       ],
     },
     {

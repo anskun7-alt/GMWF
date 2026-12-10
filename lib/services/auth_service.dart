@@ -529,8 +529,8 @@ class AuthService {
       }
 
       // Fast path: Check local Hive cache first (instant, 0 Firestore reads)
-      Map<String, dynamic>? data = LocalStorageService.findLocalUser(user.uid) ??
-          (user.email != null ? LocalStorageService.findLocalUser(user.email!) : null);
+      Map<String, dynamic>? data =
+          LocalStorageService.findSignedInUser(uid: user.uid, email: user.email ?? '');
 
       if (data == null) {
         // Step 1: Canonical root /users/{uid} (1 targeted read)

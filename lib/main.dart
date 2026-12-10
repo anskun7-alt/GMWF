@@ -963,9 +963,7 @@ class _AuthHomeWrapperState extends State<AuthHomeWrapper> {
 
       final email = (user.email ?? '').trim().toLowerCase();
       final prefix = email.contains('@') ? email.split('@').first : email;
-      final local = (email.isNotEmpty ? LocalStorageService.findLocalUser(email) : null) ??
-          (prefix.isNotEmpty ? LocalStorageService.findLocalUser(prefix) : null) ??
-          LocalStorageService.findLocalUser(user.uid);
+      final local = LocalStorageService.findSignedInUser(uid: user.uid, email: email, typed: prefix);
       if (local != null) {
         return local;
       }

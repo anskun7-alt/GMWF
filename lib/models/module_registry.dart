@@ -361,7 +361,8 @@ class ModuleRegistry {
       builder: (context, data) => ServerDashboardWithSync(
         branchId: data['branchId'] ?? 'unknown',
       ),
-      category: ModuleCategory.office,
+      // The LAN server serves the dispensary desks (user, 2026-12-10).
+      category: ModuleCategory.dispensary,
     ),
 
     // 18. Tasks (user, 2026-12-08: "My Duties" and "Duties & Increments" are
