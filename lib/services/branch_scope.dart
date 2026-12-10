@@ -240,14 +240,32 @@ class BranchScope {
   /// Whether a downloaded user account is kept on this PC: always for HQ accounts / a PC with
   /// no branch; otherwise accounts of this branch, accounts with no branch, and HQ-level
   /// accounts (they may sign in anywhere).
-  static bool keepDownloadedAccount(Map account, {String? home, String? role}) {
+  ///
+  /// The account signed in on THIS PC is always kept (2026-12-10): the Haji Camp server's
+  /// account was saved as Sialkot, so the PC counted itself as Sialkot and threw away the
+  /// corrected copy (branch Karachi) as "another branch's account". It stayed Sialkot for ever.
+  static bool keepDownloadedAccount(Map account, {String? home, String? role, Map? signedIn}) {
     if (canAccessOtherBranches(role)) return true;
+    if (isSignedInAccount(account, signedIn: signedIn)) return true;
     final h = home != null ? RequestCloudFeed.canonicalBranch(home) : homeBranch();
     if (h == null) return true;
     if (otherBranchRoles.contains(normaliseRole(account['role']?.toString()))) return true;
     final b = (account['branchId'] ?? account['branch'] ?? '').toString().toLowerCase().trim();
     if (_isWildcard(b)) return true;
     return isHomeBranch(b, home: h);
+  }
+
+  /// Whether [account] is the account signed in on this PC (same uid, or same e-mail).
+  static bool isSignedInAccount(Map account, {Map? signedIn}) {
+    final me = signedIn ?? LocalStorageService.getActiveUserData();
+    if (me.isEmpty) return false;
+    String s(dynamic v) => (v ?? '').toString().toLowerCase().trim();
+    final myUid = s(me['uid'] ?? me['id']);
+    final myEmail = s(me['email']);
+    final uid = s(account['uid'] ?? account['id']);
+    final email = s(account['email']);
+    if (myUid.isNotEmpty && uid.isNotEmpty && myUid == uid) return true;
+    return myEmail.contains('@') && email == myEmail;
   }
 
   // ── Upload gate (user, 2026-12-09) ─────────────────────────────────────────

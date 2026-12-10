@@ -1237,6 +1237,13 @@ class _HomeRouterState extends State<HomeRouter> {
           if (livePhoto.isNotEmpty && livePhoto != cachedPhoto) hasChanges = true;
           if (liveRole.isNotEmpty && liveRole != 'unknown' && liveRole != cachedRole) hasChanges = true;
           if (liveAddMode.isNotEmpty && liveAddMode != cachedAddMode) hasChanges = true;
+          // A branch change made by HQ (Users › Change branch) must reach the PC too: the Haji
+          // Camp server kept "Sialkot" from its old session after its account was moved
+          // (2026-12-10). Only a real branch counts ("all" / empty never replaces one).
+          final liveBranch = (liveData['branchId'] ?? '').toString().toLowerCase().trim();
+          final cachedBranch = (cached['branchId'] ?? '').toString().toLowerCase().trim();
+          final liveBranchReal = LocalStorageService.isValidBranchId(liveBranch);
+          if (liveBranchReal && liveBranch != cachedBranch) hasChanges = true;
 
           if (hasChanges) {
             debugPrint('[HomeRouter] 🔄 Background profile refresh detected updates for $uid: name="$liveName", hasPhoto=${livePhoto.isNotEmpty}');
@@ -1248,6 +1255,9 @@ class _HomeRouterState extends State<HomeRouter> {
               if (livePhoto.isNotEmpty) 'profileImage': livePhoto,
               if (livePhoto.isNotEmpty) 'photoUrl': livePhoto,
               if (livePhoto.isNotEmpty) 'profilePictureUrl': livePhoto,
+              // Never let an empty / "all" cloud branch wipe a real one.
+              if (!liveBranchReal && cachedBranch.isNotEmpty) 'branchId': cached['branchId'],
+              if (!liveBranchReal && cached['branchName'] != null) 'branchName': cached['branchName'],
             };
 
             await _cacheUserDataLocally(merged);
