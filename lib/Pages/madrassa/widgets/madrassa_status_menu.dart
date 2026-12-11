@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf/widgets/gmwf_dialog.dart';
 import 'package:gmwf/widgets/gmwf_select.dart';
+import 'package:gmwf/widgets/gmwf_notify.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -17,6 +18,14 @@ import '../../../realtime/realtime_events.dart';
 import '../../../services/local_storage_service.dart';
 import '../../../services/sync_service.dart';
 import 'dart:async';
+
+/// The student's status in one spelling: lower case, "dropped_out" = "dropped", none = active.
+String _statusOf(Map<String, dynamic> s) {
+  final v = (s['status'] ?? '').toString().trim().toLowerCase();
+  if (v.isEmpty || v == 'null') return 'active';
+  if (v == 'dropped_out') return 'dropped';
+  return v;
+}
 
 /// Urdu text inside a dialog / menu route falls back to Noori Nastaliq.
 Widget _urduSafe(Widget child) => Builder(builder: (context) {
@@ -66,7 +75,7 @@ class StatusActionMenu extends StatelessWidget {
     final c = context.comfort;
     final sData = _getStudentData();
     final studentId = student is DocumentSnapshot ? (student as DocumentSnapshot).id : (student as Map)['id'].toString();
-    final currentStatus = sData['status'] ?? 'active';
+    final currentStatus = _statusOf(sData);
     if (newStatus == currentStatus) return;
 
     String statusLabelEn = '';
@@ -315,18 +324,37 @@ class StatusActionMenu extends StatelessWidget {
 
       if (newStatus == 'left' || newStatus == 'dropped' || newStatus == 'archived') {
         // Full offboard: Hive first, unenroll PIN, revoke app access, broadcast & queue
-        await MadrassaLocalStorage.deleteOrOffboardStudentLocalAndSync(
+        final saved = await MadrassaLocalStorage.deleteOrOffboardStudentLocalAndSync(
           branchId: branchId,
           studentId: studentId,
           status: newStatus,
           reason: finalReason,
           effectiveDate: selectedDate,
+          fallback: Map<String, dynamic>.from(sData),
         );
+        if (!saved) {
+          if (context.mounted) {
+            GmwfNotify.warn(context, context.isUrdu ? 'اس طالب علم کا ریکارڈ اس کمپیوٹر پر نہیں ملا۔ ریفریش کر کے دوبارہ کوشش کریں۔' : 'This student\'s record is not on this PC. Refresh and try again.');
+          }
+          return;
+        }
       } else {
-        // Active, Hifz completed, or Nazra completed: instant local Hive cache update & flush
-        final studentCache = MadrassaLocalStorage.getStudentCached(branchId, studentId) ?? Map<String, dynamic>.from(sData);
+        // Active, Hifz completed, or Nazra completed: instant local Hive cache update & flush.
+        // The real record, never a nameless stub stored under the screen's branch.
+        final found = MadrassaLocalStorage.getStudentCached(branchId, studentId);
+        final studentCache = MadrassaLocalStorage.isRealStudentRecord(found)
+            ? found!
+            : <String, dynamic>{...?found, ...Map<String, dynamic>.from(sData)};
         studentCache['status'] = newStatus;
         studentCache['batch'] = newStatus;
+        if (newStatus == 'active') {
+          // Reactivated: the leaving dates go (null, so the cloud copy is cleared too); the
+          // history keeps them.
+          for (final f in MadrassaLocalStorage.leavingDateFields) {
+            studentCache[f] = null;
+          }
+          studentCache['reactivatedDate'] = (selectedDate ?? DateTime.now()).toIso8601String();
+        }
         if (newStatus == 'hifz_completed' && hifzCertBase64 != null) {
           studentCache['hifzCertificateUrl'] = hifzCertBase64;
           studentCache['hifzCertificateBase64'] = hifzCertBase64;
@@ -353,6 +381,9 @@ class StatusActionMenu extends StatelessWidget {
         studentCache['auditLog'] = auditList;
 
         await MadrassaLocalStorage.cacheStudent(branchId, studentId, studentCache);
+        if (newStatus == 'active') {
+          unawaited(MadrassaLocalStorage.relinkFamilyAccounts(studentId, studentCache));
+        }
 
         // Broadcast LAN
         try {
@@ -850,7 +881,7 @@ class StatusActionMenu extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.comfort;
     final sData = _getStudentData();
-    final status = sData['status'] ?? 'active';
+    final status = _statusOf(sData);
     final isNazra = _isNazraStudent(sData);
     final isQaidaCompleted = sData['qaidaCompleted'] == true || sData['qaidaSabak'] == 'completed';
 
@@ -900,6 +931,10 @@ class StatusActionMenu extends StatelessWidget {
               _item(ctx, 'revert_qaida', Icons.undo_rounded, context.isUrdu ? 'قاعدہ تکمیل منسوخ کریں' : 'Revert Qaida Completion', c.warning,
                   strong: true),
           ],
+        ],
+        // Every student who has not already gone can leave / drop out / be archived (user,
+        // 2026-12-10: students with a "pending" or "completed" status had no Left / Drop option).
+        if (!MadrassaLocalStorage.isGoneStatus(status)) ...[
           _item(ctx, 'left', Icons.exit_to_app_rounded, context.l.statusLeft, c.danger),
           _item(ctx, 'dropped', Icons.person_off_rounded, context.isUrdu ? 'خارج' : 'Dropped Out', c.danger),
           _item(ctx, 'archived', Icons.archive_rounded, context.l.statusArchived, c.warning),

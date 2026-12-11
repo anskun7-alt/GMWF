@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import '../../../design/design_system.dart';
 import '../../../services/image_upload_service.dart';
 import '../madrassa_strings.dart';
+import '../models/madrassa_hifz_progress.dart';
 import 'madrassa_erp.dart';
 
 class StudentProgressDialog extends StatefulWidget {
@@ -287,7 +288,7 @@ class _StudentProgressDialogState extends State<StudentProgressDialog> with Sing
                               ? (isQComp
                                   ? (urdu ? 'قاعدہ مکمل (21 اسباق)' : 'Qaida Completed (21 Lessons)')
                                   : (urdu ? 'سبق نمبر $qLessonNum / ۲۱ زیرِ تعلیم' : 'Lesson $qLessonNum of 21 in progress'))
-                              : '$totalMemorized lines memorized',
+                              : '$totalMemorized lines memorized · ${MadrassaHifzProgress.paraLabel(totalMemorized, urdu: urdu)}',
                           style: GText.caption(c.textSecondary),
                         ),
                       ),

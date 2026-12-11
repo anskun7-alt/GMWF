@@ -24,7 +24,12 @@
 //   • the LAN server passes the values to its desks (when a desk connects and on every
 //     change) in ONE server → desk event, `branch_settings_changed`. Older builds ignore
 //     an event they do not know, and older desks read only the dual-token fields of it;
-//     desks never send it.
+//   • 2026-12-10 (user: the Gujrat dispenser still saw medicine names; "make sure the LAN is
+//     also used"): a change made on a LAN desk PC is ALSO sent to its LAN server, which
+//     applies it (newest wins) and passes it to every desk at once. Before, a desk's change
+//     went only to the cloud and came back through the server's cloud listener, which
+//     never fires while the daily limit is used up or after the listener failed once; the
+//     listener now starts again after an error.
 // Screens listen to [revision], so a change shows without a restart.
 
 import 'package:gmwf/utils/quiet_log.dart';
@@ -35,6 +40,7 @@ import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
+import '../realtime/realtime_manager.dart';
 import 'branch_records.dart';
 import 'cloud/cloud_db.dart';
 import 'local_storage_service.dart';
@@ -621,7 +627,7 @@ class BranchDeskSettings {
       changes[e.key] = (value, at);
     }
     await _writeLocal(b, changes);
-    _tellDesks(b);
+    _tellDesks(b, madeHere: true);
     if (offlineForTests) return;
 
     final data = <String, dynamic>{};
@@ -744,7 +750,7 @@ class BranchDeskSettings {
 
   /// Takes values from the cloud document or from the LAN server, each setting on its
   /// own (newest wins). Returns true when any value on this PC changed.
-  static Future<bool> applyRemote(String branchId, Map incoming, {bool fromCloud = false}) async {
+  static Future<bool> applyRemote(String branchId, Map incoming, {bool fromCloud = false, bool relay = false}) async {
     final b = _clean(branchId);
     if (!_isRealBranch(b)) return false;
     final local = recordOf(b);
@@ -761,8 +767,18 @@ class BranchDeskSettings {
     }
     if (changes.isEmpty) return false;
     await _writeLocal(b, changes);
-    if (fromCloud) _tellDesks(b);
+    if (fromCloud || relay) _tellDesks(b);
     return true;
+  }
+
+  /// A change sent UP by a desk of this LAN server: applied here (newest wins) and passed on
+  /// to every desk. Returns whether anything changed.
+  static Future<bool> handleFromDesk(Map message) async {
+    final d = message['data'];
+    final data = d is Map ? d : message;
+    final b = (data['branchId'] ?? message['branchId'] ?? '').toString();
+    if (b.isEmpty) return false;
+    return applyRemote(b, data, relay: true);
   }
 
   // ── Whole records from the cloud ───────────────────────────────────────────
@@ -862,12 +878,17 @@ class BranchDeskSettings {
     });
   }
 
-  static void _tellDesks(String b) {
+  static void _tellDesks(String b, {bool madeHere = false}) {
     final send = serverBroadcast;
-    if (send == null) return;
     try {
       final p = payloadFor(b);
-      if (p != null) send(p);
+      if (p == null) return;
+      if (send != null) {
+        send(p);
+      } else if (madeHere && !offlineForTests) {
+        // A LAN desk PC: send the change up to its server (no-op when not linked).
+        RealtimeManager().sendMessage(p);
+      }
     } catch (e, st) { logQuiet(e, st, 'branch_desk_settings#2'); }
   }
 
@@ -889,7 +910,13 @@ class BranchDeskSettings {
         if (data != null && !snap.metadata.hasPendingWrites) {
           unawaited(applyRemote(b, data, fromCloud: true));
         }
-      }, onError: (Object e) => debugPrint('[BranchDeskSettings] cloud listener: $e'));
+      }, onError: (Object e) {
+        debugPrint('[BranchDeskSettings] cloud listener: $e');
+        // Start again later (daily limit, network): a dead listener left the desks on
+        // old settings until the app was restarted.
+        _cloudSubs.remove(b)?.cancel();
+        Timer(const Duration(minutes: 3), () => follow(b));
+      });
     } catch (e) {
       debugPrint('[BranchDeskSettings] cloud listener not started: $e');
     }

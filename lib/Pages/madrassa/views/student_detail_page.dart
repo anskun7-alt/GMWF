@@ -605,6 +605,14 @@ class _StudentDetailPageState extends State<StudentDetailPage> {
               Expanded(child: MadrassaMetric(label: 'Prior Hifz', value: '$prevLines lines')),
               const SizedBox(width: 8),
               Expanded(child: MadrassaMetric(label: 'Total', value: '$totalLines / $maxLines')),
+              const SizedBox(width: 8),
+              // Para estimate (288 lines a para), MadrassaHifzProgress.paraLabel.
+              Expanded(
+                child: MadrassaMetric(
+                  label: context.isUrdu ? 'پارہ (اندازہ)' : 'Para (estimate)',
+                  value: MadrassaHifzProgress.paraLabel(totalLines, urdu: context.isUrdu),
+                ),
+              ),
             ]),
           ]);
         }

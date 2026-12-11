@@ -837,7 +837,7 @@ class _StudentManagementViewState extends ConsumerState<StudentManagementView> {
       tone = isQComp ? c.success : c.info;
     } else {
       value = (totalL / 8640).clamp(0.0, 1.0);
-      label = '$totalL (${(value * 100).toStringAsFixed(1)}%)';
+      label = '${MadrassaHifzProgress.paraLabel(totalL, urdu: context.isUrdu)} · $totalL';
       tone = c.brand;
     }
     return Row(children: [
@@ -920,7 +920,7 @@ class _StudentManagementViewState extends ConsumerState<StudentManagementView> {
           children: [
             Expanded(
               child: Text(
-                '${context.l.memorizationProgress} ($currentLines ${context.l.lines})',
+                '${context.l.memorizationProgress} ($currentLines ${context.l.lines} · ${MadrassaHifzProgress.paraLabel(currentLines, urdu: context.isUrdu)})',
                 style: context.urduStyle(style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: c.textMuted)),
               ),
             ),
@@ -980,8 +980,14 @@ class _StudentManagementViewState extends ConsumerState<StudentManagementView> {
       if (!_inBranch(d)) return false;
 
       if (_statusFilter != 'all') {
-        final status = d['status'] ?? 'active';
-        if (status != _statusFilter) return false;
+        var status = (d['status'] ?? '').toString().trim().toLowerCase();
+        if (status.isEmpty || status == 'null') status = 'active';
+        if (status == 'dropped_out') status = 'dropped';
+        if (status == 'hifz_complete') status = 'hifz_completed';
+        if (status == 'nazra_complete') status = 'nazra_completed';
+        // "Left / dropped" figure: both.
+        final match = _statusFilter == 'left' ? (status == 'left' || status == 'dropped') : status == _statusFilter;
+        if (!match) return false;
       }
 
       if (_sessionFilter != 'all') {
@@ -1146,9 +1152,10 @@ class _StudentManagementViewState extends ConsumerState<StudentManagementView> {
   Widget _buildStats(BuildContext context, List<Map<String, dynamic>> scoped) {
     final c = context.comfort;
     final urdu = context.isUrdu;
-    int active = 0, hifz = 0, nazra = 0, boys = 0, girls = 0, left = 0, completed = 0;
+    int active = 0, hifz = 0, nazra = 0, boys = 0, girls = 0, left = 0, dropped = 0, hifzDone = 0, nazraDone = 0;
     for (final d in scoped) {
-      final st = (d['status'] ?? 'active').toString();
+      var st = (d['status'] ?? '').toString().trim().toLowerCase();
+      if (st.isEmpty || st == 'null') st = 'active';
       if (st == 'active') {
         active++;
         if (_isNazra(d)) {
@@ -1162,18 +1169,24 @@ class _StudentManagementViewState extends ConsumerState<StudentManagementView> {
         } else {
           boys++;
         }
-      } else if (st == 'hifz_completed' || st == 'nazra_completed') {
-        completed++;
-      } else if (st == 'left' || st == 'dropped' || st == 'dropped_out') {
+      } else if (st == 'hifz_completed' || st == 'hifz_complete') {
+        hifzDone++;
+      } else if (st == 'nazra_completed' || st == 'nazra_complete') {
+        nazraDone++;
+      } else if (st == 'left') {
         left++;
+      } else if (st == 'dropped' || st == 'dropped_out') {
+        dropped++;
       }
     }
+    final nazraOnly = LocalStorageService.isMadrassaNazraOnly(widget.branchId);
     void toggleStatus(String s) => setState(() => _statusFilter = _statusFilter == s ? 'all' : s);
     void toggleProgram(String p) => setState(() => _programFilter = _programFilter == p ? 'all' : p);
     return MadrassaErpStatStrip([
       MadrassaErpStat(
         label: urdu ? 'کل طلبہ' : 'Students',
         value: '${scoped.length}',
+        caption: urdu ? 'سب، سابقہ بھی' : 'all, past too',
         icon: GIcons.users,
         color: c.brand,
         onTap: () => setState(() {
@@ -1189,17 +1202,46 @@ class _StudentManagementViewState extends ConsumerState<StudentManagementView> {
         color: c.success,
         onTap: () => toggleStatus('active'),
       ),
-      if (!LocalStorageService.isMadrassaNazraOnly(widget.branchId))
-        MadrassaErpStat(label: urdu ? 'حفظ' : 'Hifz', value: '$hifz', icon: GIcons.quran, color: c.brand, onTap: () => toggleProgram('hifz')),
-      MadrassaErpStat(label: urdu ? 'ناظرہ' : 'Nazra', value: '$nazra', icon: GIcons.book, color: c.info, onTap: () => toggleProgram('nazra')),
+      // User, 2026-12-10: "Hifz 26" read as 26 hafiz. Studying and finished are now separate.
+      if (!nazraOnly)
+        MadrassaErpStat(
+            label: urdu ? 'حفظ کر رہے ہیں' : 'Learning hifz',
+            value: '$hifz',
+            caption: urdu ? 'ابھی کلاس میں' : 'in class now',
+            icon: GIcons.quran,
+            color: c.brand,
+            onTap: () => toggleProgram('hifz')),
       MadrassaErpStat(
-        label: urdu ? 'مکمل' : 'Completed',
-        value: '$completed',
+          label: urdu ? 'ناظرہ پڑھ رہے ہیں' : 'Learning nazra',
+          value: '$nazra',
+          caption: urdu ? 'ابھی کلاس میں' : 'in class now',
+          icon: GIcons.book,
+          color: c.info,
+          onTap: () => toggleProgram('nazra')),
+      if (!nazraOnly)
+        MadrassaErpStat(
+          label: urdu ? 'حفظ مکمل (حافظ)' : 'Hifz done (Hafiz)',
+          value: '$hifzDone',
+          caption: urdu ? 'پورا قرآن حفظ کیا' : 'finished the whole Quran',
+          icon: GIcons.star,
+          color: c.success,
+          onTap: () => toggleStatus('hifz_completed'),
+        ),
+      MadrassaErpStat(
+        label: urdu ? 'ناظرہ مکمل' : 'Nazra done',
+        value: '$nazraDone',
+        caption: urdu ? 'ناظرہ ختم کیا' : 'finished reading',
         icon: GIcons.star,
         color: c.info,
-        onTap: () => toggleStatus('hifz_completed'),
+        onTap: () => toggleStatus('nazra_completed'),
       ),
-      MadrassaErpStat(label: context.l.statusLeft, value: '$left', icon: GIcons.logout, color: c.danger, onTap: () => toggleStatus('left')),
+      MadrassaErpStat(
+          label: urdu ? 'چھوڑ گئے / خارج' : 'Left / dropped',
+          value: '${left + dropped}',
+          caption: urdu ? '$left چھوڑ گئے · $dropped خارج' : '$left left · $dropped dropped out',
+          icon: GIcons.logout,
+          color: c.danger,
+          onTap: () => toggleStatus('left')),
     ]);
   }
 

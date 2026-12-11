@@ -1,4 +1,4 @@
-﻿# Draws the setup wizard artwork into Installer\wizard_art\.
+# Draws the setup wizard artwork into Installer\wizard_art\.
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tool\installer_art.ps1
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tool\installer_art.ps1 -PreviewDir <folder>
 #       also writes sidebar_preview_step<n>.png (a picture of the finished sidebar) there.

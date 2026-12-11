@@ -109,6 +109,25 @@ class MadrassaHifzProgress {
     };
   }
 
+  /// Para estimate from lines memorised (user, 2026-12-10: "estimate in which para the
+  /// student is by calculating the lines"): [linesPerPara] lines a para. [done] = whole paras
+  /// memorised, [now] = the para being learnt (done + 1, at most 30; 30 when all are done),
+  /// [into] = lines into that para. An estimate: real paras differ a little in length, and
+  /// it counts paras, whichever end the student started from.
+  static ({int done, int now, int into, bool all}) paraEstimate(int lines) {
+    final l = lines < 0 ? 0 : (lines > fullLines ? fullLines : lines);
+    final done = l ~/ linesPerPara;
+    if (done >= 30) return (done: 30, now: 30, into: linesPerPara, all: true);
+    return (done: done, now: done + 1, into: l - done * linesPerPara, all: false);
+  }
+
+  /// Short label: "Para ~12 (8 done)" / "پارہ ~12 (8 مکمل)"; "All 30 paras" when finished.
+  static String paraLabel(int lines, {bool urdu = false}) {
+    final p = paraEstimate(lines);
+    if (p.all) return urdu ? 'تمام 30 پارے' : 'All 30 paras';
+    return urdu ? 'پارہ ~${p.now} (${p.done} مکمل)' : 'Para ~${p.now} (${p.done} done)';
+  }
+
   static bool isHifzCompleted(Map? student) =>
       _completedStatuses.contains((student?['status'] ?? '').toString().trim().toLowerCase());
 

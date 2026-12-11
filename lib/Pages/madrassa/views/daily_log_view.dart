@@ -2305,7 +2305,10 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
     final sub = <String>[
       if (!nazraOnly) nazra ? (urdu ? 'ناظرہ' : 'Nazra') : (urdu ? 'حفظ' : 'Hifz'),
       _sessionLabel(session),
-      if (!nazra && totalLines >= MadrassaHifzProgress.fullLines) urdu ? 'حفظ مکمل' : 'Hifz complete',
+      if (!nazra && totalLines >= MadrassaHifzProgress.fullLines)
+        urdu ? 'حفظ مکمل' : 'Hifz complete'
+      else if (!nazra && totalLines > 0)
+        MadrassaHifzProgress.paraLabel(totalLines, urdu: urdu),
     ].join(' · ');
     final leaveReason = att == 'leave' || pendingLeave ? (v['leaveReason'] ?? '').toString().trim() : '';
 

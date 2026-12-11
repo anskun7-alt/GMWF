@@ -2949,6 +2949,13 @@ class ServerSyncManager {
       return;
     }
 
+    // ── Branch desk settings changed on a desk PC (medicine names, dual tokens…): applied
+    //    here and passed to every desk at once (BranchDeskSettings.handleFromDesk) ──
+    if (eventType == BranchDeskSettings.changedEvent) {
+      await BranchDeskSettings.handleFromDesk(message);
+      return;
+    }
+
     // ── Proforma per branch: applied here; the sender uploads it (or relays it) ──
     if (eventType == ProformaBranchAccess.changedEvent) {
       final d = message['data'];
@@ -4051,17 +4058,18 @@ class ServerSyncManager {
             final bId = (data['branchId']?.toString() ?? msgBranch).toLowerCase().trim();
             final status = data['status']?.toString() ?? 'left';
             if (studentId.isNotEmpty && bId.isNotEmpty) {
-              final studentCache = MadrassaLocalStorage.getStudentCached(bId, studentId);
-              if (studentCache != null) {
-                studentCache['status'] = status;
-                studentCache['batch'] = status;
-                if (data['effectiveDate'] != null) {
-                  studentCache['offboardedAt'] = data['effectiveDate'];
-                }
-                await MadrassaLocalStorage.cacheStudent(bId, studentId, studentCache);
+              // Applied to the real record; an old drop overtaken by a reactivation is ignored
+              // and not queued for the cloud.
+              final overtaken = MadrassaLocalStorage.offboardOvertaken(bId, studentId, status,
+                  madeAt: MadrassaLocalStorage.offboardMadeAt(data));
+              if (overtaken) {
+                debugPrint('[SSM] Madrassa offboard of $studentId ignored: a later change overtook it');
+                break;
               }
+              await MadrassaLocalStorage.applyIncomingOffboard(data, fallbackBranch: bId);
               // Enqueue deletion/offboarding on server for cloud sync
               await LocalStorageService.enqueueSync({
+                'changedAt': data['changedAt']?.toString(),
                 'type': 'offboard_madrassa_student',
                 'branchId': bId,
                 'studentId': studentId,
@@ -7044,12 +7052,14 @@ class ServerSyncManager {
       case 'offboard_madrassa_student':
         final studentId = (cleanData['studentId'] ?? cleanData['id'] ?? '').toString().trim();
         if (studentId.isNotEmpty) {
-          final status = cleanData['status']?.toString() ?? 'left';
-          await setDoc(db.collection('branches').doc(effectiveBranchId).collection('madrassa_students').doc(studentId), {
-            'status': status,
-            'batch': status,
-            'lastUpdatedAt': FieldValue.serverTimestamp(),
-          });
+          // Skipped when a later reactivation on this PC overtook the drop.
+          final fields = MadrassaLocalStorage.offboardCloudFields(cleanData, effectiveBranchId);
+          if (fields != null) {
+            await setDoc(db.collection('branches').doc(effectiveBranchId).collection('madrassa_students').doc(studentId), {
+              ...fields,
+              'lastUpdatedAt': FieldValue.serverTimestamp(),
+            });
+          }
         }
         break;
 

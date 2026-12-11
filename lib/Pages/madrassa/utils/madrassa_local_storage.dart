@@ -531,21 +531,39 @@ class MadrassaLocalStorage {
 
   /// Offboards a student: updates Hive immediately, unenrolls biometric PIN,
   /// revokes linked app login access, broadcasts via LAN and enqueues to Firestore.
-  static Future<void> deleteOrOffboardStudentLocalAndSync({
+  /// Returns false (nothing saved) when no record of the student is on this PC.
+  static Future<bool> deleteOrOffboardStudentLocalAndSync({
     required String branchId,
     required String studentId,
     required String status,
     String? reason,
     DateTime? effectiveDate,
+
+    /// The record the screen shows, used when this PC's copy is missing or a stub.
+    Map<String, dynamic>? fallback,
   }) async {
-    final effectiveBranchId = branchId.toLowerCase().trim();
-    final student = getStudentCached(effectiveBranchId, studentId) ?? {};
+    final found = getStudentCached(branchId.toLowerCase().trim(), studentId);
+    final student = <String, dynamic>{
+      if (fallback != null) ...fallback,
+      if (found != null) ...found,
+    };
+    // Never write a status-only stub: that is how drops went missing.
+    if (!isRealStudentRecord(student)) {
+      debugPrint('[MadrassaLocalStorage] offboard refused: no record of student $studentId on this PC');
+      return false;
+    }
+    // The student's own branch, not the screen's.
+    final effectiveBranchId = ownBranchFor(branchId.toLowerCase().trim(), studentId, student);
     final now = DateTime.now();
 
     student['status'] = status;
     student['batch'] = status;
     student['offboardedAt'] = (effectiveDate ?? now).toIso8601String();
+    final dateField = statusDateField[status];
+    if (dateField != null) student[dateField] = (effectiveDate ?? now).toIso8601String();
+    student['reactivatedDate'] = null;
     student['lastUpdatedAt'] = now.toIso8601String();
+    student['syncStatus'] = 'pending';
 
     final auditList = List<Map<String, dynamic>>.from(
       (student['auditLog'] as List? ?? []).whereType<Map>().map((e) => Map<String, dynamic>.from(e)),
@@ -641,6 +659,7 @@ class MadrassaLocalStorage {
           'status': status,
           'reason': reason,
           'effectiveDate': (effectiveDate ?? now).toIso8601String(),
+          'changedAt': now.toIso8601String(),
         },
         branchId: effectiveBranchId,
       );
@@ -658,11 +677,61 @@ class MadrassaLocalStorage {
         'status': status,
         'reason': reason,
         'effectiveDate': (effectiveDate ?? now).toIso8601String(),
+        'changedAt': now.toIso8601String(),
         'data': student,
       });
       unawaited(SyncService().triggerUpload(urgent: true));
     } catch (e) {
       debugPrint('[MadrassaLocalStorage] enqueueSync error: $e');
+    }
+    return true;
+  }
+
+  /// Links a reactivated student back to the family accounts the offboard took them off
+  /// (same guardian CNIC / student CNIC / phone, family roles only), and turns an account the
+  /// offboard switched off back on. Staff accounts are never touched.
+  static Future<void> relinkFamilyAccounts(String studentId, Map<String, dynamic> student) async {
+    try {
+      if (!Hive.isBoxOpen(LocalStorageService.usersBox)) return;
+      final guardianCnic = (student['guardianCnic'] ?? '').toString().trim();
+      final studentCnic = (student['studentCnic'] ?? '').toString().trim();
+      final phone = (student['contactPhone'] ?? student['phone'] ?? '').toString().trim();
+      if (guardianCnic.isEmpty && studentCnic.isEmpty && phone.isEmpty) return;
+      final usersBox = Hive.box(LocalStorageService.usersBox);
+      for (final k in usersBox.keys.toList()) {
+        final u = usersBox.get(k);
+        if (u is! Map) continue;
+        final uRole = (u['role'] ?? '').toString().toLowerCase();
+        final isFamilyAccount = uRole.contains('guardian') || uRole.contains('parent') || uRole.contains('student');
+        if (!isFamilyAccount) continue;
+        final uCnic = (u['cnic'] ?? '').toString().trim();
+        final uPhone = (u['phone'] ?? '').toString().trim();
+        final matches = (guardianCnic.isNotEmpty && uCnic == guardianCnic) ||
+            (studentCnic.isNotEmpty && uCnic == studentCnic) ||
+            (phone.isNotEmpty && uPhone == phone);
+        if (!matches) continue;
+        final ids = List<String>.from(u['studentIds'] ?? const []);
+        final wasOffboarded = (u['accountStatus'] ?? '').toString() == 'offboarded';
+        if (ids.contains(studentId) && !wasOffboarded) continue;
+        if (!ids.contains(studentId)) ids.add(studentId);
+        final updated = Map<String, dynamic>.from(u)..['studentIds'] = ids;
+        if (wasOffboarded) {
+          updated['isActive'] = true;
+          updated['accountStatus'] = 'active';
+          updated['isReadOnly'] = false;
+          updated['status'] = 'active';
+        }
+        await usersBox.put(k, updated);
+        final uid = u['uid']?.toString() ?? k.toString();
+        unawaited(
+          FirebaseFirestore.instance.collection('users').doc(uid).set({
+            'studentIds': FieldValue.arrayUnion([studentId]),
+            if (wasOffboarded) ...{'isActive': true, 'accountStatus': 'active', 'isReadOnly': false, 'status': 'active'},
+          }, SetOptions(merge: true)).catchError((e) => debugPrint('[MadrassaLocalStorage] relink cloud error: $e')),
+        );
+      }
+    } catch (e) {
+      debugPrint('[MadrassaLocalStorage] relink family accounts error: $e');
     }
   }
 
@@ -966,9 +1035,12 @@ class MadrassaLocalStorage {
     final key = _studentKey(branchId, cleanId);
     final box = _getStudentsBox();
     final raw = box.get(key);
-    if (raw is Map) return Map<String, dynamic>.from(raw);
+    if (raw is Map && isRealStudentRecord(raw)) return Map<String, dynamic>.from(raw);
 
-    // Fallback: search across all keys for this cleanId
+    // Fallback: search across all keys for this cleanId. A record with a name wins over a
+    // nameless stub (user, 2026-12-10: a drop / reactivation written into a stub under the
+    // screen's branch never reached the real student, so the student "would not drop").
+    Map? stub = raw is Map ? raw : null;
     for (final k in box.keys) {
       final str = k.toString();
       final kId = str.contains('__std__')
@@ -976,10 +1048,89 @@ class MadrassaLocalStorage {
           : (str.startsWith('madrassa_std_') ? str.replaceFirst('madrassa_std_', '').trim() : str.trim());
       if (kId == cleanId) {
         final val = box.get(k);
-        if (val is Map) return Map<String, dynamic>.from(val);
+        if (val is Map) {
+          if (isRealStudentRecord(val)) return Map<String, dynamic>.from(val);
+          stub ??= val;
+        }
       }
     }
-    return null;
+    return stub == null ? null : Map<String, dynamic>.from(stub);
+  }
+
+  /// A full student record (it has a name), not a status-only stub.
+  static bool isRealStudentRecord(Map? m) => m != null && (m['name'] ?? '').toString().trim().isNotEmpty;
+
+  /// Date fields a leaving status sets. Set to null (kept as null, so the cloud copy is cleared
+  /// too) when the student is made active again (user, 2026-12-10: "on reactivate it will still
+  /// stay on dropped").
+  static const leavingDateFields = ['offboardedAt', 'leftDate', 'droppedDate', 'archivedDate'];
+  static const statusDateField = {'left': 'leftDate', 'dropped': 'droppedDate', 'archived': 'archivedDate'};
+
+  /// Statuses that take a student off the roll through the offboard path.
+  static const offboardStatuses = {'left', 'dropped', 'archived'};
+
+  /// Statuses with no Left / Dropped / Archive choice (already gone).
+  static bool isGoneStatus(String status) =>
+      const {'left', 'dropped', 'dropped_out', 'archived', 'inactive', 'offboarded', 'deleted'}
+          .contains(status.trim().toLowerCase());
+
+  /// When an offboard was made (queue item / LAN message), if it says.
+  static DateTime? offboardMadeAt(Map item) => _parseTimestamp(item['changedAt']);
+
+  /// The cloud fields of a queued offboard, or null when a later change on this PC (a
+  /// reactivation) has overtaken it and it must not be uploaded. The caller adds lastUpdatedAt.
+  static Map<String, dynamic>? offboardCloudFields(Map item, String branchId) {
+    final studentId = (item['studentId'] ?? item['id'] ?? '').toString().trim();
+    final status = (item['status'] ?? 'left').toString().trim();
+    if (studentId.isEmpty) return null;
+    if (offboardOvertaken(branchId, studentId, status, madeAt: offboardMadeAt(item))) return null;
+    final when = (item['effectiveDate'] ?? '').toString().trim();
+    final dateField = statusDateField[status];
+    return {
+      'status': status,
+      'batch': status,
+      if (when.isNotEmpty) 'offboardedAt': when,
+      if (when.isNotEmpty && dateField != null) dateField: when,
+      'reactivatedDate': null,
+    };
+  }
+
+  /// Applies an offboard that arrived over the LAN to this PC's real record. Returns false
+  /// when it is ignored (no record here, or overtaken by a later change on this PC).
+  static Future<bool> applyIncomingOffboard(Map data, {String? fallbackBranch}) async {
+    final studentId = (data['studentId'] ?? data['id'] ?? '').toString().trim();
+    final branch = (data['branchId'] ?? fallbackBranch ?? '').toString().toLowerCase().trim();
+    final status = (data['status'] ?? 'left').toString().trim();
+    if (studentId.isEmpty || branch.isEmpty) return false;
+    final cache = getStudentCached(branch, studentId);
+    if (!isRealStudentRecord(cache)) return false;
+    if (offboardOvertaken(branch, studentId, status, madeAt: offboardMadeAt(data))) return false;
+    cache!['status'] = status;
+    cache['batch'] = status;
+    final when = data['effectiveDate']?.toString();
+    if (when != null && when.isNotEmpty) {
+      cache['offboardedAt'] = when;
+      final f = statusDateField[status];
+      if (f != null) cache[f] = when;
+    }
+    cache['reactivatedDate'] = null;
+    final changedAt = offboardMadeAt(data);
+    if (changedAt != null) cache['lastUpdatedAt'] = changedAt.toIso8601String();
+    await cacheStudent(branch, studentId, cache);
+    return true;
+  }
+
+  /// A queued or LAN offboard of [status] that a later change on this PC has overtaken: this
+  /// PC's record already holds another status, changed after [madeAt] (or with no time known).
+  /// An old drop then never undoes a reactivation in the cloud or on another PC.
+  static bool offboardOvertaken(String branchId, String studentId, String status, {DateTime? madeAt}) {
+    final s = getStudentCached(branchId, studentId);
+    if (!isRealStudentRecord(s)) return false;
+    final now = (s!['status'] ?? 'active').toString().trim().toLowerCase();
+    if (now == status.trim().toLowerCase()) return false;
+    if (madeAt == null) return true;
+    final t = _parseTimestamp(s['lastUpdatedAt'] ?? s['updatedAt']);
+    return t != null && t.isAfter(madeAt);
   }
 
   static List<Map<String, dynamic>> getAllStudentsCached(String branchId) {

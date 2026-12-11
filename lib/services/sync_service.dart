@@ -5381,13 +5381,18 @@ class SyncService {
           else if (type == 'delete_madrassa_student' || type == 'offboard_madrassa_student') {
             final studentId = action['studentId'] as String?;
             final bId = MadrassaLocalStorage.normalizeBranch(action['branchId']?.toString() ?? branchId);
-            final status = action['status']?.toString() ?? 'left';
             if (studentId == null || studentId.isEmpty) throw Exception('Missing studentId');
-            await _db.collection('branches').doc(bId).collection('madrassa_students').doc(studentId).set({
-              'status': status,
-              'batch': status,
-              'lastUpdatedAt': FieldValue.serverTimestamp(),
-            }, SetOptions(merge: true));
+            // A drop that a later reactivation on this PC overtook is not uploaded (it used to
+            // land after the reactivation and make the student "dropped" again everywhere).
+            final fields = MadrassaLocalStorage.offboardCloudFields(action, bId);
+            if (fields != null) {
+              await _db.collection('branches').doc(bId).collection('madrassa_students').doc(studentId).set({
+                ...fields,
+                'lastUpdatedAt': FieldValue.serverTimestamp(),
+              }, SetOptions(merge: true));
+            } else {
+              debugPrint('[SyncService] offboard of madrassa student $studentId skipped: a later change overtook it');
+            }
           }
           else if (type == 'update_madrassa_student') {
             final studentId = action['studentId'] as String?;

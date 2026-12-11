@@ -1531,17 +1531,9 @@ Serial: ${data['serial'] ?? 'N/A'}
       if (type == RealtimeEvents.offboardMadrassaStudent) {
         final branchId = data['branchId']?.toString() ?? '';
         final studentId = data['studentId']?.toString() ?? data['id']?.toString() ?? '';
-        final status = data['status']?.toString() ?? 'left';
         if (branchId.isNotEmpty && studentId.isNotEmpty) {
-          final studentCache = MadrassaLocalStorage.getStudentCached(branchId, studentId);
-          if (studentCache != null) {
-            studentCache['status'] = status;
-            studentCache['batch'] = status;
-            if (data['effectiveDate'] != null) {
-              studentCache['offboardedAt'] = data['effectiveDate'];
-            }
-            await MadrassaLocalStorage.cacheStudent(branchId, studentId, studentCache);
-          }
+          // The real record; an old drop overtaken by a reactivation here is ignored.
+          await MadrassaLocalStorage.applyIncomingOffboard(data, fallbackBranch: branchId);
           if (kDebugMode) vprint('✅ MADRASSA STUDENT offboarded via LAN → $studentId');
           return;
         }
