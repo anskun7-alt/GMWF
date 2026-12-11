@@ -35,6 +35,7 @@ import '../services/patient_record_rules.dart';
 import '../services/master_proforma_service.dart';
 import '../services/cloud/sync_log.dart';
 import '../services/prescription_token_match.dart';
+import '../services/stock/days_given.dart';
 import '../services/stock/proforma_branch_access.dart';
 import '../services/branch_desk_settings.dart';
 import '../services/pre_login_security_service.dart';
@@ -1083,6 +1084,7 @@ Serial: ${data['serial'] ?? 'N/A'}
           updated[f] = data[f];
         }
       }
+      DaysGiven.copyInto(updated, data);
       updated['lanPushSig'] = LocalStorageService.lanPushSignature(updated);
 
       await box.put(targetKey, updated);
@@ -1137,6 +1139,7 @@ Serial: ${data['serial'] ?? 'N/A'}
               updatedD['status'] = 'completed';
               updatedD['dispensedAt'] = data['dispensedAt'] ?? DateTime.now().toIso8601String();
               updatedD['dispensedBy'] = data['dispensedBy'];
+              DaysGiven.copyInto(updatedD, data);
               await dBox.put(k, updatedD);
             }
           }
@@ -1175,6 +1178,8 @@ Serial: ${data['serial'] ?? 'N/A'}
           'dispensedAt':    data['dispensedAt'] ?? DateTime.now().toIso8601String(),
           'dispensedBy':    data['dispensedBy'] ?? '',
           'completedAt':    data['completedAt'] ?? DateTime.now().toIso8601String(),
+          for (final f in DaysGiven.fieldNames)
+            if (data[f] != null) f: data[f],
         },
       });
       if (kDebugMode) {

@@ -1111,7 +1111,7 @@ class MasterProformaService {
       'name': 'Allergy Care',
       'formula': 'Allergy Care',
       'type': 'Syrup',
-      'dose': '250 ml',
+      'dose': '15 ml',
       'defaultPrice': 80.00,
       'isProformaMaster': true,
     },
@@ -1231,7 +1231,7 @@ class MasterProformaService {
       'name': 'Fever Care',
       'formula': 'Fever Care',
       'type': 'Syrup',
-      'dose': '250 ml',
+      'dose': '15 ml',
       'defaultPrice': 75.00,
       'isProformaMaster': true,
     },
@@ -1243,7 +1243,7 @@ class MasterProformaService {
       'name': 'Furazolidone',
       'formula': 'Furazolidone',
       'type': 'Syrup',
-      'dose': '250 ml',
+      'dose': '15 ml',
       'defaultPrice': 65.00,
       'isProformaMaster': true,
     },
@@ -1267,7 +1267,7 @@ class MasterProformaService {
       'name': 'Insta Care',
       'formula': 'Insta Care',
       'type': 'Syrup',
-      'dose': '250 ml',
+      'dose': '15 ml',
       'defaultPrice': 75.00,
       'isProformaMaster': true,
     },
@@ -1279,7 +1279,7 @@ class MasterProformaService {
       'name': 'Mefenamic Acid (Ponstan)',
       'formula': 'Mefenamic Acid (Ponstan)',
       'type': 'Syrup',
-      'dose': '50 mg / 5 ml',
+      'dose': '15 ml',
       'defaultPrice': 95.00,
       'isProformaMaster': true,
     },
@@ -1339,7 +1339,7 @@ class MasterProformaService {
       'name': 'Paracetamol + Chlorpheniramine + Dextromethorphan (Corex-D / T-Day)',
       'formula': 'Paracetamol + Chlorpheniramine + Dextromethorphan (Corex-D / T-Day)',
       'type': 'Syrup',
-      'dose': '60 ml',
+      'dose': '15 ml',
       'defaultPrice': 110.00,
       'isProformaMaster': true,
     },
@@ -1351,7 +1351,7 @@ class MasterProformaService {
       'name': 'Pseudoephedrine + CPM + Dextromethorphan (Coldrex)',
       'formula': 'Pseudoephedrine + CPM + Dextromethorphan (Coldrex)',
       'type': 'Syrup',
-      'dose': '120 ml',
+      'dose': '15 ml',
       'defaultPrice': 115.00,
       'isProformaMaster': true,
     },
@@ -1376,7 +1376,7 @@ class MasterProformaService {
       'name': 'Tralcare',
       'formula': 'Tralcare',
       'type': 'Syrup',
-      'dose': '250 ml',
+      'dose': '15 ml',
       'defaultPrice': 80.00,
       'isProformaMaster': true,
     },
@@ -2383,6 +2383,169 @@ class MasterProformaService {
       'defaultPrice': 10.00,
       'isProformaMaster': true,
     },
+    // Karachi list (user, 2026-12-11): items on Karachi's sheet that the master list did not
+    // have yet, or had in one dose only. Each takes the next free number in its own form's
+    // block (tablets 0xx, syrups 4xx, injections 5xx, consumables / dressings 8xx); retired
+    // numbers (062, 421) are never reused and no existing barcode changes. No prices (user).
+    // `onlyBranches` (user, 2026-12-11: "include them in all the proforma and hide from other
+    // branches"): shown only there by default; every other branch sees them hidden until HQ
+    // shows them (ProformaBranchAccess, a normal Show switch overrides this).
+    {
+      'barcode': '080',
+      'rollNo': '080',
+      'itemCode': 'MED-SRP-40',
+      'code': 'MED-SRP-40',
+      'name': 'Serratiopeptidase (Danzen DS)',
+      'formula': 'Serratiopeptidase (Danzen DS)',
+      'type': 'Tablet',
+      'dose': '40 mg',
+      'isProformaMaster': true,
+      'onlyBranches': ['karachi'],
+    },
+    {
+      'barcode': '081',
+      'rollNo': '081',
+      'itemCode': 'MED-VTC-50',
+      'code': 'MED-VTC-50',
+      'name': 'Vitamin C',
+      'formula': 'Vitamin C',
+      'type': 'Tablet',
+      'dose': '50 mg',
+      'isProformaMaster': true,
+      'onlyBranches': ['karachi'],
+    },
+    {
+      'barcode': '425',
+      'rollNo': '425',
+      'itemCode': 'MED-AUG-156-SYR',
+      'code': 'MED-AUG-156-SYR',
+      'name': 'Co-Amoxiclav (Augmentin)',
+      'formula': 'Co-Amoxiclav (Augmentin)',
+      'type': 'Syrup',
+      'dose': '15 ml (156 mg)',
+      'isProformaMaster': true,
+      'onlyBranches': ['karachi'],
+    },
+    {
+      'barcode': '426',
+      'rollNo': '426',
+      'itemCode': 'MED-CEF-200-SYR',
+      'code': 'MED-CEF-200-SYR',
+      'name': 'Cefixime (Cefspan)',
+      'formula': 'Cefixime (Cefspan)',
+      'type': 'Syrup',
+      'dose': '15 ml (200 mg)',
+      'isProformaMaster': true,
+      'onlyBranches': ['karachi'],
+    },
+    {
+      'barcode': '522',
+      'rollNo': '522',
+      'itemCode': 'MED-KTR-INJ',
+      'code': 'MED-KTR-INJ',
+      'name': 'Ketorolac (Toradol)',
+      'formula': 'Ketorolac (Toradol)',
+      'type': 'Injection',
+      'dose': '1 cc',
+      'isProformaMaster': true,
+      'onlyBranches': ['karachi'],
+    },
+    {
+      'barcode': '810',
+      'rollNo': '810',
+      'itemCode': 'EQUIP-GLU-STRIP',
+      'code': 'EQUIP-GLU-STRIP',
+      'name': 'Blood Glucose Test Strips',
+      'formula': 'Blood Glucose Test Strips',
+      'type': 'Consumables',
+      'dose': '',
+      'isProformaMaster': true,
+      'onlyBranches': ['karachi'],
+    },
+    {
+      'barcode': '811',
+      'rollNo': '811',
+      'itemCode': 'EQUIP-LANCET-30G',
+      'code': 'EQUIP-LANCET-30G',
+      'name': 'Sterile Blood Lancet',
+      'formula': 'Sterile Blood Lancet',
+      'type': 'Consumables',
+      'dose': '30G',
+      'isProformaMaster': true,
+      'onlyBranches': ['karachi'],
+    },
+    {
+      'barcode': '812',
+      'rollNo': '812',
+      'itemCode': 'EQUIP-TOURNIQUET',
+      'code': 'EQUIP-TOURNIQUET',
+      'name': 'Venous Tourniquet',
+      'formula': 'Venous Tourniquet',
+      'type': 'Consumables',
+      'dose': '',
+      'isProformaMaster': true,
+      'onlyBranches': ['karachi'],
+    },
+    {
+      'barcode': '813',
+      'rollNo': '813',
+      'itemCode': 'EQUIP-CBND-10CM',
+      'code': 'EQUIP-CBND-10CM',
+      'name': 'Cotton Bandage',
+      'formula': 'Cotton Bandage',
+      'type': 'Dressing Item',
+      'dose': '10 cm x 3 m',
+      'isProformaMaster': true,
+      'onlyBranches': ['karachi'],
+    },
+    {
+      'barcode': '814',
+      'rollNo': '814',
+      'itemCode': 'EQUIP-CBND-7.5CM',
+      'code': 'EQUIP-CBND-7.5CM',
+      'name': 'Cotton Bandage',
+      'formula': 'Cotton Bandage',
+      'type': 'Dressing Item',
+      'dose': '7.5 cm x 3 m',
+      'isProformaMaster': true,
+      'onlyBranches': ['karachi'],
+    },
+    {
+      'barcode': '815',
+      'rollNo': '815',
+      'itemCode': 'EQUIP-FACE-MASK',
+      'code': 'EQUIP-FACE-MASK',
+      'name': 'Disposable Face Mask',
+      'formula': 'Disposable Face Mask',
+      'type': 'Consumables',
+      'dose': '3 ply',
+      'isProformaMaster': true,
+      'onlyBranches': ['karachi'],
+    },
+    {
+      'barcode': '816',
+      'rollNo': '816',
+      'itemCode': 'EQUIP-GLOVES-M',
+      'code': 'EQUIP-GLOVES-M',
+      'name': 'Latex Gloves',
+      'formula': 'Latex Gloves',
+      'type': 'Consumables',
+      'dose': 'Medium',
+      'isProformaMaster': true,
+      'onlyBranches': ['karachi'],
+    },
+    {
+      'barcode': '817',
+      'rollNo': '817',
+      'itemCode': 'EQUIP-STITCH-TAPE',
+      'code': 'EQUIP-STITCH-TAPE',
+      'name': 'Stitching Tape',
+      'formula': 'Stitching Tape',
+      'type': 'Dressing Item',
+      'dose': '7.5 cm x 4 m',
+      'isProformaMaster': true,
+      'onlyBranches': ['karachi'],
+    },
   ];
 
   /// Aligns a local stock item's name, formula, type, dose, code/itemCode, and
@@ -2454,14 +2617,45 @@ class MasterProformaService {
   static List<Map<String, dynamic>> formCopies() =>
       [for (final d in _defaultProformaList) if (d['copyOf'] != null) Map<String, dynamic>.from(d)];
 
+  /// Built-in items meant for some branches only (`onlyBranches`): barcode → branch ids.
+  /// Every other branch sees them hidden until HQ shows them there (ProformaBranchAccess:
+  /// a normal Show switch overrides this).
+  static Map<String, Set<String>> defaultOnlyBranches() => _onlyBranches ??= {
+        for (final d in _defaultProformaList)
+          if (d['onlyBranches'] is List && (d['barcode'] ?? '').toString().isNotEmpty)
+            d['barcode'].toString(): {for (final b in d['onlyBranches'] as List) b.toString().toLowerCase()},
+      };
+  static Map<String, Set<String>>? _onlyBranches;
+
+  static Set<String>? _builtInCodes;
+
+  /// True for a code of the built-in master list (`code` or `itemCode`, exact).
+  static bool isBuiltInCode(String code) => (_builtInCodes ??= {
+        for (final d in _defaultProformaList) ...{
+          (d['code'] ?? '').toString(),
+          (d['itemCode'] ?? '').toString(),
+        },
+      }..remove(''))
+          .contains(code.trim());
+
   static bool alignStockItemByCode(Map<String, dynamic> item) {
     final code = (item['code'] ?? item['itemCode'] ?? '').toString().trim().toLowerCase();
     if (code.isEmpty) return false;
-    final index = _byCode ??= {
-      for (final d in _defaultProformaList)
-        for (final c in {(d['code'] ?? '').toString().toLowerCase(), (d['itemCode'] ?? '').toString().toLowerCase()})
-          if (c.isNotEmpty) c: d,
-    };
+    final index = _byCode ??= () {
+      final m = <String, Map<String, dynamic>>{};
+      // Codes an older build rewrote by form (MED-CAP-25-TAB → MED-TAB-25-TAB) still find
+      // their medicine; a real code always wins over such an alias.
+      for (final d in _defaultProformaList) {
+        final alias = adjustBarcodeForType((d['code'] ?? '').toString(), (d['type'] ?? '').toString()).toLowerCase();
+        if (alias.isNotEmpty) m[alias] = d;
+      }
+      for (final d in _defaultProformaList) {
+        for (final c in {(d['code'] ?? '').toString().toLowerCase(), (d['itemCode'] ?? '').toString().toLowerCase()}) {
+          if (c.isNotEmpty) m[c] = d;
+        }
+      }
+      return m;
+    }();
     final match = index[code];
     if (match == null) return false;
     for (final f in const ['barcode', 'rollNo', 'code', 'itemCode', 'name', 'formula', 'type', 'dose']) {
@@ -2697,7 +2891,10 @@ class MasterProformaService {
             // Auto-align code with medicine type (e.g. fix -INJ on Tablet)
             final currentCode = (map['itemCode'] ?? map['code'] ?? '').toString().trim();
             final curType = (map['type'] ?? '').toString().trim();
-            final adjustedCode = adjustBarcodeForType(currentCode, curType);
+            // A built-in code is never rewritten: MED-CAP-25-TAB (Captopril, a tablet) holds
+            // "-CAP" and became MED-TAB-25-TAB, so the built-in entry was merged back in below
+            // and Captopril 014 was listed twice (2026-12-11).
+            final adjustedCode = isBuiltInCode(currentCode) ? currentCode : adjustBarcodeForType(currentCode, curType);
             if (adjustedCode != currentCode && adjustedCode.isNotEmpty) {
               map['code'] = adjustedCode;
               map['itemCode'] = adjustedCode;

@@ -1,6 +1,7 @@
 // lib/pages/dispensary/dispensar/inventory.dart
 
 import 'package:gmwf/services/branch_records.dart';
+import 'package:gmwf/utils/dispose_after_close.dart';
 import 'package:gmwf/widgets/gmwf_notify.dart';
 import 'package:gmwf/services/branch_lock.dart';
 import 'package:gmwf/utils/debounced_box_listenable.dart';
@@ -21,8 +22,11 @@ import 'add_medicine_page.dart';
 import 'stock_check_report.dart';
 import '../widgets/medicine_icon_badge.dart';
 import '../widgets/batch_tools_dialogs.dart';
+import '../widgets/remove_stock_dialog.dart';
 import '../widgets/expiry_month_picker.dart';
 import 'package:gmwf/services/stock/batch_merge.dart';
+import 'package:gmwf/services/stock/stock_removal.dart';
+import 'package:gmwf/services/stock/stock_move_class.dart';
 import 'package:gmwf/services/stock/stock_add_approval.dart';
 import 'package:gmwf/services/stock/stock_request_list.dart';
 import 'package:gmwf/services/stock/medicine_name_gate.dart';
@@ -49,6 +53,7 @@ import 'package:gmwf/widgets/gmwf_menu_button.dart';
 import 'package:gmwf/services/stock/stock_movement.dart';
 import 'package:gmwf/services/stock/stock_log.dart';
 import 'package:gmwf/services/stock/stock_log_display.dart';
+import 'package:gmwf/services/stock/stock_base_log.dart';
 import 'package:gmwf/services/stock/stock_change_story.dart';
 import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/stock/stock_pool.dart';
@@ -244,7 +249,7 @@ class _InventoryPageState extends State<InventoryPage>
     return false;
   }
 
-  static const _editRequestTypes = {'edit_medicine', 'delete_medicine', BatchMerge.requestType};
+  static const _editRequestTypes = {'edit_medicine', 'delete_medicine', BatchMerge.requestType, StockRemoval.requestType};
 
   /// Requests listed here: edits, deletes, merges, and new stock that waits for approval
   /// (branch setting "New stock needs approval", 2026-12-09).
@@ -976,7 +981,7 @@ class _InventoryPageState extends State<InventoryPage>
     final hiddenKeys = <Map<String, dynamic>>{};
     if (hideBranch != null) {
       for (final b in batches) {
-        if (ProformaBranchAccess.isItemHidden(hideBranch, b)) hiddenKeys.add(b);
+        if (ProformaBranchAccess.isItemHidden(hideBranch, b, camp: (b['campId'] ?? b['dispensaryId'])?.toString())) hiddenKeys.add(b);
       }
     }
     _hiddenInList = hiddenKeys.length;
@@ -1960,7 +1965,7 @@ class _InventoryPageState extends State<InventoryPage>
         ),
       ),
     );
-    noteCtrl.dispose();
+    disposeAfterClose([noteCtrl]);
     return result;
   }
 
@@ -2685,7 +2690,7 @@ class _InventoryPageState extends State<InventoryPage>
   /// Every row of the same medicine (name + form + strength) in the same place as [b].
   List<Map<String, dynamic>> _sameMedicineRows(Map<String, dynamic> b) {
     final behind = b['_rowsBehind'];
-    if (behind is List) return behind.cast<Map<String, dynamic>>();
+    if (behind is List) return [for (final x in behind) if (x is Map) Map<String, dynamic>.from(x)];
     if (_mergeByFormula) return [b];
     final key = InventoryEntryChecks.medicineKey(b);
     return [
@@ -2777,6 +2782,8 @@ class _InventoryPageState extends State<InventoryPage>
         }
       }
     } catch (_) {}
+    // Figure changes with no stock entry (cloud copy / LAN server / repair), with old → new.
+    moves.addAll(StockBaseLog.movementsSync(pools: pools, medicineIds: ids));
     moves.sort((a, b) => b.at.compareTo(a.at));
     final moveIds = {for (final m in moves) m.opId};
 
@@ -2913,8 +2920,12 @@ class _InventoryPageState extends State<InventoryPage>
               StockMoveKind.restock => ('Stock added', Icons.add_box_rounded, c.success),
               StockMoveKind.dispense => ('Given to patient', Icons.medication_rounded, c.info),
               StockMoveKind.returned => ('Returned', Icons.undo_rounded, c.success),
-              StockMoveKind.count => ('Counted (set to count)', Icons.fact_check_rounded, c.warning),
-              StockMoveKind.adjust => (m.delta >= 0 ? 'Corrected up' : 'Corrected down', Icons.tune_rounded, c.warning),
+              StockMoveKind.count => StockMoveClasses.isExpiredWriteOff(m)
+                  ? ('Expired (written off)', Icons.remove_circle_outline_rounded, c.danger)
+                  : ('Counted (set to count)', Icons.fact_check_rounded, c.warning),
+              StockMoveKind.adjust => StockRemoval.isRemoval(m)
+                  ? ('Removed: ${StockMoveClasses.removalReason(m)}', Icons.remove_circle_outline_rounded, c.danger)
+                  : (m.delta >= 0 ? 'Corrected up' : 'Corrected down', Icons.tune_rounded, c.warning),
             };
 
         final batchById = {for (final b in batches) b['id'].toString(): b};
@@ -2924,6 +2935,14 @@ class _InventoryPageState extends State<InventoryPage>
           title: title,
           maxWidth: 860,
           actions: [
+            // Damaged / expired / lost (stock audit plan part 10): always through a request.
+            if (mergePool != null && !_mergeByFormula)
+              OutlinedButton.icon(
+                key: const ValueKey('batches-remove'),
+                onPressed: () => Navigator.pop(ctx, 'remove'),
+                icon: Icon(Icons.remove_circle_outline_rounded, size: 16, color: c.danger),
+                label: Text('Remove damaged / expired', style: TextStyle(color: c.danger)),
+              ),
             if (canMerge)
               OutlinedButton.icon(
                 key: const ValueKey('batches-merge'),
@@ -3014,6 +3033,8 @@ class _InventoryPageState extends State<InventoryPage>
                           Expanded(
                             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                               txt(story.what),
+                              if (story.delivery.isNotEmpty)
+                                Text('Delivery: ${story.delivery}', style: cell.copyWith(fontSize: 11, color: c.textSecondary)),
                               if (story.reason.isNotEmpty)
                                 Text('Reason: ${story.reason}', style: cell.copyWith(fontSize: 11, color: c.textMuted)),
                             ]),
@@ -3079,6 +3100,14 @@ class _InventoryPageState extends State<InventoryPage>
         );
       },
     );
+    if (action == 'remove' && mergePool != null && mounted) {
+      final sent = await showRemoveStockDialog(context,
+          pool: mergePool, batches: BatchTools.liveBatches(mergePool, ids), branchId: _effectiveBranchId);
+      if (sent != null && mounted) {
+        GmwfNotify.done(context, 'Sent for approval', detail: 'Nothing leaves the stock until someone else approves it.');
+        _loadDataFromHive();
+      }
+    }
     if (action == 'merge' && mergePool != null && mounted) {
       final done = await showMergeBatchesDialog(context,
           pool: mergePool, batches: mergeable, branchId: _effectiveBranchId);
@@ -4698,8 +4727,10 @@ class _InventoryPageState extends State<InventoryPage>
                 final actionBtns = buildActionButtons();
                 final missingChip = _isHigherAuthority ? _buildMissingBarcodeFilterChip(isCompact: false) : null;
                 final hasMissingChip = missingChip != null && missingChip is! SizedBox;
-                // Fits on 1 sleek row on desktop (>= 860px) so the medicine table gets maximum screen height.
-                if (constraints.maxWidth >= 860 && !showInlineCampBar) {
+                // One row only when everything really fits (the row holds the search, three
+                // selects, two or three chips and up to four buttons, ~1,650 px); below that two
+                // rows, the second wrapping (it overflowed at 1,280 px, user 2026-12-11).
+                if (constraints.maxWidth >= 1650 && !showInlineCampBar) {
                   return Row(
                     children: [
                       Expanded(
@@ -6594,6 +6625,7 @@ class _InventoryPageState extends State<InventoryPage>
       'edit_medicine' => c.infoBg,
       'delete_medicine' => c.dangerBg,
       BatchMerge.requestType => c.warningBg,
+      StockRemoval.requestType => c.dangerBg,
       StockAddApproval.requestType => c.successBg,
       _ => c.surfaceSunken,
     };
@@ -6601,6 +6633,7 @@ class _InventoryPageState extends State<InventoryPage>
       'edit_medicine' => c.info,
       'delete_medicine' => c.danger,
       BatchMerge.requestType => c.warning,
+      StockRemoval.requestType => c.danger,
       StockAddApproval.requestType => c.success,
       _ => c.textSecondary,
     };
@@ -6608,6 +6641,7 @@ class _InventoryPageState extends State<InventoryPage>
       'edit_medicine' => 'EDIT MEDICINE',
       'delete_medicine' => 'DELETE MEDICINE',
       BatchMerge.requestType => 'MERGE BATCHES',
+      StockRemoval.requestType => 'REMOVE FROM STOCK',
       StockAddApproval.requestType => 'NEW STOCK',
       _ => requestType.replaceAll('_', ' ').toUpperCase(),
     };
@@ -6615,7 +6649,8 @@ class _InventoryPageState extends State<InventoryPage>
     final rawItems = status == 'pending'
         ? (data['draftItems'] as List?) ?? (data['items'] as List?) ?? []
         : (data['items'] as List?) ?? [];
-    final items = rawItems.cast<Map<String, dynamic>>();
+    // Local copies hold Map<dynamic, dynamic> (Hive); a plain cast crashed History (2026-12-11).
+    final items = _safeItemList(rawItems);
 
     final campLabel = _resolveCampLabel(data);
 
@@ -6636,6 +6671,7 @@ class _InventoryPageState extends State<InventoryPage>
                   'edit_medicine' => 'Edit Medicine Request',
                   'delete_medicine' => 'Delete Medicine Request',
                   BatchMerge.requestType => 'Merge Batches Request',
+                  StockRemoval.requestType => 'Remove From Stock Request',
                   StockAddApproval.requestType => 'New Stock Request',
                   _ => 'Inventory Request',
                 },
@@ -6864,7 +6900,7 @@ class _InventoryPageState extends State<InventoryPage>
           final itemsToUse = _safeItemList(data['draftItems']).isNotEmpty
               ? _safeItemList(data['draftItems'])
               : _safeItemList(data['items']);
-          await _applyDeleteMedicine(data, itemsToUse);
+          await _applyDeleteMedicine(data, itemsToUse, requestId: docId, approvedBy: reviewerName);
         } else if (requestType == BatchMerge.requestType) {
           // Two once-only movements made from the request id (approving twice, or on the
           // Requests screen too, moves the stock once). Throws when it cannot be done.
@@ -7081,7 +7117,7 @@ class _InventoryPageState extends State<InventoryPage>
         drops: drops,
         campId: effCamp,
       );
-      // Approval OVERWRITES the quantity with the approved figure (user, 2026-12-05), only
+      // Approval adds / takes off the difference asked for (user, 2026-12-11: no overwrites), only
       // when the request changed it (expiry-only edits leave the shelf figure alone).
       // Once per request, so approving on two PCs moves stock once.
       final qtyChanged = originalQty == null || originalQty != qty;
@@ -7090,7 +7126,7 @@ class _InventoryPageState extends State<InventoryPage>
         await StockActions.saveDetails(pool, targetDocId, updateData);
         if (qtyChanged) {
           await StockActions.setApprovedQuantity(pool, targetDocId, qty.toDouble(),
-              requestId: requestId, name: name, reason: 'approved edit');
+              requestId: requestId, name: name, reason: 'approved edit', askedFrom: originalQty?.toDouble());
         }
       } else {
         // The id changes: hide the old batch and open the new one with the old batch's
@@ -7105,7 +7141,8 @@ class _InventoryPageState extends State<InventoryPage>
             opKey: requestId ?? 'edit:$targetDocId');
         if (qtyChanged || oldItem == null) {
           await StockActions.setApprovedQuantity(pool, newId, qty.toDouble(),
-              requestId: requestId, name: name, reason: 'approved edit');
+              requestId: requestId, name: name, reason: 'approved edit',
+              askedFrom: oldItem == null ? null : originalQty?.toDouble());
         }
       }
     }
@@ -7142,7 +7179,15 @@ class _InventoryPageState extends State<InventoryPage>
 
   Future<void> _applyDeleteMedicine(
       Map<String, dynamic> requestData,
-      List<Map<String, dynamic>> items) async {
+      List<Map<String, dynamic>> items, {String requestId = '', String? approvedBy}) async {
+    final why = (requestData['reason'] ?? '').toString();
+    // Units still in a batch leave as "Batch deleted" first (reports show where they went);
+    // only this pool's stock changes, the master proforma is never touched.
+    Future<void> hide(StockPool p, String id) async {
+      await StockRemoval.writeOffForDelete(p, id,
+          requestId: requestId.isEmpty ? 'del_$id' : requestId, reason: why, approvedBy: approvedBy);
+      await StockActions.deleteBatch(p, id);
+    }
     // Stock book: hide the matching batches of the request's pool (kept for history).
     final pool = _requestPool(requestData);
     if (pool == null) {
@@ -7157,7 +7202,7 @@ class _InventoryPageState extends State<InventoryPage>
       // batches of a medicine when one batch (e.g. one with no expiry) was to be removed.
       final picked = RequestApprovalRules.deleteBatchIdOf(item);
       if (picked != null) {
-        await StockActions.deleteBatch(pool, picked);
+        await hide(pool, picked);
         continue;
       }
       for (final rec in StockLedger.items(pool: pool.key)) {
@@ -7165,7 +7210,7 @@ class _InventoryPageState extends State<InventoryPage>
         final rType = (rec['type'] ?? '').toString();
         if (rName != name.toLowerCase() || rType != type) continue;
         final id = (rec['medicineId'] ?? rec['id'] ?? '').toString();
-        if (id.isNotEmpty) await StockActions.deleteBatch(pool, id);
+        if (id.isNotEmpty) await hide(pool, id);
       }
     }
     _loadDataFromHive();
@@ -7173,7 +7218,8 @@ class _InventoryPageState extends State<InventoryPage>
 
   Widget _buildMedicineEditComparison(Map<String, dynamic> data) {
     final c = context.comfort;
-    final originalData = data['originalData'] as Map<String, dynamic>? ?? {};
+    final rawOriginal = data['originalData'];
+    final originalData = rawOriginal is Map ? Map<String, dynamic>.from(rawOriginal) : <String, dynamic>{};
     final rawItems = data['draftItems'] ?? data['items'] ?? [];
     final items = _safeItemList(rawItems);
     

@@ -53,6 +53,7 @@ import '../realtime/realtime_events.dart';
 import '../realtime/lan_server.dart';
 import '../realtime/lan_host_manager.dart';
 import '../realtime/school_lan_share.dart';
+import 'server_account_branch.dart';
 
 class LocalStorageService {
   // ── Box names ──────────────────────────────────────────────────────────────
@@ -6129,7 +6130,9 @@ class LocalStorageService {
     if (uEmail == 'kashif@khi.com' || uEmail.startsWith('kashif@') || uUser == 'kashif' || uUid == 'e5I5hQJQNpe08MuKmOc937dcMR43') {
       return 'karachi';
     }
-    return (user['branchId'] ?? '').toString();
+    // A server account serving a Karachi camp (Saddar / Haji Camp / Kapaya) is Karachi even
+    // when its saved record says another branch (Haji Camp server saved as Sialkot, 2026-12-11).
+    return ServerAccountBranch.branchFor(user, (user['branchId'] ?? '').toString());
   }
 
   /// Validates whether a branchId represents a valid physical branch entity.
@@ -6403,12 +6406,21 @@ class LocalStorageService {
     String action = 'CREATE';
     if (existing is Map) {
       action = 'EDIT';
-      for (final k in ['name', 'patientName', 'phone', 'cnic', 'guardianCnic', 'gender', 'bloodGroup', 'dob', 'address', 'status']) {
-        final oldV = (existing[k] ?? '').toString().trim();
-        final newV = (sanitized[k] ?? '').toString().trim();
-        if (newV.isNotEmpty && oldV != newV) {
-          fieldChanges.add({'field': k, 'oldValue': oldV, 'newValue': newV});
-        }
+      // Every field a person can change on a patient (2026-12-11: age, adult / child and the
+      // guardian were missing, so edits showed as "Edited" with nothing under them).
+      String asText(Object? v) => v is bool ? (v ? 'yes' : 'no') : (v ?? '').toString().trim();
+      final seenNames = <String>{};
+      for (final k in const [
+        'name', 'patientName', 'phone', 'cnic', 'guardianCnic', 'guardianName', 'gender', 'age', 'dob',
+        'dateOfBirth', 'isAdult', 'bloodGroup', 'category', 'patientCategory', 'address', 'status',
+      ]) {
+        final oldV = asText(existing[k]);
+        final newV = asText(sanitized[k]);
+        if (oldV == newV || (newV.isEmpty && k != 'isAdult')) continue;
+        // name / patientName and dob / dateOfBirth are two copies of one value: list it once.
+        final label = patientFieldLabel(k);
+        if (!seenNames.add('||')) continue;
+        fieldChanges.add({'field': label, 'oldValue': oldV.isEmpty ? '(empty)' : oldV, 'newValue': newV.isEmpty ? '(empty)' : newV});
       }
     }
 
@@ -7837,6 +7849,24 @@ class LocalStorageService {
     }
     return results;
   }
+
+  /// Plain label of a patient field for the audit trail ("isAdult" → "Adult").
+  static String patientFieldLabel(String k) => switch (k) {
+        'name' || 'patientName' => 'Name',
+        'phone' => 'Phone',
+        'cnic' => 'CNIC',
+        'guardianCnic' => 'Guardian CNIC',
+        'guardianName' => 'Guardian name',
+        'gender' => 'Gender',
+        'age' => 'Age',
+        'dob' || 'dateOfBirth' => 'Date of birth',
+        'isAdult' => 'Adult',
+        'bloodGroup' => 'Blood group',
+        'category' || 'patientCategory' => 'Category',
+        'address' => 'Address',
+        'status' => 'Status',
+        _ => k,
+      };
 
   static Future<void> recordPatientAuditLog({
     required String branchId,

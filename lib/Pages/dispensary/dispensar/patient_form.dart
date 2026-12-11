@@ -26,6 +26,8 @@ import 'package:gmwf/services/stock/stock_ledger.dart';
 import 'package:gmwf/services/stock/stock_movement.dart';
 import 'package:gmwf/services/stock/stock_pool.dart';
 import 'package:gmwf/pages/dispensary/widgets/cannula_size_picker.dart';
+import 'package:gmwf/pages/dispensary/widgets/days_given_picker.dart';
+import 'package:gmwf/services/stock/days_given.dart';
 import 'package:gmwf/services/stock/stock_reader.dart';
 import 'package:gmwf/services/stock/medicine_name_gate.dart';
 import 'package:gmwf/services/branch_desk_settings.dart';
@@ -979,6 +981,37 @@ class _PatientFormState extends State<PatientForm> {
   /// Cannula size the dispenser picked for this dispense (null = first to expire).
   String? _cannulaSizeChoice;
 
+  // Days actually given (stock audit plan part 1): null = the doctor's days.
+  int? _daysGivenChoice;
+  String _daysGivenReason = '';
+
+  /// Days the stock is taken for: once dispensed, what the token recorded; before that the
+  /// dispenser's pick, else the doctor's days.
+  int get _daysGiven {
+    if (_isDispensed) {
+      final rec = DaysGiven.recorded(_data) ?? DaysGiven.recorded(widget.queueEntry);
+      if (rec != null) return rec;
+    }
+    return _daysGivenChoice ?? _daysOfMedicine;
+  }
+
+  String get _daysGivenReasonShown {
+    if (_daysGivenChoice != null) return _daysGivenReason;
+    return (_data['daysGivenReason'] ?? widget.queueEntry['daysGivenReason'] ?? '').toString();
+  }
+
+  Widget _daysGivenPicker({bool compact = false}) => DaysGivenPicker(
+        prescribed: _daysOfMedicine,
+        given: _daysGiven,
+        reason: _daysGivenReasonShown,
+        locked: _isDispensed || _isDispensing,
+        compact: compact,
+        onChanged: (d, why) => setState(() {
+          _daysGivenChoice = d;
+          _daysGivenReason = why;
+        }),
+      );
+
   /// Movements made by the last dispense on this PC (sent with dispense_completed).
   final List<StockMovement> _lastStockMoves = [];
 
@@ -1299,7 +1332,15 @@ class _PatientFormState extends State<PatientForm> {
 
   Future<void> _dispenseOnlyBody() async {
     if (_isDispensed || _isDispensing) return;
-    final days = _daysOfMedicine;
+    final prescribedDays = _daysOfMedicine;
+    var days = _daysGiven;
+    // Days differ from the doctor's: a reason is required (asked again if missing).
+    if (DaysGiven.check(prescribed: prescribedDays, given: days, reason: _daysGivenReason) != null) {
+      final why = await askDaysGivenReason(context, prescribed: prescribedDays, given: days);
+      if (!mounted || why == null) return;
+      setState(() => _daysGivenReason = why);
+    }
+    days = _daysGiven;
 
     // The list the stock check and the dispenser's confirmation are based on. If the doctor's
     // edit lands while the dialogs below are open, we stop instead of dispensing a list the
@@ -1476,6 +1517,14 @@ class _PatientFormState extends State<PatientForm> {
               : DateFormat('ddMMyy').format(now));
       final nowIso = now.toIso8601String();
       final dispenserName = widget.dispenserName ?? 'Unknown Dispenser';
+      // Days actually given (stock is taken for these; money keeps the doctor's days).
+      final daysGivenFields = DaysGiven.fields(
+        prescribed: prescribedDays,
+        given: days,
+        reason: _daysGivenReason,
+        by: dispenserName,
+        at: now,
+      );
 
       // 1. Update local entries box immediately (preserve existing patient & prescription data)
       final entriesBox = Hive.box(LocalStorageService.entriesBox);
@@ -1609,7 +1658,8 @@ class _PatientFormState extends State<PatientForm> {
         'dateKey': dateKey,
         'queueType': queueType,
         'branchId': widget.branchId,
-        'daysOfMedicine': days,
+        'daysOfMedicine': prescribedDays,
+        ...daysGivenFields,
       };
 
       final fullEntry = <String, dynamic>{
@@ -1668,7 +1718,8 @@ class _PatientFormState extends State<PatientForm> {
             'branchId': widget.branchId,
             'serial': normSerial,
             'dateKey': dateKey,
-            'daysOfMedicine': days,
+            'daysOfMedicine': prescribedDays,
+            ...daysGivenFields,
             if ((fullEntry['entryUid'] ?? widget.queueEntry['entryUid'] ?? _data['entryUid']) != null)
               'entryUid': (fullEntry['entryUid'] ?? widget.queueEntry['entryUid'] ?? _data['entryUid']),
             ...minimalUpdate,
@@ -1728,7 +1779,8 @@ class _PatientFormState extends State<PatientForm> {
         'prescribedBy': doctorName.isNotEmpty ? doctorName : 'Unknown',
         'tokenBy': tokenBy.isNotEmpty ? tokenBy : 'Unknown',
         'createdByName': tokenBy.isNotEmpty ? tokenBy : 'Unknown',
-        'daysOfMedicine': days,
+        'daysOfMedicine': prescribedDays,
+        ...daysGivenFields,
       };
       await LocalStorageService.saveLocalDispensaryRecord(dispensaryRecord);
 
@@ -1961,7 +2013,7 @@ class _PatientFormState extends State<PatientForm> {
         )).toList(),
       );
     }
-    final days = _daysOfMedicine;
+    final days = _daysGiven;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: items.map((item) {
@@ -2216,6 +2268,8 @@ class _PatientFormState extends State<PatientForm> {
             ],
           ),
         ),
+        const SizedBox(height: 10),
+        _daysGivenPicker(compact: isMobile),
         if (refundAmt > 0) ...[
           const SizedBox(height: 8),
           Container(
@@ -3040,7 +3094,7 @@ class _PatientFormState extends State<PatientForm> {
 
   Widget _buildActionBar(RoleThemeData t, {required bool isMobile}) {
     final c = context.comfort;
-    final days = _daysOfMedicine;
+    final days = _daysGiven;
 
     final dispenseLabel = _isDispensed
         ? 'Already Dispensed'
@@ -4292,6 +4346,8 @@ class _PatientFormState extends State<PatientForm> {
                 const Spacer(),
             ],
           ),
+          const SizedBox(height: 6),
+          _daysGivenPicker(compact: true),
           if (labTests.isNotEmpty) ...[
             const SizedBox(height: 6),
             Wrap(
@@ -4379,7 +4435,7 @@ class _PatientFormState extends State<PatientForm> {
 
   Widget _buildCompactMedicinesList(List items, RoleThemeData t, bool isDark) {
     if (items.isEmpty) return const SizedBox.shrink();
-    final days = _daysOfMedicine;
+    final days = _daysGiven;
 
     if (!Hive.isBoxOpen('app_settings')) {
       return _buildCompactMedicinesColumn(items, t, isDark, days, true);
@@ -4661,7 +4717,7 @@ class _PatientFormState extends State<PatientForm> {
 
   Widget _buildCompactActionBar(RoleThemeData t, bool isDark) {
     final c = context.comfort;
-    final days = _daysOfMedicine;
+    final days = _daysGiven;
 
     final dispenseLabel = _isDispensed
         ? 'Dispensed'

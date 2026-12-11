@@ -1,6 +1,8 @@
 # Whole-app plan: data on Hostinger, logins on Firestore (2026-12-11)
 
 Status: **plan only, nothing built.** Answers to section 15 come from the user before any code.
+File-by-file detail, saving rules, roles, forbidden and removed items:
+`HOSTINGER_FILE_PLAN_2026-12-11.md`.
 It covers every module: **saving (upload), fetching (download), reading (screens, reports) and
 live updates.** It replaces the data part of `OWN_SERVER_HUB_PLAN_2026-12-09.md` and keeps that
 plan's switch per data type and its safety rules.

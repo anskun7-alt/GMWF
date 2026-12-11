@@ -27,6 +27,7 @@ import '../services/camp_session_service.dart';
 import '../services/stock/expiry_format.dart';
 import '../services/stock/expiry_service.dart';
 import '../services/stock/batch_merge.dart';
+import '../services/stock/stock_removal.dart';
 import '../services/stock/stock_add_approval.dart';
 import '../services/family_fix.dart';
 import '../services/stock/stock_actions.dart';
@@ -77,6 +78,7 @@ class RequestUtils {
       'edit_medicine'       => 'Edit Medicine Request',
       'delete_medicine'     => 'Delete Medicine Request',
       'merge_batches'       => 'Merge Batches Request',
+      'remove_stock'        => 'Remove From Stock (damaged / expired / lost)',
       'patient_edit'        => 'Patient Edit: $patient',
       'family_fix'          => 'Fix Family: $patient',
       'token_exception'     => 'Token Exception: $patient',
@@ -87,7 +89,7 @@ class RequestUtils {
   /// Tone of a request type from a set of theme colours: danger for reversals and
   /// deletions, warning for patient edits and token exceptions, brand for stock work.
   static Color _tone(String type, GComfortColors c) => switch (type) {
-        'token_reversal' || 'delete_medicine' => c.danger,
+        'token_reversal' || 'delete_medicine' || 'remove_stock' => c.danger,
         'patient_edit' || 'token_exception' || 'family_fix' => c.warning,
         'dispense' || 'add_stock' || 'change_prescription' || 'edit_medicine' || 'merge_batches' => c.brand,
         _ => c.textSecondary,
@@ -1464,7 +1466,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
             _buildTokenExceptionView(data)
           else if (data['items'] != null || data['draftItems'] != null)
             _buildItemsView(data, doc.id, requestType),
-          if ((requestType == BatchMerge.requestType || StockAddApproval.isOurs(data) || requestType == FamilyFix.requestType) &&
+          if ((requestType == BatchMerge.requestType || StockAddApproval.isOurs(data) || StockRemoval.isOurs(data) || requestType == FamilyFix.requestType) &&
               (data['summary'] ?? '').toString().trim().isNotEmpty)
             _noteBlock('What approving does:', data['summary'].toString(), c.brand),
           if (docReason.isNotEmpty) _noteBlock('Approval Reason:', docReason, c.brand),
@@ -2936,7 +2938,8 @@ class _StableRequestTabState extends State<_StableRequestTab>
           ? _safeItemList(data['draftItems'])
           : _safeItemList(data['items']);
       if (itemsToUse.isNotEmpty) {
-        await _handleDeleteMedicine(itemsToUse, branch: branch, campId: reqCampId);
+        await _handleDeleteMedicine(itemsToUse, branch: branch, campId: reqCampId, requestId: docId,
+            reason: (data['reason'] ?? '').toString());
       }
     }
     else if (requestType == BatchMerge.requestType) {
@@ -2944,6 +2947,12 @@ class _StableRequestTabState extends State<_StableRequestTab>
       // come from the request id, so approving twice moves the stock once. Throws a plain
       // sentence when the merge cannot be made; the request then stays pending.
       await BatchMerge.applyRequest({...data, 'requestId': docId},
+          approvedBy: reviewerName ?? LocalStorageService.getActiveUsername());
+    }
+    else if (requestType == StockRemoval.requestType) {
+      // Damaged / expired / lost units (stock audit plan part 10): one once-only movement
+      // from the request id. Throws a plain sentence when it cannot be done (stays pending).
+      await StockRemoval.applyRequest({...data, 'requestId': docId},
           approvedBy: reviewerName ?? LocalStorageService.getActiveUsername());
     }
     else if (requestType == ExpiryService.requestType) {
@@ -3575,7 +3584,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
       final details = Map<String, dynamic>.from(newData)
         ..remove('quantity')
         ..remove('updatedAt');
-      // Approval OVERWRITES the quantity with the approved figure (user, 2026-12-05), the same
+      // Approval adds / takes off the difference asked for (user, 2026-12-11: no overwrites), the same
       // as Med Inventory's own approve. Only when the request changed the quantity: an
       // expiry-only edit leaves the shelf figure alone. Once per request (two PCs approving
       // move stock once).
@@ -3587,15 +3596,18 @@ class _StableRequestTabState extends State<_StableRequestTab>
         await StockActions.saveDetails(editPool, newId, details);
         if (qtyChanged) {
           await StockActions.setApprovedQuantity(editPool, newId, qty.toDouble(),
-              requestId: requestId, name: name, reason: 'edit approved');
+              requestId: requestId, name: name, reason: 'edit approved', askedFrom: o);
         }
       } else {
         // New batch id: approved figure, or the old batch's stock as it is now when the
         // request did not change the quantity.
+        // No overwrite (2026-12-11): the old batch's stock now, plus / minus the difference
+        // the requester asked for.
         double carry = qty.toDouble();
-        if (!qtyChanged && cleanOldId.isNotEmpty) {
-          final oldItem = StockLedger.item(editPool.key, cleanOldId);
-          carry = oldItem == null ? qty.toDouble() : StockReader.qty(oldItem);
+        final oldItem = cleanOldId.isEmpty ? null : StockLedger.item(editPool.key, cleanOldId);
+        if (oldItem != null) {
+          final nowQty = StockReader.qty(oldItem);
+          carry = !qtyChanged ? nowQty : (o != null ? nowQty + (qty - o) : qty.toDouble());
           if (carry < 0) carry = 0;
         }
         if (cleanOldId.isNotEmpty) await StockActions.deleteBatch(editPool, cleanOldId);
@@ -3626,7 +3638,8 @@ class _StableRequestTabState extends State<_StableRequestTab>
   }
 
   Future<void> _handleDeleteMedicine(
-      List<Map<String, dynamic>> items, {required String branch, String? campId}) async {
+      List<Map<String, dynamic>> items,
+      {required String branch, String? campId, String requestId = '', String reason = ''}) async {
     if (items.isEmpty) return;
 
     for (final item in items) {
@@ -3650,6 +3663,11 @@ class _StableRequestTabState extends State<_StableRequestTab>
       final delPool = StockPool.of(branch, campId,
           fallbackCamp: CampSessionService.getActiveCamp(branch));
       if (delPool != null) {
+        // Units still in the batch leave as "Batch deleted" first, so reports show where they
+        // went. Only this pool's stock changes; the master proforma is never touched.
+        await StockRemoval.writeOffForDelete(delPool, id,
+            requestId: requestId.isEmpty ? 'del_$id' : requestId,
+            reason: (item['reason'] ?? reason).toString());
         await StockActions.deleteBatch(delPool, id);
         unawaited(StockLog.record({
           'id': 'log_del_${delPool.key.replaceAll('/', '_')}_$id',

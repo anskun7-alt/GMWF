@@ -245,9 +245,11 @@ class StockReader {
   /// "Infusion 100 ml") showed as an Injection in Inventory and as an Infusion on the doctor's
   /// panel, and the two spellings were two separate medicines there, so a dispense lowered one
   /// and the other kept showing the old quantity. Matching is by code only, never by name.
-  static List<Map<String, dynamic>> batches(StockPool pool) {
+  /// [includeDeleted]: reports also read deleted batches, so the units they held and their
+  /// history stay in the figures (stock audit, 2026-12-11).
+  static List<Map<String, dynamic>> batches(StockPool pool, {bool includeDeleted = false}) {
     final out = <Map<String, dynamic>>[];
-    for (final b in StockLedger.items(pool: pool.key)) {
+    for (final b in StockLedger.items(pool: pool.key, includeDeleted: includeDeleted)) {
       if (!hasUsableName(b)) continue;
       if (b['isCustomized'] != true && b['userEdited'] != true) {
         try {

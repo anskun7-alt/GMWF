@@ -29,6 +29,9 @@ class StockMonthRow {
   double adjusted = 0;
   double returned = 0;
 
+  /// Damaged / expired / lost units taken off (positive), stock audit plan part 10.
+  double removed = 0;
+
   /// Packaging needed but not in stock.
   double short = 0;
 
@@ -39,7 +42,7 @@ class StockMonthRow {
 
   StockMonthRow(this.name);
 
-  double get net => added + returned + adjusted + merged - dispensed;
+  double get net => added + returned + adjusted + merged - dispensed - removed;
 }
 
 class StockMonthBook {
@@ -89,6 +92,9 @@ class StockMonthBook {
             // shows as stock added, dispensed or corrected.
             if (isMergeMove(m)) {
               rec['merged'] = _num(rec['merged']) + m.delta;
+            } else if (m.delta < 0 && (m.ref.startsWith('removed|') || m.ref.trim().toLowerCase().startsWith('expired:'))) {
+              // Damaged / expired / lost (stock audit plan part 10): its own line, never a correction.
+              rec['removed'] = _num(rec['removed']) - m.delta;
             } else {
               rec['adjusted'] = _num(rec['adjusted']) + m.delta;
             }
@@ -179,6 +185,7 @@ class StockMonthBook {
       row.dispensed += _num(v['dispensed']);
       row.adjusted += _num(v['adjusted']);
       row.returned += _num(v['returned']);
+      row.removed += _num(v['removed']);
       row.merged += _num(v['merged']);
       row.short += _num(v['short']);
     }

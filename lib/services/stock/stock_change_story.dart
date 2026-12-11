@@ -8,6 +8,9 @@
 // on the request, not on the movement. The request is found here by batch id + the time it
 // was decided (within [matchWindow] of the movement), so nothing new is sent or stored.
 
+import 'stock_base_log.dart';
+import 'stock_delivery.dart';
+import 'stock_removal.dart';
 import 'stock_month_book.dart';
 import 'stock_movement.dart';
 
@@ -20,6 +23,7 @@ class StockChangeStory {
     this.reason = '',
     this.token = '',
     this.fromRequest = false,
+    this.delivery = '',
   });
 
   /// One plain sentence: "Added to the shelf", "Given to a patient", "Figure set by an approved edit".
@@ -40,6 +44,9 @@ class StockChangeStory {
   final String token;
 
   final bool fromRequest;
+
+  /// Delivery details of an approved addition ("From ABC Pharma, invoice 12, received by …"); '' when none.
+  final String delivery;
 
   /// How far apart the movement and the request's decision may be.
   static const Duration matchWindow = Duration(minutes: 10);
@@ -100,6 +107,7 @@ class StockChangeStory {
           add(it['oldId']);
           add(it['docId']);
           add(it['batchId']);
+          add(it['newBatchId']);
         }
       }
     }
@@ -132,6 +140,12 @@ class StockChangeStory {
   /// The approved request behind [m], when one is on this PC.
   static Map? requestFor(StockMovement m, Iterable<Map> requests) {
     if (!cameFromApproval(m)) return null;
+    // Approved additions carry their request id in the ref ("approved stock request · <id>").
+    final ref = m.ref;
+    for (final r in requests) {
+      final id = _s(r['requestId'] ?? r['id']);
+      if (id.length >= 8 && ref.contains(id)) return r;
+    }
     Map? best;
     Duration? bestGap;
     for (final r in requests) {
@@ -165,18 +179,24 @@ class StockChangeStory {
       case StockMoveKind.returned:
         return 'Returned to the shelf';
       case StockMoveKind.count:
+        if (ref.trim().toLowerCase().startsWith('expired:')) return 'Expired: written off the shelf';
         if (req != null || ref.contains('approved')) {
           return 'Figure changed by an approved edit (${m.delta >= 0 ? 'up' : 'down'})';
         }
         if (ref.contains('check')) return 'Corrected by the automatic stock check';
         return 'Shelf counted: figure set to the count (${m.delta >= 0 ? 'up' : 'down'})';
       case StockMoveKind.adjust:
+        if (StockRemoval.isRemoval(m)) return 'Removed from stock: ${StockRemoval.noteForRef(m.ref)}';
         return m.delta >= 0 ? 'Corrected up' : 'Corrected down';
     }
   }
 
   /// The story of one movement.
   static StockChangeStory of(StockMovement m, Iterable<Map> requests) {
+    // A figure change with no stock entry (StockBaseLog): never a request; says where from.
+    if (StockBaseLog.isBaseChange(m)) {
+      return StockChangeStory(what: StockBaseLog.describeRef(m.ref), doneBy: m.by);
+    }
     final req = requestFor(m, requests);
     final token = m.kind == StockMoveKind.dispense ? m.ref.split('|').first.trim() : '';
     if (req == null) {
@@ -197,6 +217,7 @@ class StockChangeStory {
       approvedBy: approved.isNotEmpty ? approved : m.by,
       reason: _s(req['reason']).isNotEmpty ? _s(req['reason']) : _s(req['notes']),
       fromRequest: true,
+      delivery: StockDelivery.ofRequest(req)?.describe() ?? '',
     );
   }
 

@@ -12,6 +12,7 @@
 // Colours come from context.comfort only.
 
 import 'package:gmwf/utils/quiet_log.dart';
+import 'package:gmwf/utils/dispose_after_close.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf/widgets/gmwf_loading.dart';
@@ -1909,8 +1910,7 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
         },
       ),
     ).whenComplete(() {
-      minCtrl.dispose();
-      maxCtrl.dispose();
+      disposeAfterClose([minCtrl, maxCtrl]);
     });
   }
 

@@ -10,6 +10,7 @@
 // the other branches. Hiding never deletes stock or history.
 
 import 'package:gmwf/utils/quiet_log.dart';
+import 'package:gmwf/utils/dispose_after_close.dart';
 import 'package:gmwf/widgets/gmwf_dialog.dart';
 import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:gmwf/design/components/app_toast.dart' as toast; // the app's notification host
@@ -17,7 +18,9 @@ import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 import 'package:intl/intl.dart';
 
+import '../../../services/branch_desk_settings.dart';
 import '../../../services/branch_directory.dart';
+import '../../../services/camp_session_service.dart';
 import '../../../services/local_storage_service.dart';
 import '../../../services/master_proforma_service.dart';
 import '../../../services/stock/proforma_branch_access.dart';
@@ -66,7 +69,7 @@ class _ProformaAccessPageState extends State<ProformaAccessPage> {
     _hq = ProformaBranchAccess.isHqLevel(_role);
     _ownBranch = ProformaBranchAccess.branchKey(LocalStorageService.getActiveUserBranchId()) ??
         ProformaBranchAccess.branchKey(widget.branchId);
-    final focus = widget.focusBranch ? ProformaBranchAccess.branchKey(widget.branchId) : null;
+    final focus = widget.focusBranch ? ProformaBranchAccess.placeKey(widget.branchId) : null;
     if (focus != null) {
       _tab = 1;
       _branchView = focus;
@@ -84,10 +87,39 @@ class _ProformaAccessPageState extends State<ProformaAccessPage> {
 
   void _reload() {
     if (!mounted) return;
-    final branches = BranchDirectory.list();
+    // A branch whose camps are run separately (Branches management) gets one column per
+    // camp ("Karachi · Haji Camp"), each with its own show / hide list.
+    final branches = <Map<String, String>>[];
+    for (final b in BranchDirectory.list()) {
+      final id = b['id'] ?? '';
+      final camps = BranchDeskSettings.campsAreSeparate(id)
+          ? [for (final p in StockPool.allFor(id)) if (p.camp != null) p.camp!]
+          : const <String>[];
+      if (camps.isEmpty) {
+        branches.add(b);
+        continue;
+      }
+      for (final c in camps) {
+        branches.add({
+          'id': ProformaBranchAccess.placeKey(id, camp: c) ?? id,
+          'name': '${b['name'] ?? id} · ${CampSessionService.getCampLabel(c, id)}',
+        });
+      }
+    }
     final first = ProformaBranchAccess.branchKey(widget.branchId) ?? _ownBranch;
     if (first != null) {
-      branches.sort((a, b) => a['id'] == first ? -1 : (b['id'] == first ? 1 : 0));
+      bool firstOf(Map<String, String> m) => ProformaBranchAccess.branchKey(m['id']) == first;
+      branches.sort((a, b) => firstOf(a) == firstOf(b) ? 0 : (firstOf(a) ? -1 : 1));
+    }
+    // Opened for a branch whose camps are now separate: start on its first camp.
+    if (_branchView != 'all' && !branches.any((b) => b['id'] == _branchView)) {
+      final camp = branches.where((b) => (b['id'] ?? '').startsWith('$_branchView${ProformaBranchAccess.campSep}'));
+      if (camp.isNotEmpty) {
+        _branchView = camp.first['id']!;
+      } else if (_branchView.contains(ProformaBranchAccess.campSep)) {
+        // A camp column, and the camps are run together again: the branch's own column.
+        _branchView = ProformaBranchAccess.branchKey(_branchView) ?? 'all';
+      }
     }
     // One row per barcode (the catalogue keeps one row per barcode already).
     final seen = <String>{};
@@ -160,7 +192,8 @@ class _ProformaAccessPageState extends State<ProformaAccessPage> {
       if (_type != 'All' && (m['type'] ?? '') != _type) return false;
       final code = m['_code'] as String;
       if (_view != 'all') {
-        final hiddenAnywhere = _branches.any((b) => ProformaBranchAccess.isHidden(b['id'], code));
+        // Follows the Branch filter: with one branch picked, "hidden" means hidden THERE.
+        final hiddenAnywhere = _shownBranches.any((b) => ProformaBranchAccess.isHidden(b['id'], code));
         if (_view == 'hidden' && !hiddenAnywhere) return false;
         if (_view == 'everywhere' && hiddenAnywhere) return false;
       }
@@ -339,7 +372,9 @@ class _ProformaAccessPageState extends State<ProformaAccessPage> {
             label: 'Show',
             value: _view,
             width: 190,
-            options: const {'all': 'All medicines', 'hidden': 'Hidden somewhere', 'everywhere': 'Shown everywhere'},
+            options: _branchView == 'all'
+                ? const {'all': 'All medicines', 'hidden': 'Hidden somewhere', 'everywhere': 'Shown everywhere'}
+                : const {'all': 'All medicines', 'hidden': 'Hidden here', 'everywhere': 'Shown here'},
             onChanged: (v) => setState(() => _view = v),
           ),
           OfficeErpFilter<String>(
@@ -432,7 +467,7 @@ class _ProformaAccessPageState extends State<ProformaAccessPage> {
       },
     );
     final why = reason.text.trim();
-    reason.dispose();
+    disposeAfterClose([reason]);
     if (ok != true || picked.isEmpty) return;
     var n = 0;
     try {
@@ -696,7 +731,7 @@ class _ProformaAccessPageState extends State<ProformaAccessPage> {
       },
     );
     final why = reason.text.trim();
-    reason.dispose();
+    disposeAfterClose([reason]);
     if (ok != true || picked.isEmpty) return;
     await _setType(type, picked, show, reason: why);
   }
@@ -761,7 +796,9 @@ class _ProformaAccessPageState extends State<ProformaAccessPage> {
     final cell = ProformaBranchAccess.cell(b['id']!, code);
     final stock = _stockIn(b['id']!, code);
     final can = _canChange(b['id']!);
-    final last = cell == null ? 'Never changed' : '${cell['hidden'] == true ? 'Hidden' : 'Shown'} by ${cell['by'] ?? '?'} · ${_when(cell['at'])}';
+    final last = cell == null
+        ? (ProformaBranchAccess.hiddenByDefault(b['id'], code) ? 'Hidden by default (added for another branch)' : 'Never changed')
+        : '${cell['hidden'] == true ? 'Hidden' : 'Shown'} by ${cell['by'] ?? '?'} · ${_when(cell['at'])}';
     return Container(
       margin: const EdgeInsets.only(bottom: Gsp.sp2),
       padding: const EdgeInsets.fromLTRB(Gsp.sp3, Gsp.sp2, Gsp.sp1, Gsp.sp2),
@@ -843,7 +880,7 @@ class _ProformaAccessPageState extends State<ProformaAccessPage> {
         ),
       );
       final text = note.text.trim();
-      note.dispose();
+      disposeAfterClose([note]);
       if (ok != true) return;
       await ProformaBranchAccess.decideRequest(id: r['id'].toString(), approve: approve, by: _me, note: text);
       if (!mounted) return;

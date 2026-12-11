@@ -8,6 +8,8 @@ import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:gmwf/pages/dispensary/widgets/expiry_month_picker.dart';
 import 'package:gmwf/pages/dispensary/widgets/batch_tools_dialogs.dart';
+import 'package:gmwf/pages/dispensary/widgets/remove_stock_dialog.dart';
+import 'package:gmwf/widgets/gmwf_notify.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -42,6 +44,7 @@ import 'package:gmwf/widgets/app_back_button.dart';
 import 'package:gmwf/widgets/camp_selector_chip.dart';
 import 'package:gmwf/services/cloud_messaging_service.dart';
 import 'package:gmwf/widgets/app_feedback.dart';
+import 'package:gmwf/pages/dispensary/widgets/delivery_details_dialog.dart';
 import 'package:gmwf/pages/dispensary/widgets/medicine_icon_badge.dart';
 import 'package:gmwf/pages/dispensary/widgets/stock_kpi_tile.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' show GIcons;
@@ -1007,7 +1010,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
 
       for (final item in localItems) {
         // HQ hid this medicine for the branch (Proforma per branch): stock is kept, not listed.
-        if (ProformaBranchAccess.isItemHidden(_effectiveBranchId, item)) continue;
+        if (ProformaBranchAccess.isItemHidden(_effectiveBranchId, item, camp: (item['campId'] ?? item['dispensaryId'])?.toString())) continue;
         processItem(item);
       }
 
@@ -3881,11 +3884,17 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
         final barcode = (med['barcode'] ?? med['rollNo'] ?? '').toString();
         final itemCode = (med['itemCode'] ?? med['code'] ?? '').toString();
         final packBarcode = (med['packBarcode'] ?? '').toString();
+        // Delivery details for every addition (stock audit plan part 2).
+        if (!mounted) return;
+        final answer = await askDeliveryDetails(context, what: '+$qty ${_shownName(med)} at $campLabel');
+        if (answer == null) return;
         await StockAddApproval.sendRequest(
           pool: pool,
           branchId: _effectiveBranchId,
           month: _bookMonth,
           source: 'Update Stock',
+          delivery: answer.delivery,
+          deliveryPhoto: answer.photo,
           lines: [
             StockAddLine(
               name: medName,
@@ -4112,6 +4121,20 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (sheetCtx) => _EditRequestSheet(
+        onRemove: mergePool == null
+            ? null
+            : () async {
+                final live = BatchTools.liveBatches(
+                    mergePool, [for (final b in batches) (b['_docId'] ?? b['id'] ?? '').toString()]);
+                if (live.isEmpty) return;
+                final sent = await showRemoveStockDialog(context,
+                    pool: mergePool, batches: live, branchId: _effectiveBranchId);
+                if (sent != null && mounted) {
+                  GmwfNotify.done(context, 'Sent for approval',
+                      detail: 'Nothing leaves the stock until someone else approves it.');
+                  _loadAllMedicines();
+                }
+              },
         onMerge: mergeable.length < 2
             ? null
             : () async {
@@ -4586,10 +4609,13 @@ class _EditRequestSheet extends StatefulWidget {
   final Future<bool> Function(Map<String, dynamic> batch, String reason)? onDelete;
   /// Opens "Merge batches" for this medicine (only offered when it has several batches).
   final VoidCallback? onMerge;
+  /// Opens "Remove from stock" (damaged / expired / lost, with approval) for this medicine.
+  final VoidCallback? onRemove;
 
   const _EditRequestSheet({
     this.onDelete,
     this.onMerge,
+    this.onRemove,
     required this.branchId,
     required this.medicine,
     required this.batches,
@@ -4696,6 +4722,23 @@ class _EditRequestSheetState extends State<_EditRequestSheet> {
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
+    // Stock audit (user, 2026-12-11): damaged / expired / lost stock never leaves as an edit;
+    // it goes through "Remove from stock" (reason, who found it, approval, in every report).
+    final newQty = int.tryParse(_qtyCtrl.text.trim());
+    final oldQty = StockReader.qty(_batch).toInt();
+    if (newQty != null && newQty < oldQty && looksLikeRemoval(_reasonCtrl.text)) {
+      final go = await confirmGmwf(context,
+          title: 'Use "Remove from stock"',
+          message: 'Damaged, expired or lost medicine is taken off through "Remove from stock", so '
+              'the reason, who found it and who approved it show in every report. '
+              'An edit would show it only as a correction.',
+          confirmLabel: 'Remove from stock');
+      if (go && mounted && widget.onRemove != null) {
+        Navigator.pop(context);
+        widget.onRemove!();
+      }
+      return;
+    }
     setState(() => _submitting = true);
 
     {
@@ -4798,8 +4841,14 @@ class _EditRequestSheetState extends State<_EditRequestSheet> {
     'Wrong expiry',
     'Wrong quantity',
     'Counted again',
-    'Damaged',
+    'Entered twice',
   ];
+
+  /// A reason that means stock was lost, not miscounted (then "Remove from stock" is used).
+  static bool looksLikeRemoval(String reason) =>
+      RegExp(r'damag|expir|lost|broke|stolen|spoil|leak|missing|kharab|toot', caseSensitive: false)
+          .hasMatch(reason) &&
+      !RegExp(r'wrong expiry', caseSensitive: false).hasMatch(reason);
 
   Future<void> _pickExpiry() async {
     // Month and year only (user, 2026-12-07); the answer is the stored form 01-MM-yyyy.
@@ -5096,6 +5145,30 @@ class _EditRequestSheetState extends State<_EditRequestSheet> {
                 ),
               ),
             ),
+            if (widget.onRemove != null) ...[
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                height: 42,
+                child: OutlinedButton.icon(
+                  key: const ValueKey('edit-sheet-remove'),
+                  onPressed: _submitting
+                      ? null
+                      : () {
+                          Navigator.pop(context);
+                          widget.onRemove!();
+                        },
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: c.danger,
+                    side: BorderSide(color: c.danger.withValues(alpha: 0.5)),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  icon: const Icon(GIcons.warning, size: 18),
+                  label: const Text('Damaged, expired or lost? Remove from stock',
+                      maxLines: 1, overflow: TextOverflow.ellipsis),
+                ),
+              ),
+            ],
             if (widget.onDelete != null) ...[
               const SizedBox(height: 6),
               Center(

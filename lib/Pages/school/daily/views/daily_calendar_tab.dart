@@ -6,6 +6,7 @@
 // leave on/off). Teachers can view; Principal / School Admin can change.
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/utils/dispose_after_close.dart';
 import 'package:gmwf/widgets/gmwf_dialog.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf/widgets/gmwf_select.dart';
@@ -244,7 +245,7 @@ class _HolidaysCard extends StatelessWidget {
         );
       }),
     );
-    name.dispose();
+    disposeAfterClose([name]);
   }
 
   @override
@@ -333,7 +334,7 @@ class _PtmCard extends StatelessWidget {
       ),
     );
     final why = reason.text;
-    reason.dispose();
+    disposeAfterClose([reason]);
     if (ok != true || !context.mounted) return;
     await _run(context, () => SchoolDailyService.schedulePtm(branchId: ctx.branchId, date: picked, editorName: ctx.editorName, reason: why),
         'PTM moved to ${dailyDayLabel(picked)}');

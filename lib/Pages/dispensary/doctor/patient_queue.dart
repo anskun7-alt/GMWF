@@ -1,6 +1,7 @@
 // lib/pages/dispensary/doctor/patient_queue.dart
 
 import 'package:gmwf/utils/quiet_log.dart';
+import 'package:gmwf/utils/dispose_after_close.dart';
 import 'package:gmwf/services/master_proforma_service.dart';
 import 'package:gmwf/services/cloud/cloud_db.dart';
 import 'package:gmwf/services/cloud/lan_firestore_gate.dart';
@@ -1620,11 +1621,7 @@ class _PatientQueueState extends State<PatientQueue> {
       ),
     );
 
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      nameCtrl.dispose();
-      timingCtrl.dispose();
-      qtyCtrl.dispose();
-    });
+    disposeAfterClose([nameCtrl, timingCtrl, qtyCtrl]);
     return result;
   }
 

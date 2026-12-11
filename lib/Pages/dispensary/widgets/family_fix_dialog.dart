@@ -1,19 +1,27 @@
 // lib/pages/dispensary/widgets/family_fix_dialog.dart
 //
-// "Fix family" window (user, 2026-12-09). Opened from the token screen for the selected
-// patient's CNIC: lists everyone stored on that CNIC, says what looks wrong, and lets the
-// receptionist decide who holds the CNIC, who is a child, names / dates of birth / ages /
-// genders, who is removed from the family, and add the CNIC holder when there is none.
+// "Fix family" window (user, 2026-12-09; redesigned 2026-12-11: "needs better design and
+// visuals" + "needs to know about the other patients as well"). Opened from the token
+// screen for the selected patient's CNIC:
+//   • a family tree at the top that follows every choice (who holds the CNIC, children,
+//     removed);
+//   • one card per person stored on the CNIC: role switch (Holds the CNIC / Child), visits
+//     on this PC and the last one, what is odd about the record, name / gender / born / age;
+//   • "Others linked to this CNIC": names on this PC's tokens with no record (one tap adds
+//     them), deleted records (restored from Patients), and records under another CNIC with a
+//     member's phone (possible double entry; Patients › Merge).
 // Sends ONE `family_fix` request; nothing changes until it is approved (FamilyFix.apply).
 
 import 'package:flutter/material.dart';
 import 'package:gmwf/design/components/app_toast.dart';
+import 'package:gmwf/utils/dispose_after_close.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast, GToastKind;
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:intl/intl.dart';
 
 import '../../../services/family_fix.dart';
 import '../../../services/family_name_rules.dart';
+import '../../../services/family_related.dart';
 import '../../../services/local_storage_service.dart';
 import '../../../services/patient_record_rules.dart';
 import '../../../widgets/gmwf_dialog.dart';
@@ -31,9 +39,24 @@ Future<bool> showFamilyFixDialog(BuildContext context, {required String cnic, re
   final sent = await showDialog<bool>(
     context: context,
     barrierDismissible: false,
-    builder: (_) => _FamilyFixDialog(cnic: cnic, branchId: branchId),
+    builder: (_) => FamilyFixDialog(cnic: cnic, branchId: branchId),
   );
   return sent == true;
+}
+
+String _dmy(DateTime d) => DateFormat('dd-MM-yyyy').format(d);
+
+String _initials(String name) {
+  final parts = name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+  if (parts.isEmpty) return '?';
+  final a = parts.first.characters.first;
+  final b = parts.length > 1 ? parts.last.characters.first : '';
+  return (a + b).toUpperCase();
+}
+
+String _genderText(String g) {
+  final l = g.toLowerCase();
+  return l.startsWith('f') ? 'Female' : (l.startsWith('m') ? 'Male' : '');
 }
 
 class _Row {
@@ -47,46 +70,67 @@ class _Row {
   final int? storedAge;
   final bool isOldKey;
 
-  void dispose() {
-    nameCtrl.dispose();
-    ageCtrl.dispose();
-  }
+  /// Set when the row was added from "Others linked to this CNIC".
+  String fromRelated = '';
 }
 
-class _FamilyFixDialog extends StatefulWidget {
-  const _FamilyFixDialog({required this.cnic, required this.branchId});
+class FamilyFixDialog extends StatefulWidget {
+  const FamilyFixDialog({
+    super.key,
+    required this.cnic,
+    required this.branchId,
+    this.members,
+    this.tokens,
+    this.patients,
+  });
 
   final String cnic;
   final String branchId;
 
+  /// Tests: the records / tokens instead of the Hive boxes.
+  final Map<String, Map<String, dynamic>>? members;
+  final Iterable<MapEntry<dynamic, dynamic>>? tokens;
+  final Iterable<MapEntry<dynamic, dynamic>>? patients;
+
   @override
-  State<_FamilyFixDialog> createState() => _FamilyFixDialogState();
+  State<FamilyFixDialog> createState() => _FamilyFixDialogState();
 }
 
-class _FamilyFixDialogState extends State<_FamilyFixDialog> {
+class _FamilyFixDialogState extends State<FamilyFixDialog> {
   final _rows = <_Row>[];
   final _reason = TextEditingController();
   final _originals = <String, Map<String, dynamic>>{};
+  Map<String, Map<String, dynamic>> _members = const {};
   List<String> _problems = const [];
   String? _error;
   bool _busy = false;
+  FamilyRelatedResult? _related;
 
   String get _dashed => PatientRecordRules.dashedCnic(widget.cnic);
+
+  bool get _hasHolder => _rows.any((r) => r.member.isHolder && r.member.action != FamilyFixAction.remove);
+
+  /// A holder with a name (the empty "CNIC holder (new)" row offered when none is stored
+  /// does not count: a name from the tokens fills it).
+  bool get _hasNamedHolder => _rows.any((r) =>
+      r.member.isHolder && r.member.action != FamilyFixAction.remove && r.nameCtrl.text.trim().isNotEmpty);
 
   @override
   void initState() {
     super.initState();
-    final members = Hive.isBoxOpen(LocalStorageService.patientsBox)
-        ? FamilyFix.membersOf(Hive.box(LocalStorageService.patientsBox).toMap().entries, widget.cnic)
-        : <String, Map<String, dynamic>>{};
-    _problems = FamilyFix.problems(members);
+    final patientsOpen = Hive.isBoxOpen(LocalStorageService.patientsBox);
+    final patientEntries = widget.patients ??
+        (patientsOpen ? Hive.box(LocalStorageService.patientsBox).toMap().entries : const <MapEntry<dynamic, dynamic>>[]);
+    _members = widget.members ?? FamilyFix.membersOf(patientEntries, widget.cnic);
+    _problems = FamilyFix.problems(_members);
     // The CNIC holder first, then children oldest first.
-    final entries = members.entries.toList()
+    final entries = _members.entries.toList()
       ..sort((a, b) {
         final ca = FamilyNameRules.isChild(a.value), cb = FamilyNameRules.isChild(b.value);
         if (ca != cb) return ca ? 1 : -1;
         return FamilyNameRules.ageInYears(b.value).compareTo(FamilyNameRules.ageInYears(a.value));
       });
+    final adults = _members.values.where((m) => !FamilyNameRules.isChild(m)).toList();
     var holderPicked = false;
     for (final e in entries) {
       final p = e.value;
@@ -94,16 +138,14 @@ class _FamilyFixDialogState extends State<_FamilyFixDialog> {
       final age = FamilyNameRules.ageInYears(p);
       final isAdult = !FamilyNameRules.isChild(p);
       // Pre-pick the holder only when exactly one adult aged 18+ is stored.
-      final adults = members.values.where((m) => !FamilyNameRules.isChild(m)).toList();
       final pick = !holderPicked && isAdult && adults.length == 1 && (age == 0 || age >= 18);
       if (pick) holderPicked = true;
-      final gender = (p['gender'] ?? p['patientGender'] ?? '').toString();
       _rows.add(_Row(
         FamilyFixMember(
           recordKey: e.key,
           isHolder: pick,
           name: FamilyNameRules.nameOf(p),
-          gender: gender.toLowerCase().startsWith('f') ? 'Female' : (gender.toLowerCase().startsWith('m') ? 'Male' : ''),
+          gender: _genderText((p['gender'] ?? p['patientGender'] ?? '').toString()),
           dob: DateTime.tryParse((p['dob'] ?? p['dateOfBirth'] ?? '').toString()),
           age: age > 0 ? age : null,
           phone: (p['phone'] ?? '').toString(),
@@ -114,23 +156,58 @@ class _FamilyFixDialogState extends State<_FamilyFixDialog> {
         isOldKey: !e.key.contains('_child_') && e.key.replaceAll(RegExp(r'\D'), '').length != 13,
       ));
     }
-    if (!_rows.any((r) => r.member.isHolder) && !_rows.any((r) => !FamilyNameRules.isChild(_originals[r.member.recordKey] ?? const {}))) {
+    if (!_rows.any((r) => r.member.isHolder) && adults.isEmpty) {
       // No adult stored at all: offer an empty CNIC-holder row to fill in.
       _addPerson(holder: true, notify: false);
+    }
+    _loadRelated(patientEntries);
+  }
+
+  Future<void> _loadRelated(Iterable<MapEntry<dynamic, dynamic>> patientEntries) async {
+    try {
+      final tokens = widget.tokens ??
+          (Hive.isBoxOpen(LocalStorageService.entriesBox)
+              ? Hive.box(LocalStorageService.entriesBox).toMap().entries
+              : const <MapEntry<dynamic, dynamic>>[]);
+      final r = await FamilyRelated.find(cnic: widget.cnic, members: _members, patients: patientEntries, tokens: tokens);
+      if (mounted) setState(() => _related = r);
+    } catch (_) {
+      if (mounted) setState(() => _related = FamilyRelatedResult(const [], const {}));
     }
   }
 
   @override
   void dispose() {
-    for (final r in _rows) {
-      r.dispose();
-    }
-    _reason.dispose();
+    disposeAfterClose([
+      for (final r in _rows) ...[r.nameCtrl, r.ageCtrl],
+      _reason,
+    ]);
     super.dispose();
   }
 
-  void _addPerson({bool holder = false, bool notify = true}) {
-    final row = _Row(FamilyFixMember(action: FamilyFixAction.add, isHolder: holder));
+  void _addPerson({bool holder = false, bool notify = true, FamilyRelatedPerson? from}) {
+    // Fill the empty CNIC-holder row rather than adding a second one.
+    final empty = holder && from != null
+        ? _rows.where((r) => r.member.action == FamilyFixAction.add && r.member.isHolder && r.nameCtrl.text.trim().isEmpty).firstOrNull
+        : null;
+    if (empty != null) {
+      empty.nameCtrl.text = from!.name;
+      empty.member.gender = _genderText(from.gender);
+      empty.member.phone = from.phone;
+      if (from.age != null) empty.ageCtrl.text = '${from.age}';
+      empty.fromRelated = FamilyNameRules.nameKey(from.name);
+      if (notify) setState(() {});
+      return;
+    }
+    final row = _Row(FamilyFixMember(
+      action: FamilyFixAction.add,
+      isHolder: holder,
+      name: from?.name ?? '',
+      gender: _genderText(from?.gender ?? ''),
+      age: from?.age,
+      phone: from?.phone ?? '',
+    ));
+    if (from != null) row.fromRelated = FamilyNameRules.nameKey(from.name);
     if (holder) {
       for (final r in _rows) {
         r.member.isHolder = false;
@@ -140,10 +217,14 @@ class _FamilyFixDialogState extends State<_FamilyFixDialog> {
     if (notify) setState(() {});
   }
 
-  void _setHolder(_Row row) {
+  void _setHolder(_Row row, bool holder) {
     setState(() {
       for (final r in _rows) {
-        r.member.isHolder = identical(r, row);
+        if (identical(r, row)) {
+          r.member.isHolder = holder;
+        } else if (holder) {
+          r.member.isHolder = false;
+        }
       }
     });
   }
@@ -212,15 +293,18 @@ class _FamilyFixDialogState extends State<_FamilyFixDialog> {
     });
   }
 
+  // ── Build ──────────────────────────────────────────────────────────────────
+
   @override
   Widget build(BuildContext context) {
     final c = context.comfort;
+    final narrow = MediaQuery.sizeOf(context).width < 600;
     return GmwfDialog(
       icon: GIcons.guardian,
       title: 'Fix family',
       subtitle: 'CNIC $_dashed · nothing changes until it is approved',
-      maxWidth: 860,
-      maxHeight: 760,
+      maxWidth: 900,
+      maxHeight: 820,
       actions: [
         TextButton(onPressed: _busy ? null : () => Navigator.of(context).pop(false), child: const Text('Cancel')),
         GmwfPrimaryButton(
@@ -233,23 +317,28 @@ class _FamilyFixDialogState extends State<_FamilyFixDialog> {
       ],
       body: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (_problems.isNotEmpty)
-          _note(c, c.warning, GIcons.warning, 'What looks wrong', _problems),
-        if (_problems.isEmpty)
+          _note(c, c.warning, GIcons.warning, 'What looks wrong', _problems)
+        else
           _note(c, c.info, GIcons.info, 'How to use', const [
             'Pick who holds this CNIC (the adult). Everyone else is a child of that adult.',
-            'Correct names, date of birth or age, and gender. Tick "Remove" for a person who is not part of this family or is entered twice.',
+            'Correct names, date of birth or age, and gender. Remove a person who is not part of this family or is entered twice.',
           ]),
         const SizedBox(height: Gsp.sp3),
-        for (final r in _rows) _personCard(c, r),
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: TextButton.icon(
-            onPressed: _busy ? null : () => _addPerson(holder: !_rows.any((r) => r.member.isHolder && r.member.action != FamilyFixAction.remove)),
-            icon: const Icon(GIcons.add, size: 18),
-            label: Text(_rows.any((r) => r.member.isHolder && r.member.action != FamilyFixAction.remove) ? 'Add a child' : 'Add the CNIC holder'),
-          ),
-        ),
+        _tree(c),
+        const SizedBox(height: Gsp.sp4),
+        _sectionHead(c, GIcons.users, 'People on this CNIC', '${_rows.length}'),
         const SizedBox(height: Gsp.sp2),
+        for (final r in _rows) _personCard(c, r, narrow),
+        Wrap(spacing: Gsp.sp2, children: [
+          TextButton.icon(
+            onPressed: _busy ? null : () => _addPerson(holder: !_hasHolder),
+            icon: const Icon(GIcons.add, size: 18),
+            label: Text(_hasHolder ? 'Add a child' : 'Add the CNIC holder'),
+          ),
+        ]),
+        const SizedBox(height: Gsp.sp3),
+        _relatedSection(c, narrow),
+        const SizedBox(height: Gsp.sp4),
         TextField(
           controller: _reason,
           maxLines: 2,
@@ -267,132 +356,435 @@ class _FamilyFixDialogState extends State<_FamilyFixDialog> {
     );
   }
 
+  Widget _sectionHead(GComfortColors c, IconData icon, String title, String count, {String? hint}) => Row(children: [
+        Container(
+          width: 28,
+          height: 28,
+          decoration: BoxDecoration(color: c.brand.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(8)),
+          child: Icon(icon, size: 16, color: c.brand),
+        ),
+        const SizedBox(width: Gsp.sp2),
+        Text(title, style: GText.body1Bold(c.textPrimary)),
+        const SizedBox(width: 6),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+          decoration: BoxDecoration(color: c.surfaceSunken, borderRadius: BorderRadius.circular(10)),
+          child: Text(count, style: GText.caption(c.textSecondary)),
+        ),
+        if (hint != null) ...[
+          const SizedBox(width: Gsp.sp2),
+          Flexible(child: Text(hint, style: GText.caption(c.textMuted), overflow: TextOverflow.ellipsis)),
+        ],
+      ]);
+
   Widget _note(GComfortColors c, Color tone, IconData icon, String title, List<String> lines) => Container(
         padding: const EdgeInsets.all(Gsp.sp3),
         decoration: BoxDecoration(
           color: tone.withValues(alpha: 0.08),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: tone.withValues(alpha: 0.35)),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: tone.withValues(alpha: 0.30)),
         ),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Icon(icon, size: 18, color: tone),
-          const SizedBox(width: Gsp.sp2),
+          Container(
+            width: 30,
+            height: 30,
+            decoration: BoxDecoration(color: tone.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(8)),
+            child: Icon(icon, size: 17, color: tone),
+          ),
+          const SizedBox(width: Gsp.sp3),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(title, style: GText.body2Bold(c.textPrimary)),
-              for (final l in lines) Text('• $l', style: GText.caption(c.textSecondary)),
+              const SizedBox(height: 2),
+              for (final l in lines)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(l, style: GText.caption(c.textSecondary)),
+                ),
             ]),
           ),
         ]),
       );
 
-  Widget _personCard(GComfortColors c, _Row r) {
-    final m = r.member;
-    final removed = m.action == FamilyFixAction.remove;
-    final added = m.action == FamilyFixAction.add;
-    final role = removed ? 'Removed from the family' : (m.isHolder ? 'CNIC holder (adult)' : 'Child of the CNIC holder');
-    final tone = removed ? c.danger : (m.isHolder ? c.brand : c.textSecondary);
-    return Container(
-      margin: const EdgeInsets.only(bottom: Gsp.sp2),
-      padding: const EdgeInsets.all(Gsp.sp3),
-      decoration: BoxDecoration(
-        color: removed ? c.danger.withValues(alpha: 0.05) : c.surface,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: m.isHolder && !removed ? c.brand : c.border, width: m.isHolder && !removed ? 1.6 : 1),
-      ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          ChoiceChip(
-            label: const Text('Holds the CNIC'),
-            selected: m.isHolder && !removed,
-            avatar: Icon(GIcons.guardian, size: 16, color: m.isHolder && !removed ? c.onBrand : c.brand),
-            selectedColor: c.brand,
-            labelStyle: GText.caption(m.isHolder && !removed ? c.onBrand : c.brand),
-            onSelected: removed || _busy ? null : (_) => _setHolder(r),
+  // ── Family tree ────────────────────────────────────────────────────────────
+
+  Widget _avatar(GComfortColors c, String name, Color tone, {double size = 40, IconData? badge}) => SizedBox(
+        width: size + 6,
+        height: size + 6,
+        child: Stack(clipBehavior: Clip.none, children: [
+          Container(
+            width: size,
+            height: size,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: tone.withValues(alpha: 0.14),
+              shape: BoxShape.circle,
+              border: Border.all(color: tone.withValues(alpha: 0.55), width: 1.5),
+            ),
+            child: Text(_initials(name), style: TextStyle(fontSize: size * 0.34, fontWeight: FontWeight.w700, color: tone)),
           ),
-          const SizedBox(width: Gsp.sp2),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(added ? 'New person' : (m.originalName.isEmpty ? 'No name saved' : m.originalName), style: GText.body2Bold(c.textPrimary)),
-              Text(
-                [
-                  role,
-                  if (r.storedAge != null) 'saved age ${r.storedAge}',
-                  if (r.isOldKey) 'saved under an old token number',
-                  if (m.aliasKeys.isNotEmpty) 'stored ${m.aliasKeys.length + 1} times',
-                ].join(' · '),
-                style: GText.caption(tone),
+          if (badge != null)
+            PositionedDirectional(
+              end: 0,
+              bottom: 0,
+              child: Container(
+                padding: const EdgeInsets.all(2),
+                decoration: BoxDecoration(color: tone, shape: BoxShape.circle),
+                child: Icon(badge, size: size * 0.30, color: Colors.white),
               ),
-            ]),
-          ),
-          if (!added)
-            FilterChip(
-              label: const Text('Remove'),
-              selected: removed,
-              avatar: Icon(GIcons.delete, size: 16, color: removed ? c.onBrand : c.danger),
-              selectedColor: c.danger,
-              labelStyle: GText.caption(removed ? c.onBrand : c.danger),
-              onSelected: _busy
-                  ? null
-                  : (v) => setState(() {
-                        m.action = v ? FamilyFixAction.remove : FamilyFixAction.keep;
-                        if (v) m.isHolder = false;
-                      }),
-            )
-          else
-            TextButton.icon(
-              onPressed: _busy
-                  ? null
-                  : () => setState(() {
-                        _rows.remove(r);
-                        r.dispose();
-                      }),
-              icon: const Icon(GIcons.close, size: 16),
-              label: const Text('Drop'),
             ),
         ]),
-        if (!removed) ...[
+      );
+
+  Widget _tree(GComfortColors c) {
+    String nameOf(_Row r) => r.nameCtrl.text.trim().isEmpty ? 'No name yet' : r.nameCtrl.text.trim();
+    final holder = _rows.where((r) => r.member.isHolder && r.member.action != FamilyFixAction.remove).firstOrNull;
+    final children = _rows.where((r) => !r.member.isHolder && r.member.action != FamilyFixAction.remove).toList();
+    final removed = _rows.where((r) => r.member.action == FamilyFixAction.remove).toList();
+
+    Widget node(_Row? r, {required String label, required Color tone, IconData? badge}) => SizedBox(
+          width: 104,
+          child: Column(children: [
+            _avatar(c, r == null ? '?' : nameOf(r), tone, size: 42, badge: badge),
+            const SizedBox(height: 4),
+            Text(r == null ? 'Not picked' : nameOf(r),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: GText.caption(c.textPrimary).copyWith(fontWeight: FontWeight.w600)),
+            Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.caption(tone)),
+          ]),
+        );
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(Gsp.sp3, Gsp.sp3, Gsp.sp3, Gsp.sp2),
+      decoration: BoxDecoration(
+        color: c.surfaceSunken,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: c.border),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('After approval', style: GText.caption(c.textMuted).copyWith(fontWeight: FontWeight.w700, letterSpacing: 0.3)),
+        const SizedBox(height: Gsp.sp2),
+        Center(
+          child: node(holder,
+              label: holder == null ? 'Pick the CNIC holder' : 'Holds the CNIC',
+              tone: holder == null ? c.warning : c.brand,
+              badge: holder == null ? null : GIcons.crown),
+        ),
+        if (children.isNotEmpty) ...[
+          Center(child: Container(width: 2, height: 12, color: c.border)),
+          Center(
+            child: Container(
+              height: 2,
+              width: (children.length * 112.0 - 112).clamp(0, 600).toDouble(),
+              color: c.border,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Center(
+            child: Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [
+              for (final r in children)
+                node(r,
+                    label: [
+                      'Child',
+                      if (int.tryParse(r.ageCtrl.text.trim()) != null) '${r.ageCtrl.text.trim()} yrs',
+                    ].join(' · '),
+                    tone: c.info),
+            ]),
+          ),
+        ],
+        if (removed.isNotEmpty) ...[
           const SizedBox(height: Gsp.sp2),
-          Wrap(spacing: Gsp.sp2, runSpacing: Gsp.sp2, crossAxisAlignment: WrapCrossAlignment.center, children: [
-            SizedBox(
-              width: 240,
-              child: TextField(
-                controller: r.nameCtrl,
-                enabled: !_busy,
-                decoration: const InputDecoration(labelText: 'Name', isDense: true, border: OutlineInputBorder()),
+          Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            Text('Removed:', style: GText.caption(c.danger)),
+            for (final r in removed)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(color: c.danger.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(10)),
+                child: Text(
+                  r.member.originalName.isEmpty ? nameOf(r) : r.member.originalName,
+                  style: GText.caption(c.danger).copyWith(decoration: TextDecoration.lineThrough),
+                ),
               ),
-            ),
-            SizedBox(
-              width: 150,
-              child: GmwfSelect<String>(
-                label: 'Gender',
-                value: m.gender.isEmpty ? '' : m.gender,
-                height: 40,
-                items: const [
-                  GmwfSelectItem('', 'Not set'),
-                  GmwfSelectItem('Male', 'Male'),
-                  GmwfSelectItem('Female', 'Female'),
-                ],
-                onChanged: (v) => setState(() => m.gender = v),
-              ),
-            ),
-            OutlinedButton.icon(
-              onPressed: _busy ? null : () => _pickDob(r),
-              icon: const Icon(GIcons.calendar, size: 16),
-              label: Text(m.dob == null ? 'Date of birth' : 'Born ${DateFormat('dd-MM-yyyy').format(m.dob!)}'),
-            ),
-            SizedBox(
-              width: 90,
-              child: TextField(
-                controller: r.ageCtrl,
-                enabled: !_busy,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Age', isDense: true, border: OutlineInputBorder()),
-              ),
-            ),
           ]),
         ],
       ]),
     );
   }
+
+  // ── Person card ────────────────────────────────────────────────────────────
+
+  Widget _fact(GComfortColors c, IconData icon, String text, {Color? tone}) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: (tone ?? c.textSecondary).withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icon, size: 13, color: tone ?? c.textSecondary),
+          const SizedBox(width: 4),
+          Text(text, style: GText.caption(tone ?? c.textSecondary)),
+        ]),
+      );
+
+  Widget _roleSwitch(GComfortColors c, _Row r, bool removed) {
+    Widget seg(String label, bool on, VoidCallback? tap, {required bool first}) => Material(
+          color: on ? c.brand : c.surface,
+          borderRadius: BorderRadiusDirectional.horizontal(
+            start: first ? const Radius.circular(8) : Radius.zero,
+            end: first ? Radius.zero : const Radius.circular(8),
+          ).resolve(Directionality.of(context)),
+          child: InkWell(
+            onTap: tap,
+            borderRadius: BorderRadius.circular(8),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+              child: Text(label, style: GText.caption(on ? c.onBrand : c.textSecondary).copyWith(fontWeight: FontWeight.w600)),
+            ),
+          ),
+        );
+    final enabled = !removed && !_busy;
+    return Container(
+      decoration: BoxDecoration(border: Border.all(color: c.border), borderRadius: BorderRadius.circular(9)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        seg('Holds the CNIC', r.member.isHolder && !removed, enabled ? () => _setHolder(r, true) : null, first: true),
+        seg('Child', !r.member.isHolder && !removed, enabled ? () => _setHolder(r, false) : null, first: false),
+      ]),
+    );
+  }
+
+  Widget _personCard(GComfortColors c, _Row r, bool narrow) {
+    final m = r.member;
+    final removed = m.action == FamilyFixAction.remove;
+    final added = m.action == FamilyFixAction.add;
+    final tone = removed ? c.danger : (m.isHolder ? c.brand : c.info);
+    final visits = _related?.visits[m.recordKey];
+    final title = added
+        ? (r.nameCtrl.text.trim().isEmpty ? (m.isHolder ? 'CNIC holder (new)' : 'New child') : r.nameCtrl.text.trim())
+        : (m.originalName.isEmpty ? 'No name saved' : m.originalName);
+
+    final removeBtn = added
+        ? TextButton.icon(
+            onPressed: _busy ? null : () => setState(() => _rows.remove(r)),
+            icon: const Icon(GIcons.close, size: 16),
+            label: const Text('Drop'),
+          )
+        : OutlinedButton.icon(
+            onPressed: _busy
+                ? null
+                : () => setState(() {
+                      m.action = removed ? FamilyFixAction.keep : FamilyFixAction.remove;
+                      if (!removed) m.isHolder = false;
+                    }),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: removed ? c.textSecondary : c.danger,
+              side: BorderSide(color: removed ? c.border : c.danger.withValues(alpha: 0.5)),
+            ),
+            icon: Icon(removed ? GIcons.refresh : GIcons.delete, size: 16),
+            label: Text(removed ? 'Keep' : 'Remove'),
+          );
+
+    final header = Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      _avatar(c, title, tone, badge: m.isHolder && !removed ? GIcons.crown : null),
+      const SizedBox(width: Gsp.sp3),
+      Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: GText.body1Bold(removed ? c.textMuted : c.textPrimary)
+                  .copyWith(decoration: removed ? TextDecoration.lineThrough : null)),
+          const SizedBox(height: 4),
+          Wrap(spacing: 6, runSpacing: 4, children: [
+            if (added) _fact(c, GIcons.add, r.fromRelated.isNotEmpty ? 'Added from tokens' : 'New person', tone: c.success),
+            if (removed) _fact(c, GIcons.delete, 'Will be removed (can be restored)', tone: c.danger),
+            if (r.storedAge != null) _fact(c, GIcons.patient, 'Saved age ${r.storedAge}'),
+            if (!added)
+              _fact(
+                c,
+                GIcons.history,
+                _related == null
+                    ? 'Counting visits…'
+                    : (visits == null || visits.count == 0
+                        ? 'No visits on this PC'
+                        : '${visits.count} ${visits.count == 1 ? 'visit' : 'visits'}${visits.last == null ? '' : ' · last ${_dmy(visits.last!)}'}'),
+              ),
+            if (r.isOldKey) _fact(c, GIcons.warning, 'Saved under an old token number', tone: c.warning),
+            if (m.aliasKeys.isNotEmpty) _fact(c, GIcons.layers, 'Stored ${m.aliasKeys.length + 1} times', tone: c.warning),
+          ]),
+        ]),
+      ),
+      if (!narrow) ...[const SizedBox(width: Gsp.sp2), _roleSwitch(c, r, removed), const SizedBox(width: Gsp.sp2), removeBtn],
+    ]);
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 160),
+      margin: const EdgeInsets.only(bottom: Gsp.sp2),
+      padding: const EdgeInsets.all(Gsp.sp3),
+      decoration: BoxDecoration(
+        color: removed ? c.danger.withValues(alpha: 0.04) : c.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: removed ? c.danger.withValues(alpha: 0.4) : (m.isHolder ? c.brand : c.border),
+          width: m.isHolder && !removed ? 1.6 : 1,
+        ),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        header,
+        if (narrow) ...[
+          const SizedBox(height: Gsp.sp2),
+          Wrap(spacing: Gsp.sp2, runSpacing: Gsp.sp2, children: [_roleSwitch(c, r, removed), removeBtn]),
+        ],
+        if (!removed) ...[
+          const SizedBox(height: Gsp.sp3),
+          LayoutBuilder(builder: (context, box) {
+            final w = box.maxWidth;
+            final nameW = w < 520 ? w : (w - 150 - 180 - 90 - 3 * Gsp.sp2).clamp(200.0, 340.0);
+            return Wrap(spacing: Gsp.sp2, runSpacing: Gsp.sp2, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              SizedBox(
+                width: nameW,
+                child: TextField(
+                  controller: r.nameCtrl,
+                  enabled: !_busy,
+                  onChanged: (_) => setState(() {}),
+                  decoration: const InputDecoration(labelText: 'Name', isDense: true, border: OutlineInputBorder()),
+                ),
+              ),
+              SizedBox(
+                width: 150,
+                child: GmwfSelect<String>(
+                  label: 'Gender',
+                  value: m.gender.isEmpty ? '' : m.gender,
+                  height: 40,
+                  items: const [
+                    GmwfSelectItem('', 'Not set'),
+                    GmwfSelectItem('Male', 'Male'),
+                    GmwfSelectItem('Female', 'Female'),
+                  ],
+                  onChanged: (v) => setState(() => m.gender = v),
+                ),
+              ),
+              SizedBox(
+                width: 180,
+                child: OutlinedButton.icon(
+                  onPressed: _busy ? null : () => _pickDob(r),
+                  icon: const Icon(GIcons.calendar, size: 16),
+                  label: Text(m.dob == null ? 'Date of birth' : 'Born ${_dmy(m.dob!)}', overflow: TextOverflow.ellipsis),
+                ),
+              ),
+              SizedBox(
+                width: 90,
+                child: TextField(
+                  controller: r.ageCtrl,
+                  enabled: !_busy,
+                  onChanged: (_) => setState(() {}),
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Age', isDense: true, border: OutlineInputBorder()),
+                ),
+              ),
+            ]);
+          }),
+        ],
+      ]),
+    );
+  }
+
+  // ── Others linked to this CNIC ─────────────────────────────────────────────
+
+  Widget _relatedSection(GComfortColors c, bool narrow) {
+    final rel = _related;
+    final people = rel?.people ?? const <FamilyRelatedPerson>[];
+    final used = {for (final r in _rows) if (r.fromRelated.isNotEmpty) r.fromRelated};
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      _sectionHead(c, GIcons.search, 'Others linked to this CNIC', rel == null ? '…' : '${people.length}',
+          hint: 'from this PC\'s tokens and records'),
+      const SizedBox(height: Gsp.sp2),
+      if (rel == null)
+        Row(children: [
+          const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+          const SizedBox(width: Gsp.sp2),
+          Text('Looking through visits and records on this PC…', style: GText.caption(c.textSecondary)),
+        ])
+      else if (people.isEmpty)
+        Text('Nobody else: no other names on this CNIC\'s tokens, no deleted records, no other CNIC with the same phone.',
+            style: GText.caption(c.textMuted))
+      else
+        for (final p in people) _relatedCard(c, p, used.contains(FamilyNameRules.nameKey(p.name)), narrow),
+    ]);
+  }
+
+  Widget _relatedCard(GComfortColors c, FamilyRelatedPerson p, bool used, bool narrow) {
+    final (tone, tag, IconData icon) = switch (p.kind) {
+      FamilyRelatedKind.onTokens => (c.warning, 'On tokens, no record', GIcons.token),
+      FamilyRelatedKind.deleted => (c.danger, 'Deleted earlier', GIcons.delete),
+      FamilyRelatedKind.samePhone => (c.info, 'Same phone, other CNIC', GIcons.phone),
+    };
+    final facts = <String>[
+      if (p.age != null) '${p.age} yrs',
+      if (_genderText(p.gender).isNotEmpty) _genderText(p.gender),
+      if (p.isChild == true) 'saved as a child',
+      if (p.isChild == false) 'saved as an adult',
+      if (p.kind == FamilyRelatedKind.samePhone) 'CNIC ${p.cnic}',
+      if (p.visits > 0) '${p.visits} ${p.visits == 1 ? 'visit' : 'visits'}',
+      if (p.lastSeen != null) '${p.kind == FamilyRelatedKind.deleted ? 'deleted' : 'last'} ${_dmy(p.lastSeen!)}',
+    ];
+    final Widget action = switch (p.kind) {
+      FamilyRelatedKind.onTokens => used
+          ? _fact(c, GIcons.checkCircle, 'Added above', tone: c.success)
+          : Wrap(spacing: 6, runSpacing: 6, children: [
+              if (!_hasNamedHolder && (p.age == null || p.age! >= 18) && p.isChild != true)
+                FilledButton.tonalIcon(
+                  onPressed: _busy ? null : () => _addPerson(holder: true, from: p),
+                  icon: const Icon(GIcons.crown, size: 16),
+                  label: const Text('Add as CNIC holder'),
+                ),
+              OutlinedButton.icon(
+                onPressed: _busy ? null : () => _addPerson(from: p),
+                icon: const Icon(GIcons.add, size: 16),
+                label: const Text('Add as child'),
+              ),
+            ]),
+      FamilyRelatedKind.deleted => Text('Bring back: Patients › Restore deleted', style: GText.caption(c.textSecondary)),
+      FamilyRelatedKind.samePhone => Text('Same person? Patients › Merge', style: GText.caption(c.textSecondary)),
+    };
+    return Container(
+      margin: const EdgeInsets.only(bottom: Gsp.sp2),
+      padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),
+      decoration: BoxDecoration(
+        color: tone.withValues(alpha: 0.04),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: tone.withValues(alpha: 0.25)),
+      ),
+      child: Flex(
+        direction: narrow ? Axis.vertical : Axis.horizontal,
+        crossAxisAlignment: narrow ? CrossAxisAlignment.start : CrossAxisAlignment.center,
+        children: [
+          Row(mainAxisSize: narrow ? MainAxisSize.max : MainAxisSize.min, children: [
+            _avatar(c, p.name, tone, size: 34, badge: icon),
+            const SizedBox(width: Gsp.sp2),
+          ]),
+          if (narrow)
+            Padding(padding: const EdgeInsets.only(top: 4), child: _relatedText(c, p, tone, tag, facts))
+          else
+            Expanded(child: _relatedText(c, p, tone, tag, facts)),
+          SizedBox(width: Gsp.sp2, height: narrow ? Gsp.sp2 : 0),
+          action,
+        ],
+      ),
+    );
+  }
+
+  Widget _relatedText(GComfortColors c, FamilyRelatedPerson p, Color tone, String tag, List<String> facts) =>
+      Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          Text(p.name, style: GText.body2Bold(c.textPrimary)),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+            decoration: BoxDecoration(color: tone.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
+            child: Text(tag, style: GText.caption(tone).copyWith(fontWeight: FontWeight.w600)),
+          ),
+        ]),
+        if (facts.isNotEmpty) Text(facts.join(' · '), style: GText.caption(c.textSecondary)),
+      ]);
 }

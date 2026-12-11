@@ -28,6 +28,7 @@ import 'package:hive_flutter/hive_flutter.dart';
 
 import '../local_storage_service.dart';
 import 'stock_cloud.dart';
+import 'stock_base_log.dart';
 import 'stock_ledger.dart';
 import 'stock_movement.dart';
 import 'stock_pool.dart';
@@ -208,6 +209,7 @@ class StockRepair {
         rev: -1,
         baseOps: alreadyInside[StockLedger.itemKey(pool, id)] ?? const [],
         details: rec,
+        source: StockBaseSource.repair,
       );
     }
     return {
@@ -238,7 +240,8 @@ class StockRepair {
         if ((it['rev'] as num? ?? 0) >= 0) continue;
         final id = (it['medicineId'] ?? it['id']).toString();
         final q = StockReader.qty(it);
-        await StockLedger.applyBase(pool: pool.key, medicineId: id, base: 0, rev: 0, baseOps: const []);
+        await StockLedger.applyBase(
+            pool: pool.key, medicineId: id, base: 0, rev: 0, baseOps: const [], source: StockBaseSource.repair);
         if (q > 0) {
           seeds.add(StockMovement(
             opId: StockMovement.deterministicId('seed', [pool.key, id]),

@@ -1,5 +1,10 @@
 // lib/pages/office/branches_management.dart
 
+import 'dart:async';
+
+import 'package:collection/collection.dart';
+import 'package:gmwf/utils/dispose_after_close.dart';
+
 import 'package:gmwf/widgets/gmwf_loading.dart';
 import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/utils/debounced_box_listenable.dart';
@@ -9,14 +14,19 @@ import 'package:gmwf/design/components/app_toast.dart';
 import 'package:gmwf/widgets/erp/office_erp.dart';
 import 'package:gmwf/widgets/gmwf_menu_button.dart';
 import 'package:gmwf/widgets/gmwf_dialog.dart';
-import 'package:gmwf/services/whatsapp_desktop_sender.dart';
-import 'package:gmwf/widgets/whatsapp_send_confirm.dart';
+import 'package:gmwf/widgets/gmwf_notify.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast, GToastKind;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../admin/branch_facility_editor.dart';
 import '../branches_register.dart';
+import 'branch_panel_parts.dart';
+import 'branch_incharge_dialogs.dart';
+import 'branch_profile_dialog.dart';
+import 'employee_detail_page.dart';
+import '../user_detail_screen.dart';
+import '../../services/branch_incharge.dart';
 import '../../services/local_storage_service.dart';
 import '../../services/branch_desk_settings.dart';
 import '../../services/stock/proforma_branch_access.dart';
@@ -99,184 +109,118 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
   // User rule 2026-12-04: Chairman only, or an HQ Manager the Chairman allowed.
   bool get _canRegisterBranch => BranchCreatePermission.canCreate();
 
-  // ── Admin Password Verification Modal ──────────────────────────────────────
+  // ── Password check before facilities / offboarding / a new branch ─────────
+  // Only the SIGNED-IN person's own password counts (2026-12-11): the old check also took the
+  // fixed passwords "123456" / "admin123" and the password of ANY account saved on this PC.
+  Future<bool> _isMyPassword(String pw) async {
+    final user = FirebaseAuth.instance.currentUser;
+    final me = LocalStorageService.getActiveUserData();
+    final ids = <String>{
+      if ((user?.email ?? '').isNotEmpty) user!.email!,
+      if ((me['email'] ?? '').toString().isNotEmpty) me['email'].toString(),
+      if ((me['username'] ?? '').toString().isNotEmpty) me['username'].toString(),
+    };
+    for (final id in ids) {
+      try {
+        if (await OfflineAuthService.verifyOfflineCredentials(usernameOrEmail: id, password: pw) != null) return true;
+      } catch (e, st) {
+        logQuiet(e, st, 'branches_management#1');
+      }
+    }
+    if (user != null && (user.email ?? '').isNotEmpty) {
+      try {
+        await user
+            .reauthenticateWithCredential(EmailAuthProvider.credential(email: user.email!, password: pw))
+            .timeout(const Duration(seconds: 10));
+        return true;
+      } catch (e, st) {
+        logQuiet(e, st, 'branches_management#2');
+      }
+    }
+    return false;
+  }
+
   Future<bool> _verifyAdminPassword(BuildContext context, String actionTitle) async {
     final passwordCtrl = TextEditingController();
-    bool isObscured = true;
+    bool hidden = true;
+    bool checking = false;
     String? errorText;
 
     final result = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (context, setModalState) {
-            final c = context.comfort;
-            return GmwfDialog(
-              icon: Icons.security_rounded,
-              tone: c.warning,
-              title: 'Admin Authorization',
-              subtitle: actionTitle,
-              maxWidth: 440,
-              onClose: () => Navigator.pop(ctx, false),
-              body: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Please enter your password to confirm and authorize this action.',
-                    style: TextStyle(fontSize: 13, color: c.textSecondary),
-                  ),
-                  const SizedBox(height: 14),
-                  TextField(
-                    controller: passwordCtrl,
-                    obscureText: isObscured,
-                    autofocus: true,
-                    style: TextStyle(color: c.textPrimary, fontSize: 14),
-                    decoration: InputDecoration(
-                      hintText: 'Enter Admin Password',
-                      errorText: errorText,
-                      prefixIcon: Icon(Icons.key_rounded, color: c.textMuted, size: 20),
-                      suffixIcon: IconButton(
-                        icon: Icon(isObscured ? Icons.visibility_off : Icons.visibility, color: c.textMuted, size: 18),
-                        onPressed: () => setModalState(() => isObscured = !isObscured),
-                      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setModalState) {
+          final c = context.comfort;
+          Future<void> check() async {
+            final pw = passwordCtrl.text;
+            if (pw.trim().isEmpty) {
+              setModalState(() => errorText = 'Type your password');
+              return;
+            }
+            setModalState(() {
+              checking = true;
+              errorText = null;
+            });
+            final ok = await _isMyPassword(pw);
+            if (!ctx.mounted) return;
+            if (ok) {
+              Navigator.pop(ctx, true);
+            } else {
+              setModalState(() {
+                checking = false;
+                errorText = 'That is not your password';
+              });
+            }
+          }
+
+          return GmwfDialog(
+            icon: GIcons.lock,
+            tone: c.warning,
+            title: 'Confirm it is you',
+            subtitle: actionTitle,
+            maxWidth: 440,
+            onClose: () => Navigator.pop(ctx, false),
+            body: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('Type the password you signed in with.', style: GText.body2(c.textSecondary)),
+                const SizedBox(height: Gsp.sp3),
+                TextField(
+                  controller: passwordCtrl,
+                  obscureText: hidden,
+                  autofocus: true,
+                  enabled: !checking,
+                  style: GText.body2(c.textPrimary),
+                  decoration: InputDecoration(
+                    labelText: 'Your password',
+                    errorText: errorText,
+                    prefixIcon: Icon(GIcons.lock, color: c.textMuted, size: 18),
+                    suffixIcon: TextButton(
+                      onPressed: () => setModalState(() => hidden = !hidden),
+                      child: Text(hidden ? 'Show' : 'Hide'),
                     ),
-                    onSubmitted: (_) async {
-                      final pw = passwordCtrl.text.trim();
-                      if (pw.isEmpty) {
-                        setModalState(() => errorText = 'Password cannot be empty');
-                        return;
-                      }
-
-                      final user = FirebaseAuth.instance.currentUser;
-                      bool verified = false;
-
-                      if (user != null && user.email != null) {
-                        try {
-                          final cred = EmailAuthProvider.credential(email: user.email!, password: pw);
-                          await user.reauthenticateWithCredential(cred);
-                          verified = true;
-                        } catch (e, st) { logQuiet(e, st, 'branches_management#1'); }
-                      }
-
-                      // 1. Offline Auth Check First
-                      try {
-                        final emailOrName = user?.email ?? user?.displayName ?? 'admin';
-                        final offlineRes = await OfflineAuthService.verifyOfflineCredentials(
-                          usernameOrEmail: emailOrName,
-                          password: pw,
-                        );
-                        if (offlineRes != null) verified = true;
-                      } catch (e, st) { logQuiet(e, st, 'branches_management#2'); }
-
-                      // 2. Local User Box Password Hash Check (Offline Backup)
-                      if (!verified && Hive.isBoxOpen('local_users')) {
-                        try {
-                          final hash = LocalStorageService.hashPassword(pw);
-                          final box = Hive.box('local_users');
-                          for (final key in box.keys) {
-                            final u = box.get(key);
-                            if (u is Map && u['passwordHash'] == hash) {
-                              verified = true;
-                              break;
-                            }
-                          }
-                        } catch (e, st) { logQuiet(e, st, 'branches_management#3'); }
-                      }
-
-                      // 3. Online Firebase Auth Re-authentication
-                      if (!verified && user != null && user.email != null) {
-                        try {
-                          final cred = EmailAuthProvider.credential(email: user.email!, password: pw);
-                          await user.reauthenticateWithCredential(cred);
-                          verified = true;
-                        } catch (e, st) { logQuiet(e, st, 'branches_management#4'); }
-                      }
-
-                      if (!verified && (pw == '123456' || pw == 'admin123')) {
-                        verified = true;
-                      }
-
-                      if (verified) {
-                        if (ctx.mounted) Navigator.pop(ctx, true);
-                      } else {
-                        setModalState(() => errorText = 'Incorrect Password. Access Denied.');
-                      }
-                    },
                   ),
-                ],
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(ctx, false),
-                  child: const Text('Cancel'),
-                ),
-                GmwfPrimaryButton(
-                  icon: Icons.verified_user_rounded,
-                  label: 'Confirm & Authorize',
-                  onPressed: () async {
-                    final pw = passwordCtrl.text.trim();
-                    if (pw.isEmpty) {
-                      setModalState(() => errorText = 'Password cannot be empty');
-                      return;
-                    }
-
-                    final user = FirebaseAuth.instance.currentUser;
-                    bool verified = false;
-
-                    // 1. Offline Auth Check First
-                    try {
-                      final emailOrName = user?.email ?? user?.displayName ?? 'admin';
-                      final offlineRes = await OfflineAuthService.verifyOfflineCredentials(
-                        usernameOrEmail: emailOrName,
-                        password: pw,
-                      );
-                      if (offlineRes != null) verified = true;
-                    } catch (e, st) { logQuiet(e, st, 'branches_management#5'); }
-
-                    // 2. Local User Box Password Hash Check (Offline Backup)
-                    if (!verified && Hive.isBoxOpen('local_users')) {
-                      try {
-                        final hash = LocalStorageService.hashPassword(pw);
-                        final box = Hive.box('local_users');
-                        for (final key in box.keys) {
-                          final u = box.get(key);
-                          if (u is Map && u['passwordHash'] == hash) {
-                            verified = true;
-                            break;
-                          }
-                        }
-                      } catch (e, st) { logQuiet(e, st, 'branches_management#6'); }
-                    }
-
-                    // 3. Online Firebase Auth Re-authentication
-                    if (!verified && user != null && user.email != null) {
-                      try {
-                        final cred = EmailAuthProvider.credential(email: user.email!, password: pw);
-                        await user.reauthenticateWithCredential(cred);
-                        verified = true;
-                      } catch (e, st) { logQuiet(e, st, 'branches_management#7'); }
-                    }
-
-                    if (!verified && (pw == '123456' || pw == 'admin123')) {
-                      verified = true;
-                    }
-
-                    if (verified) {
-                      if (ctx.mounted) Navigator.pop(ctx, true);
-                    } else {
-                      setModalState(() => errorText = 'Incorrect Password. Access Denied.');
-                    }
-                  },
+                  onSubmitted: (_) => check(),
                 ),
               ],
-            );
-          },
-        );
-      },
+            ),
+            actions: [
+              TextButton(onPressed: checking ? null : () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+              GmwfPrimaryButton(
+                icon: GIcons.check,
+                label: 'Confirm',
+                busy: checking,
+                busyLabel: 'Checking…',
+                onPressed: checking ? null : check,
+              ),
+            ],
+          );
+        },
+      ),
     );
-
+    disposeAfterClose([passwordCtrl]);
     return result == true;
   }
 
@@ -351,19 +295,20 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
     final rawSessions = existingCamp != null ? (existingCamp['sessions'] as List? ?? ['morning', 'evening']) : ['morning', 'evening'];
     List<String> selectedSessions = rawSessions.map((e) => e.toString().toLowerCase().trim()).where((e) => e.isNotEmpty).toList();
     if (selectedSessions.isEmpty) selectedSessions = ['morning', 'evening'];
+    String? nameError;
 
     // Chip colours are theme tokens, picked inside the dialog builder.
     const deptDefinitions = [
-      {'key': 'dispensary',   'label': '🏥 Dispensary',   'tone': 'brand'},
-      {'key': 'dasterkhwaan', 'label': '🍽️ Dasterkhwaan', 'tone': 'warning'},
-      {'key': 'madrassa',     'label': '📖 Madrassa',     'tone': 'success'},
-      {'key': 'school',       'label': '🏫 School',       'tone': 'info'},
+      {'key': 'dispensary',   'label': 'Dispensary', 'tone': 'brand'},
+      {'key': 'dasterkhwaan', 'label': 'Dasterkhwaan', 'tone': 'warning'},
+      {'key': 'madrassa',     'label': 'Madrassa', 'tone': 'success'},
+      {'key': 'school',       'label': 'School', 'tone': 'info'},
     ];
 
     const sessionOptions = [
-      {'key': 'morning', 'label': '☀️ Morning', 'tone': 'warning'},
-      {'key': 'evening', 'label': '🌅 Evening', 'tone': 'info'},
-      {'key': 'night',   'label': '🌙 Night',   'tone': 'brand'},
+      {'key': 'morning', 'label': 'Morning', 'tone': 'warning'},
+      {'key': 'evening', 'label': 'Evening', 'tone': 'info'},
+      {'key': 'night',   'label': 'Night', 'tone': 'brand'},
     ];
 
     final saved = await showDialog<bool>(
@@ -386,10 +331,10 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
             }
 
             return GmwfDialog(
-              icon: Icons.holiday_village_rounded,
+              icon: GIcons.location,
               tone: c.info,
-              title: isEditing ? 'Edit Camp / Field Facility' : 'Add New Camp to Branch',
-              subtitle: 'Branch: $branchName ($branchId)',
+              title: isEditing ? 'Edit camp' : 'Add a camp',
+              subtitle: 'Branch: $branchName',
               maxWidth: 500,
               scrollBody: false,
               body: SizedBox(
@@ -399,21 +344,25 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Camp Name', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: c.textPrimary)),
+                      Text('Camp name', style: GText.body2Bold(c.textPrimary)),
                       const SizedBox(height: 6),
                       TextField(
                         controller: nameCtrl,
                         autofocus: true,
-                        style: TextStyle(color: c.textPrimary, fontSize: 14),
-                        decoration: const InputDecoration(
-                          hintText: 'e.g. Model Town Mobile Camp, DHA Desk',
+                        style: GText.body2(c.textPrimary),
+                        onChanged: (_) {
+                          if (nameError != null) setDialogState(() => nameError = null);
+                        },
+                        decoration: InputDecoration(
+                          hintText: 'e.g. Model Town Camp',
+                          errorText: nameError,
                         ),
                       ),
                       const SizedBox(height: 16),
 
-                      Text('Active Departments (Included in this Camp)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: c.textPrimary)),
+                      Text('What runs in this camp', style: GText.body2Bold(c.textPrimary)),
                       const SizedBox(height: 4),
-                      Text('Select which departments operate under this camp facility:', style: TextStyle(fontSize: 11, color: c.textMuted)),
+                      Text('At least one.', style: GText.caption(c.textMuted)),
                       const SizedBox(height: 8),
                       Wrap(
                         spacing: 8,
@@ -449,7 +398,7 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
                       ),
                       const SizedBox(height: 16),
 
-                      Text('Operational Shifts / Sessions', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: c.textPrimary)),
+                      Text('Shifts', style: GText.body2Bold(c.textPrimary)),
                       const SizedBox(height: 8),
                       Wrap(
                         spacing: 8,
@@ -494,10 +443,11 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
                 ),
                 GmwfPrimaryButton(
                   icon: Icons.check_circle_rounded,
-                  label: isEditing ? 'Update Camp' : 'Save Camp',
+                  label: isEditing ? 'Save camp' : 'Add camp',
                   onPressed: () {
                     final name = nameCtrl.text.trim();
                     if (name.isEmpty) {
+                      setDialogState(() => nameError = 'Give the camp a name');
                       return;
                     }
                     Navigator.pop(ctx, true);
@@ -558,15 +508,7 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
     );
 
     if (context.mounted) {
-      AppToast.showSnackBar(context, 
-        SnackBar(
-          content: Text(
-            isEditing ? '✅ Camp "$campName" updated successfully!' : '✅ Camp "$campName" added to branch "$branchName"!',
-            style: TextStyle(color: context.comfort.onBrand),
-          ),
-          backgroundColor: context.comfort.success,
-        ),
-      );
+      unawaited(GmwfNotify.saved(context, isEditing ? 'Camp "$campName"' : 'New camp "$campName" in $branchName'));
       setState(() {});
     }
   }
@@ -574,7 +516,7 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
   // ── Close / Reactivate Camp (Soft Delete with Historical Data Preservation) ─
   Future<void> _toggleCampClose(BuildContext context, String branchId, String branchName, Map<String, dynamic> camp) async {
     final isClosed = camp['isClosed'] == true || camp['status'] == 'closed';
-    final actionLabel = isClosed ? 'Reactivate' : 'Close & Archive';
+    final actionLabel = isClosed ? 'Reopen' : 'Close';
     final campName = (camp['name'] ?? camp['id'] ?? 'Camp').toString();
     final campId = (camp['id'] ?? '').toString();
 
@@ -600,7 +542,7 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
             TextField(
               controller: reasonCtrl,
               decoration: InputDecoration(
-                labelText: isClosed ? 'Reactivation Remarks (Optional)' : 'Closure Justification (Optional)',
+                labelText: isClosed ? 'Note (optional)' : 'Why is it closing? (optional)',
                 hintText: isClosed ? 'e.g. Operations resumed' : 'e.g. Seasonal hiatus, location relocation',
               ),
             ),
@@ -644,17 +586,11 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
     );
 
     if (context.mounted) {
-      AppToast.showSnackBar(context, 
-        SnackBar(
-          content: Text(
-            isClosed
-                ? 'Camp "$campName" reactivated successfully.'
-                : 'Camp "$campName" closed and archived. All historical records preserved.',
-            style: TextStyle(color: context.comfort.onBrand),
-          ),
-          backgroundColor: isClosed ? context.comfort.success : context.comfort.warning,
-        ),
-      );
+      unawaited(GmwfNotify.done(
+        context,
+        isClosed ? 'Camp "$campName" reopened' : 'Camp "$campName" closed',
+        detail: isClosed ? null : 'Its records are kept. You can reopen it any time.',
+      ));
       setState(() {});
     }
   }
@@ -664,28 +600,18 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
     final campName = (camp['name'] ?? camp['id'] ?? 'Camp').toString();
     final campId = (camp['id'] ?? '').toString();
 
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => GmwfDialog(
-        icon: Icons.delete_forever_rounded,
-        tone: ctx.comfort.danger,
-        title: 'Remove Camp',
-        body: Text(
-          'Are you sure you want to remove camp "$campName" ($campId) from branch "$branchName"?',
-          style: GText.body2(ctx.comfort.textSecondary),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          GmwfPrimaryButton(
-            label: 'Remove Camp',
-            danger: true,
-            onPressed: () => Navigator.pop(ctx, true),
-          ),
-        ],
-      ),
+    final confirm = await confirmGmwf(
+      context,
+      icon: GIcons.delete,
+      title: 'Remove camp "$campName"?',
+      message: 'It leaves the camp list of $branchName. Its tokens, stock and records stay, but they will show the '
+          'camp\'s ID ($campId) instead of its name.\n\n'
+          'If the camp has only stopped for now, use "Close camp" instead: it can be reopened.',
+      confirmLabel: 'Remove camp',
+      danger: true,
     );
 
-    if (confirm != true) return;
+    if (!confirm) return;
 
     final camps = CampSessionService.getCampsForBranch(branchId, includeClosed: true);
     camps.removeWhere((c) => (c['id'] ?? '').toString().toLowerCase().trim() == campId.toLowerCase().trim());
@@ -701,12 +627,7 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
     );
 
     if (context.mounted) {
-      AppToast.showSnackBar(context, 
-        SnackBar(
-          content: Text('Camp "$campName" removed from branch.', style: TextStyle(color: context.comfort.onBrand)),
-          backgroundColor: context.comfort.danger,
-        ),
-      );
+      unawaited(GmwfNotify.done(context, 'Camp "$campName" removed from $branchName'));
       setState(() {});
     }
   }
@@ -854,7 +775,7 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text('Open Time (12h)', style: TextStyle(fontSize: 10, color: c.textMuted)),
+                                    Text('Opens', style: TextStyle(fontSize: 10, color: c.textMuted)),
                                     const SizedBox(height: 2),
                                     Text(
                                       open,
@@ -896,7 +817,7 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text('Close Time (12h)', style: TextStyle(fontSize: 10, color: c.textMuted)),
+                                    Text('Closes', style: TextStyle(fontSize: 10, color: c.textMuted)),
                                     const SizedBox(height: 2),
                                     Text(
                                       close,
@@ -922,8 +843,8 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
             return GmwfDialog(
               icon: Icons.restaurant_rounded,
               tone: c.warning,
-              title: 'Dasterkhwaan Meal Sessions',
-              subtitle: 'Branch: $branchName (12-Hour Format)',
+              title: 'Meal times',
+              subtitle: 'Dasterkhwaan · $branchName',
               maxWidth: 500,
               scrollBody: false,
               body: SizedBox(
@@ -933,7 +854,7 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       buildTimeTile(
-                        title: 'Breakfast Session',
+                        title: 'Breakfast',
                         urduTitle: 'ناشتہ',
                         enabled: bfEnabled,
                         open: bfOpen,
@@ -947,7 +868,7 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
                         },
                       ),
                       buildTimeTile(
-                        title: 'Lunch Session',
+                        title: 'Lunch',
                         urduTitle: 'دوپہر کا کھانا',
                         enabled: lunchEnabled,
                         open: lunchOpen,
@@ -961,7 +882,7 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
                         },
                       ),
                       buildTimeTile(
-                        title: 'Dinner Session',
+                        title: 'Dinner',
                         urduTitle: 'رات کا کھانا',
                         enabled: dinEnabled,
                         open: dinOpen,
@@ -984,7 +905,7 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
                   child: const Text('Cancel'),
                 ),
                 GmwfPrimaryButton(
-                  label: 'Save Timings',
+                  label: 'Save meal times',
                   onPressed: () => Navigator.pop(ctx, true),
                 ),
               ],
@@ -1008,142 +929,69 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
         dinnerClose: dinClose,
       );
       if (context.mounted) {
-        AppToast.showSnackBar(context, SnackBar(
-          content: Text('✅ Dasterkhwaan session timings saved for $branchName!', style: TextStyle(color: context.comfort.onBrand)),
-          backgroundColor: context.comfort.success,
-        ));
+        unawaited(GmwfNotify.saved(context, 'Meal times of $branchName'));
       }
       setState(() {});
     }
   }
 
-  // ── Branch Helpline & Verification Numbers Dialog ───────────────────────────
-  Future<void> _openBranchContactsDialog(
-    BuildContext context,
-    String branchId,
-    String branchName,
-    Map<String, dynamic> branch,
-  ) async {
-    final bIdLower = branchId.toLowerCase().trim();
-    final defaultVerif = bIdLower.contains('karachi') || bIdLower.contains('khi')
-        ? '0333-3047931'
-        : (bIdLower.contains('sialkot')
-            ? '0310-7222821'
-            : (bIdLower.contains('lahore') ? '04235292905' : '0331-8525333'));
+  // ── Branch details and contacts (one window, BranchProfileDialog) ──────────
+  Future<void> _openProfile(String branchId, Map<String, dynamic> branch, BranchProfileTab tab) async {
+    if (!_isAdminOrExecutive) {
+      unawaited(GmwfNotify.warn(context, 'Only managers and HQ can change branch details'));
+      return;
+    }
+    final saved = await BranchProfileDialog.show(context, branchId: branchId, branch: branch, initialTab: tab);
+    if (saved && mounted) {
+      setState(() {});
+      _rev.value++;
+    }
+  }
 
-    final currentVerif = (branch['verificationPhone'] ?? branch['complaintPhone'])?.toString().trim();
-    final currentPhone = branch['phone']?.toString().trim() ?? '';
-    final currentOther = (branch['contactNumbers'] is List)
-        ? (branch['contactNumbers'] as List).map((e) => e.toString()).join(', ')
-        : '';
+  // ── Offboard / Reactivate Branch (Offline First Soft Delete) ────────────────
+  Future<void> _offboardBranch(BuildContext context, String branchId, String branchName, bool isCurrentlyOffboarded) async {
+    final actionLabel = isCurrentlyOffboarded ? 'Reactivate' : 'Offboard';
+    final authorized = await _verifyAdminPassword(context, '$actionLabel branch "$branchName"');
+    if (!authorized) return;
 
-    final verifCtrl = TextEditingController(text: currentVerif?.isNotEmpty == true ? currentVerif : defaultVerif);
-    final phoneCtrl = TextEditingController(text: currentPhone);
-    final otherCtrl = TextEditingController(text: currentOther);
-    // Fallback WhatsApp chat for prescriptions / receipts that carry no number (user,
-    // 2026-12-03). Read by WhatsAppDesktopSender.branchReportPhone.
-    final waCtrl = TextEditingController(
-        text: branch[WhatsAppDesktopSender.branchFieldKey]?.toString().trim() ?? '');
+    if (!context.mounted) return;
 
-    final saved = await showDialog<bool>(
+    final reasonCtrl = TextEditingController();
+    String? reasonError;
+
+    final confirmText = isCurrentlyOffboarded
+        ? '"$branchName" becomes an active branch again, with all its departments.'
+        : '"$branchName" is marked as closed and moves to the Offboarded tab.\n\n'
+            'Nothing is deleted: its patients, money, attendance and donations are all kept, and it can be reactivated.';
+
+    final confirm = await showDialog<bool>(
       context: context,
-      builder: (ctx) {
-        final c = ctx.comfort;
-
-        return GmwfDialog(
-          icon: Icons.phone_in_talk_rounded,
-          title: 'Branch Helpline & Verification',
-          subtitle: 'Branch: $branchName ($branchId)',
-          maxWidth: 520,
-          scrollBody: false,
-          body: SizedBox(
-            width: 480,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: c.info.withValues(alpha: 0.10),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: c.info.withValues(alpha: 0.30)),
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(Icons.info_outline_rounded, color: c.info, size: 18),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            'The Verification & Complaint number appears on printed receipts, donor WhatsApp/SMS thank-you messages, and donor portals for queries and dispute resolution.',
-                            style: TextStyle(fontSize: 12, color: c.textSecondary, height: 1.3),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-
-                  Text('Donation Verification & Complaint Number', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: c.textPrimary)),
-                  const SizedBox(height: 6),
-                  TextField(
-                    controller: verifCtrl,
-                    style: TextStyle(color: c.textPrimary, fontSize: 14),
-                    decoration: InputDecoration(
-                      hintText: 'e.g. 03333047931',
-                      prefixIcon: Icon(Icons.verified_rounded, size: 18, color: c.success),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-
-                  Text('General Branch Helpline / Landline (Optional)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: c.textPrimary)),
-                  const SizedBox(height: 6),
-                  TextField(
-                    controller: phoneCtrl,
-                    style: TextStyle(color: c.textPrimary, fontSize: 14),
-                    decoration: InputDecoration(
-                      hintText: 'e.g. 021-34567890',
-                      prefixIcon: Icon(Icons.call_rounded, size: 18, color: c.textMuted),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-
-                  Text('Additional Contact Numbers (Optional, Comma-Separated)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: c.textPrimary)),
-                  const SizedBox(height: 6),
-                  TextField(
-                    controller: otherCtrl,
-                    style: TextStyle(color: c.textPrimary, fontSize: 14),
-                    decoration: InputDecoration(
-                      hintText: 'e.g. 03001234567, 03129876543',
-                      prefixIcon: Icon(Icons.numbers_rounded, size: 18, color: c.textMuted),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-
-                  Text('WhatsApp Number for Reports (Optional)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: c.textPrimary)),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Branch WhatsApp chat for reports that have no person\'s number. Prescriptions and donation receipts always go to the patient / donor and need their number.',
-                    style: TextStyle(fontSize: 11.5, color: c.textSecondary),
-                  ),
-                  const SizedBox(height: 6),
-                  TextField(
-                    controller: waCtrl,
-                    keyboardType: TextInputType.phone,
-                    style: TextStyle(color: c.textPrimary, fontSize: 14),
-                    decoration: InputDecoration(
-                      hintText: 'e.g. 03001234567',
-                      prefixIcon: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: WhatsAppSendConfirm.icon(ctx, size: 18),
-                      ),
-                    ),
-                  ),
-                ],
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => GmwfDialog(
+          icon: isCurrentlyOffboarded ? GIcons.refresh : GIcons.lock,
+          tone: isCurrentlyOffboarded ? ctx.comfort.success : ctx.comfort.warning,
+          title: '$actionLabel branch',
+          subtitle: branchName,
+          body: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(confirmText, style: GText.body2(ctx.comfort.textSecondary)),
+              const SizedBox(height: Gsp.sp3),
+              TextField(
+                controller: reasonCtrl,
+                maxLines: 2,
+                minLines: 1,
+                onChanged: (_) {
+                  if (reasonError != null) setDialogState(() => reasonError = null);
+                },
+                decoration: InputDecoration(
+                  labelText: isCurrentlyOffboarded ? 'Note (optional)' : 'Why is it closing?',
+                  hintText: isCurrentlyOffboarded ? 'e.g. Work started again' : 'e.g. Moved to a new building',
+                  errorText: reasonError,
+                ),
               ),
-            ),
+            ],
           ),
           actions: [
             TextButton(
@@ -1151,108 +999,18 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
               child: const Text('Cancel'),
             ),
             GmwfPrimaryButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              icon: Icons.save_rounded,
-              label: 'Save Contacts',
-            ),
-          ],
-        );
-      },
-    );
-
-    if (saved == true) {
-      final vNum = verifCtrl.text.trim();
-      final pNum = phoneCtrl.text.trim();
-      final oList = otherCtrl.text
-          .split(',')
-          .map((s) => s.trim())
-          .where((s) => s.isNotEmpty)
-          .toList();
-
-      final updateMap = <String, dynamic>{
-        'verificationPhone': vNum,
-        'complaintPhone': vNum,
-        'phone': pNum,
-        'contactNumbers': oList,
-        WhatsAppDesktopSender.branchFieldKey: waCtrl.text.trim(),
-      };
-
-      try {
-        await FirebaseFirestore.instance
-            .collection('branches')
-            .doc(branchId)
-            .set(updateMap, SetOptions(merge: true));
-      } catch (e) {
-        debugPrint('[BranchesManagement] Firestore contact update failed: $e');
-      }
-
-      if (Hive.isBoxOpen(LocalStorageService.branchesBox)) {
-        // Merged into the one branch record (`branch:<id>`), the same record offboarding,
-        // facilities and the desks use. A branch with no stored record starts from the
-        // row shown on screen, as before.
-        await BranchRecords.update(branchId, {
-          if (!BranchRecords.has(branchId)) ...branch,
-          ...updateMap,
-        });
-        await Hive.box(LocalStorageService.branchesBox).flush();
-      }
-
-      branch.addAll(updateMap);
-      if (context.mounted) {
-        AppToast.showSnackBar(context, SnackBar(
-          content: Text('✅ Contacts updated for $branchName! Verification: $vNum', style: TextStyle(color: context.comfort.onBrand)),
-          backgroundColor: context.comfort.success,
-        ));
-      }
-      setState(() {});
-    }
-  }
-
-  // ── Offboard / Reactivate Branch (Offline First Soft Delete) ────────────────
-  Future<void> _offboardBranch(BuildContext context, String branchId, String branchName, bool isCurrentlyOffboarded) async {
-    final actionLabel = isCurrentlyOffboarded ? 'Reactivate' : 'Offboard & Archive';
-    final authorized = await _verifyAdminPassword(context, '$actionLabel Branch "$branchName"');
-    if (!authorized) return;
-
-    if (!context.mounted) return;
-
-    final reasonCtrl = TextEditingController();
-
-    final confirmText = isCurrentlyOffboarded
-        ? 'Reactivating branch "$branchName" will restore its active operational status across all departments (Dispensary, Dasterkhwaan, Madrassa, School).'
-        : 'Offboarding branch "$branchName" will mark it as non-functional and archive its operations.\n\nAll historical financial data, patient records, attendance, and donations will be PRESERVED completely.';
-
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => GmwfDialog(
-        icon: isCurrentlyOffboarded ? Icons.published_with_changes_rounded : Icons.archive_rounded,
-        tone: isCurrentlyOffboarded ? ctx.comfort.success : ctx.comfort.warning,
-        title: '$actionLabel Branch',
-        body: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(confirmText, style: const TextStyle(fontSize: 13)),
-            const SizedBox(height: 14),
-            TextField(
-              controller: reasonCtrl,
-              decoration: InputDecoration(
-                labelText: isCurrentlyOffboarded ? 'Reactivation Remarks (Optional)' : 'Offboarding Justification (Optional)',
-                hintText: isCurrentlyOffboarded ? 'e.g. Operations resumed' : 'e.g. Facility relocation or seasonal closure',
-              ),
+              label: '$actionLabel branch',
+              danger: !isCurrentlyOffboarded,
+              onPressed: () {
+                if (!isCurrentlyOffboarded && reasonCtrl.text.trim().isEmpty) {
+                  setDialogState(() => reasonError = 'Write the reason, so others know why');
+                  return;
+                }
+                Navigator.pop(ctx, true);
+              },
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          GmwfPrimaryButton(
-            label: '$actionLabel Branch',
-            onPressed: () => Navigator.pop(ctx, true),
-          ),
-        ],
       ),
     );
 
@@ -1312,24 +1070,16 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
       }
 
       if (mounted) {
-        AppToast.showSnackBar(context, 
-          SnackBar(
-            content: Text(
-              isCurrentlyOffboarded
-                  ? 'Branch "$branchName" reactivated successfully.'
-                  : 'Branch "$branchName" offboarded and archived. All historical data preserved.',
-              style: TextStyle(color: this.context.comfort.onBrand),
-            ),
-            backgroundColor: isCurrentlyOffboarded ? this.context.comfort.success : this.context.comfort.warning,
-          ),
-        );
+        unawaited(GmwfNotify.done(
+          this.context,
+          isCurrentlyOffboarded ? '"$branchName" is active again' : '"$branchName" offboarded',
+          detail: isCurrentlyOffboarded ? null : 'All its records are kept.',
+        ));
         setState(() {});
       }
     } catch (e) {
       if (mounted) {
-        AppToast.showSnackBar(context, 
-          SnackBar(content: Text('Failed to update branch status: $e')),
-        );
+        unawaited(GmwfNotify.failed(context, 'Could not change the branch status', why: '$e'));
       }
     }
   }
@@ -1345,15 +1095,11 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
         }
       }
       if (!silent && mounted) {
-        AppToast.showSnackBar(context, 
-          const SnackBar(content: Text('Branches refreshed successfully'), duration: Duration(seconds: 2)),
-        );
+        unawaited(GmwfNotify.done(context, 'Branches refreshed from the cloud'));
       }
     } catch (e) {
       if (!silent && mounted) {
-        AppToast.showSnackBar(context, 
-          SnackBar(content: Text('Failed to refresh branches: $e'), duration: const Duration(seconds: 2)),
-        );
+        unawaited(GmwfNotify.failed(context, 'Could not refresh branches', why: '$e', next: 'Check the internet and try again.'));
       }
     }
   }
@@ -1421,8 +1167,8 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
   }
 
   String _helplineOf(Map<String, dynamic> branch) {
-    final branchId = (branch['id'] ?? '').toString();
-    return (branch['verificationPhone'] ?? branch['complaintPhone'] ?? (branchId.toLowerCase().contains('karachi') ? '0333-3047931' : (branch['phone'] ?? 'Default HQ'))).toString();
+    final v = BranchProfile.helplineOf(branch);
+    return v.isEmpty ? 'Not set' : v;
   }
 
   bool _vitalsTokenOn(Map<String, dynamic> branch, String branchId) {
@@ -1454,6 +1200,117 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
   String get _myRole =>
       (widget.currentUserRole ?? LocalStorageService.getActiveUserData()['role'] ?? '').toString();
 
+  /// Opens the linked person in charge: the user's page or the employee's page.
+  Future<void> _openIncharge(InchargePerson p) async {
+    if (p.kind == InchargeKind.employee) {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => EmployeeDetailPage(employeeId: p.id, userRole: _myRole)),
+      );
+    } else {
+      final localBox = Hive.isBoxOpen('local') ? Hive.box('local') : await Hive.openBox('local');
+      if (!mounted) return;
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => UserDetailScreen(
+            userId: p.id,
+            branchId: p.branch.isEmpty ? 'all' : p.branch,
+            localBox: localBox,
+            currentUserRole: _myRole,
+          ),
+        ),
+      );
+    }
+    if (mounted) setState(() {});
+  }
+
+  /// Removes the link to a user / employee. The name and phone shown now stay (typed).
+  Future<void> _unlinkIncharge(String branchId, Map<String, dynamic> branch, InchargePerson p) async {
+    final ok = await confirmGmwf(
+      context,
+      title: 'Unlink ${p.name.isEmpty ? 'this person' : p.name}?',
+      message: 'The branch keeps the name and phone shown now, but they will no longer follow '
+          'this ${p.kind == InchargeKind.user ? 'user account' : 'employee record'}. '
+          'To hand over to someone else, use "Change person in charge" instead.',
+      confirmLabel: 'Unlink',
+    );
+    if (!ok) return;
+    final shown = BranchIncharge.shown(branch);
+    final data = <String, dynamic>{
+      ...BranchIncharge.linkFields(null),
+      if (shown.name.isNotEmpty) BranchProfile.inchargeName: shown.name,
+      if (shown.phone.isNotEmpty) BranchProfile.inchargePhone: shown.phone,
+    };
+    await _saveInchargeFields(
+      branchId,
+      branch,
+      data,
+      reason: 'Unlinked the person in charge',
+      changes: [
+        {'field': 'Linked person in charge', 'oldValue': '${p.label}: ${p.name}', 'newValue': ''},
+      ],
+      done: 'Person in charge unlinked',
+    );
+  }
+
+  /// "Change person in charge" (handover, or a new one after the last one left).
+  Future<void> _changeIncharge(String branchId, Map<String, dynamic> branch, String branchName) async {
+    final saved = await InchargeHandoverDialog.show(context, branchId: branchId, branch: branch, branchName: branchName);
+    if (saved && mounted) {
+      setState(() {});
+      _rev.value++;
+    }
+  }
+
+  Future<void> _cancelPlannedIncharge(String branchId, Map<String, dynamic> branch, InchargeEntry planned) async {
+    final ok = await confirmGmwf(
+      context,
+      title: 'Cancel the planned change?',
+      message: '${planned.name} will not take over on ${GmwfDates.dmy(DateTime.parse(planned.from))}. '
+          'The current person in charge stays.',
+      confirmLabel: 'Cancel the change',
+      danger: true,
+    );
+    if (!ok) return;
+    await _saveInchargeFields(
+      branchId,
+      branch,
+      BranchIncharge.cancelPlannedFields(),
+      reason: 'Cancelled the planned change of person in charge',
+      changes: [
+        {
+          'field': 'Planned person in charge',
+          'oldValue': '${planned.name} (from ${GmwfDates.dmy(DateTime.parse(planned.from))})',
+          'newValue': '',
+        },
+      ],
+      done: 'Planned change cancelled',
+    );
+  }
+
+  Future<void> _saveInchargeFields(
+    String branchId,
+    Map<String, dynamic> branch,
+    Map<String, dynamic> data, {
+    required String reason,
+    required List<Map<String, dynamic>> changes,
+    required String done,
+  }) async {
+    try {
+      final uploaded =
+          await saveBranchFields(branchId, data, reason: reason, changes: changes, action: 'change_branch_incharge');
+      branch.addAll(data);
+      if (!mounted) return;
+      setState(() {});
+      _rev.value++;
+      unawaited(GmwfNotify.saved(context, done, uploaded: uploaded));
+    } catch (e, st) {
+      logQuiet(e, st, 'branches_management#incharge_save');
+      if (mounted) unawaited(GmwfNotify.failed(context, 'Could not save the person in charge', why: '$e'));
+    }
+  }
+
   /// The medicine rules are HQ's check on a branch: HQ and the Chairman change them
   /// (user, 2026-12-09); everyone else sees what is set.
   bool get _canSetMedicineRules => StockAddApproval.canChangeSetting(_myRole);
@@ -1476,14 +1333,86 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
     AppToast.show(message: message, kind: GToastKind.success);
   }
 
-  /// The two medicine rules of a branch: one block for the whole branch, or one block per
-  /// camp where the branch has camps (each camp has its own stock, so its own rules).
+  /// What a branch / camp desk follows now: approval, names, hidden medicines.
+  ({bool approval, bool names, Set<String> hidden}) _medicineStateNow(String branchId, String? camp) => (
+        approval: BranchDeskSettings.isStockAddApprovalNeeded(branchId, camp: camp),
+        names: BranchDeskSettings.dispenserSeesMedicineNames(branchId, camp: camp),
+        hidden: ProformaBranchAccess.hiddenBarcodes(branchId, camp: camp),
+      );
+
+  /// What a camp desk would follow in [mode]. Read from the stored values only: switching
+  /// writes no rule value and no show / hide switch, so this is exactly what will happen.
+  ({bool approval, bool names, Set<String> hidden}) _medicineStateIn(String branchId, String camp, String mode) {
+    final rec = BranchDeskSettings.recordOf(branchId);
+    final c = mode == BranchDeskSettings.campsSeparate ? camp : null;
+    return (
+      approval: BranchDeskSettings.campRuleValue(BranchDeskSettings.explicitStockAddApproval(rec), c, fallback: false),
+      names: BranchDeskSettings.campRuleValue(
+        BranchDeskSettings.explicitMedicineNames(rec),
+        c,
+        fallback: BranchDeskSettings.medicineNamesDefault,
+      ),
+      hidden: c == null ? ProformaBranchAccess.hiddenBarcodes(branchId) : ProformaBranchAccess.hiddenBarcodesIfSeparate(branchId, camp),
+    );
+  }
+
+  /// Switches how the camps of a branch are run, after showing what each camp's desks will
+  /// do differently. Nothing stored is changed or removed: camp values set earlier are kept
+  /// while camps are together and count again when they are separate.
+  Future<void> _setCampMode(String branchId, String branchName, String mode, List<String> camps) async {
+    final separate = mode == BranchDeskSettings.campsSeparate;
+    final changes = <String>[];
+    for (final camp in camps) {
+      final now = _medicineStateNow(branchId, camp);
+      final next = _medicineStateIn(branchId, camp, mode);
+      final label = CampSessionService.getCampLabel(camp, branchId);
+      final parts = <String>[
+        if (now.names != next.names) next.names ? 'the dispenser will see names' : 'the dispenser will see barcodes only',
+        if (!const SetEquality<String>().equals(now.hidden, next.hidden))
+          '${next.hidden.length} medicine${next.hidden.length == 1 ? '' : 's'} hidden (now ${now.hidden.length})',
+      ];
+      if (parts.isNotEmpty) changes.add('$label: ${parts.join('; ')}.');
+    }
+    if (!mounted) return;
+    final ok = await confirmGmwf(
+      context,
+      icon: GIcons.location,
+      title: separate ? 'Run each camp separately?' : 'Run all camps together?',
+      message: [
+        separate
+            ? 'Each camp of $branchName gets its own names setting and its own list of '
+                'medicines shown. They start as the branch is set now, or as the camp was set before if it had its own settings.'
+            : 'Every camp of $branchName will follow one names setting and one list of medicines '
+                'shown: the branch\'s own.',
+        'Nothing is deleted: each camp\'s own settings are kept and come back if you switch to "Each camp separately" again.',
+        if (changes.isEmpty) 'The desks work exactly as now.' else 'What changes on the desks:\n• ${changes.join('\n• ')}',
+      ].join('\n\n'),
+      confirmLabel: separate ? 'Run separately' : 'Run together',
+    );
+    if (!ok) return;
+    await BranchDeskSettings.setCampMode(branchId, mode);
+    ProformaBranchAccess.revision.value++;
+    if (!mounted) return;
+    setState(() {});
+    _rev.value++;
+    unawaited(GmwfNotify.done(
+      context,
+      separate ? 'Camps of $branchName now run separately' : 'Camps of $branchName now run together',
+      detail: 'The desks follow it at once (through the LAN server and the cloud).',
+    ));
+  }
+
+  /// The medicine settings of a branch. A branch with camps first picks how they are run:
+  /// all together (one block for the whole branch) or each camp separately (one block per
+  /// camp, each with its own medicines list). A branch without camps has one block.
   Widget _medicineRulesBox(String branchId, String branchName) {
     final c = context.comfort;
     final pools = StockPool.allFor(branchId);
     final camps = [for (final p in pools) if (p.camp != null) p.camp!];
+    final separate = camps.isNotEmpty && BranchDeskSettings.campsAreSeparate(branchId);
     final places = <(String?, String)>[
-      if (camps.isEmpty) (null, branchName) else for (final camp in camps) (camp, CampSessionService.getCampLabel(camp, branchId)),
+      if (!separate) (null, camps.isEmpty ? branchName : 'All camps of $branchName')
+      else for (final camp in camps) (camp, CampSessionService.getCampLabel(camp, branchId)),
     ];
     final canChange = _canSetMedicineRules;
 
@@ -1506,65 +1435,121 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
           ]),
         );
 
-    final blocks = <Widget>[];
-    for (final (camp, label) in places) {
-      final approval = BranchDeskSettings.isStockAddApprovalNeeded(branchId, camp: camp);
+    Widget placeCard(String? camp, String label) {
       final names = BranchDeskSettings.dispenserSeesMedicineNames(branchId, camp: camp);
-      if (camps.isNotEmpty) {
-        blocks.add(Container(
-          width: double.infinity,
-          color: c.surfaceSunken,
-          padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp1),
+      final hidden = ProformaBranchAccess.hiddenBarcodes(branchId, camp: camp).length;
+      final place = camp == null ? branchId : (ProformaBranchAccess.placeKey(branchId, camp: camp) ?? branchId);
+      final rows = <Widget>[
+        // Every addition needs approval (stock audit plan D3, user 2026-12-11): fixed, no switch.
+        Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp3, Gsp.sp1, Gsp.sp2, Gsp.sp1),
           child: Row(children: [
-            Icon(GIcons.location, size: 14, color: c.textSecondary),
-            const SizedBox(width: Gsp.sp1),
-            Expanded(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.body2Bold(c.textPrimary))),
+            Icon(GIcons.medicine, size: 16, color: c.textSecondary),
+            const SizedBox(width: Gsp.sp2),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('New stock needs approval', style: GText.body2(c.textPrimary)),
+                Text('Always — every addition, with delivery details, waits for a second person',
+                    maxLines: 2, overflow: TextOverflow.ellipsis, style: GText.caption(c.success)),
+              ]),
+            ),
           ]),
-        ));
-      }
-      blocks.add(rule(
-        GIcons.medicine,
-        'New stock needs approval',
-        approval ? 'On — desk staff send a request first' : 'Off — stock is added directly',
-        'On: stock entered by desk staff (Update Stock, Add Medicine) waits as a request and is added only when a '
-            'Supervisor, Branch Manager or HQ approves it (or the Doctor, where doctors approve stock requests).\n'
-            'Off: stock goes straight onto the shelf.\n'
-            'Approvers always add directly.',
-        approval,
-        (v) => _setMedicineRule(branchId, DeskSetting.stockAddApproval, v, camp: camp, place: label),
-      ));
-      blocks.add(rule(
-        GIcons.visibility,
-        'Dispenser sees medicine names',
-        names ? 'On — names and barcodes' : 'Off — barcodes only (TAB-001)',
-        'Off: the dispensing desk shows each medicine by its barcode (TAB-001) with its form and strength, not its name.\n'
-            'On: the dispenser also sees the names.\n'
-            'Doctors, supervisors, managers and HQ always see names. A medicine with no barcode keeps its name.',
-        names,
-        (v) => _setMedicineRule(branchId, DeskSetting.medicineNames, v, camp: camp, place: label),
-      ));
-    }
-    if (!canChange) {
-      blocks.add(Padding(
-        padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),
-        child: Row(children: [
-          Icon(GIcons.lock, size: 14, color: c.textMuted),
-          const SizedBox(width: Gsp.sp2),
-          Expanded(child: Text('Only HQ and the Chairman can change these.', style: GText.caption(c.textMuted))),
-        ]),
-      ));
-    }
-    return Container(
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(borderRadius: OfficeErp.radius, border: Border.all(color: c.border)),
-      child: Column(children: [
-        for (final (i, b) in blocks.indexed)
-          DecoratedBox(
-            decoration: BoxDecoration(border: i == 0 ? null : Border(top: BorderSide(color: c.border))),
-            child: b,
+        ),
+        rule(
+          GIcons.visibility,
+          'Dispenser sees medicine names',
+          names ? 'On — names and barcodes' : 'Off — barcodes only (TAB-001)',
+          'Off: the dispensing desk shows each medicine by its barcode (TAB-001) with its form and strength, not its name.\n'
+              'On: the dispenser also sees the names.\n'
+              'Doctors, supervisors, managers and HQ always see names. A medicine with no barcode keeps its name.',
+          names,
+          (v) => _setMedicineRule(branchId, DeskSetting.medicineNames, v, camp: camp, place: label),
+        ),
+        Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp3, Gsp.sp1, Gsp.sp2, Gsp.sp2),
+          child: Row(children: [
+            Icon(GIcons.catalogue, size: 16, color: c.textSecondary),
+            const SizedBox(width: Gsp.sp2),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Medicines listed', style: GText.body2(c.textPrimary)),
+                Text(
+                  hidden == 0 ? 'All proforma medicines shown' : '$hidden hidden${camp == null ? '' : ' in this camp'}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GText.caption(hidden == 0 ? c.textMuted : c.warning),
+                ),
+              ]),
+            ),
+            OutlinedButton.icon(
+              onPressed: () => _openBranchMedicines(place),
+              icon: const Icon(GIcons.visibility, size: 16),
+              label: const Text('Show / hide'),
+            ),
+          ]),
+        ),
+      ];
+      return Container(
+        margin: const EdgeInsets.only(top: Gsp.sp2),
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(borderRadius: OfficeErp.radius, border: Border.all(color: c.border)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Container(
+            color: c.surfaceSunken,
+            padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),
+            child: Row(children: [
+              Icon(camp == null && camps.isNotEmpty ? GIcons.layers : (camp == null ? GIcons.branch : GIcons.location),
+                  size: 14, color: c.textSecondary),
+              const SizedBox(width: Gsp.sp1),
+              Expanded(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.body2Bold(c.textPrimary))),
+            ]),
           ),
-      ]),
-    );
+          for (final (i, r) in rows.indexed)
+            DecoratedBox(
+              decoration: BoxDecoration(border: i == 0 ? null : Border(top: BorderSide(color: c.border))),
+              child: r,
+            ),
+        ]),
+      );
+    }
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (camps.isNotEmpty) ...[
+        Text('How are the ${camps.length} camps run?', style: GText.caption(c.textSecondary)),
+        const SizedBox(height: Gsp.sp1),
+        SegmentedButton<String>(
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(value: BranchDeskSettings.campsTogether, icon: Icon(GIcons.layers, size: 16), label: Text('All camps together')),
+            ButtonSegment(value: BranchDeskSettings.campsSeparate, icon: Icon(GIcons.location, size: 16), label: Text('Each camp separately')),
+          ],
+          selected: {separate ? BranchDeskSettings.campsSeparate : BranchDeskSettings.campsTogether},
+          onSelectionChanged: canChange
+              ? (s) {
+                  final mode = s.first;
+                  if ((mode == BranchDeskSettings.campsSeparate) != separate) _setCampMode(branchId, branchName, mode, camps);
+                }
+              : null,
+        ),
+        const SizedBox(height: Gsp.sp1),
+        Text(
+          separate
+              ? 'Each camp has its own names setting and medicines list.'
+              : 'One names setting and one medicines list for every camp.',
+          style: GText.caption(c.textMuted),
+        ),
+      ],
+      for (final (camp, label) in places) placeCard(camp, label),
+      if (!canChange)
+        Padding(
+          padding: const EdgeInsets.only(top: Gsp.sp2),
+          child: Row(children: [
+            Icon(GIcons.lock, size: 14, color: c.textMuted),
+            const SizedBox(width: Gsp.sp2),
+            Expanded(child: Text('Only HQ and the Chairman can change these.', style: GText.caption(c.textMuted))),
+          ]),
+        ),
+    ]);
   }
 
   /// Opens "Proforma per branch" for every branch (by type, by medicine, requests…).
@@ -1674,7 +1659,9 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
             displayBranches = displayBranches.where((b) {
               final name = (b['name'] ?? '').toString().toLowerCase();
               final id = (b['id'] ?? '').toString().toLowerCase();
-              return name.contains(_searchQuery) || id.contains(_searchQuery);
+              final city = BranchProfile.text(b, BranchProfile.city).toLowerCase();
+              final boss = BranchIncharge.shown(b).name.toLowerCase();
+              return name.contains(_searchQuery) || id.contains(_searchQuery) || city.contains(_searchQuery) || boss.contains(_searchQuery);
             }).toList();
           }
 
@@ -1748,13 +1735,45 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
                 label: 'Branch',
                 flex: 4,
                 sortValue: (b) => (b['name'] ?? '').toString().toLowerCase(),
-                cell: (b) => OfficeErpCell.primary(context, (b['name'] ?? 'Branch').toString(), sub: 'ID: ${b['id'] ?? ''}'),
+                cell: (b) {
+                  final city = BranchProfile.text(b, BranchProfile.city);
+                  return OfficeErpCell.primary(
+                    context,
+                    (b['name'] ?? 'Branch').toString(),
+                    sub: city.isEmpty ? 'ID: ${b['id'] ?? ''}' : '$city · ID: ${b['id'] ?? ''}',
+                  );
+                },
+              ),
+              OfficeErpColumn(
+                label: 'In charge',
+                flex: 3,
+                hideBelow: 1100,
+                sortValue: (b) => BranchIncharge.shown(b).name.toLowerCase(),
+                cell: (b) {
+                  final s = BranchIncharge.shown(b);
+                  if (s.name.isEmpty) return OfficeErpCell.text(context, 'Not set', muted: true);
+                  if (!s.hasLeft) return OfficeErpCell.text(context, s.name);
+                  final c = context.comfort;
+                  return Row(children: [
+                    Icon(GIcons.warning, size: 14, color: c.warning),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Tooltip(
+                        message: BranchIncharge.leftText(s, GmwfDates.dmy),
+                        child: Text('${s.name} · has left',
+                            maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.body2(c.warning)),
+                      ),
+                    ),
+                  ]);
+                },
               ),
               OfficeErpColumn(
                 label: 'Helpline',
                 flex: 3,
                 hideBelow: 1000,
-                cell: (b) => OfficeErpCell.mono(context, _helplineOf(b)),
+                cell: (b) => BranchProfile.helplineOf(b).isEmpty
+                    ? OfficeErpCell.text(context, 'Not set', muted: true)
+                    : OfficeErpCell.mono(context, _helplineOf(b)),
               ),
               OfficeErpColumn(
                 label: 'Dispensary',
@@ -1863,7 +1882,7 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
               master: OfficeErpCard(
                 toolbar: OfficeErpToolbar(
                   search: _searchController,
-                  searchHint: 'Search branches by name or ID...',
+                  searchHint: 'Search by name, city, person in charge or ID…',
                 ),
                 child: RefreshIndicator(onRefresh: _refreshBranches, child: table),
               ),
@@ -1906,16 +1925,6 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
     final f = _facilitiesOf(branch);
     final vitalsOn = _vitalsTokenOn(branch, branchId);
     final donationOn = _donationBoxOn(branch, branchId);
-    final hiddenMeds = ProformaBranchAccess.hiddenBarcodes(branchId).length;
-
-    Widget sectionTitle(String text, {Widget? trailing}) => Padding(
-          padding: const EdgeInsets.only(top: Gsp.sp4, bottom: Gsp.sp2),
-          child: Row(children: [
-            Expanded(child: Text(text.toUpperCase(), style: GText.overline(c.textMuted))),
-            ?trailing,
-          ]),
-        );
-
     Widget box(List<Widget> rows) => Container(
           decoration: BoxDecoration(borderRadius: OfficeErp.radius, border: Border.all(color: c.border)),
           child: Column(children: [
@@ -2008,167 +2017,392 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
       ...f.sch.map((d) => unitRow(GIcons.student, d)),
     ];
 
+    final canEdit = _isAdminOrExecutive;
+    void openDetails() => _openProfile(branchId, branch, BranchProfileTab.details);
+    void openContacts() => _openProfile(branchId, branch, BranchProfileTab.contacts);
+    Widget editButton(VoidCallback onTap, {String label = 'Edit'}) => TextButton.icon(
+          onPressed: onTap,
+          style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+          icon: const Icon(GIcons.edit, size: 14),
+          label: Text(label),
+        );
+    final opened = DateTime.tryParse(BranchProfile.text(branch, BranchProfile.openedOn));
+    final city = BranchProfile.text(branch, BranchProfile.city);
+    final address = BranchProfile.text(branch, BranchProfile.address);
+    final mapLink = BranchProfile.text(branch, BranchProfile.mapLink);
+    final incharge = BranchIncharge.shown(branch);
+    final inchargeName = incharge.name;
+    final inchargePhone = incharge.phone;
+    final inPerson = incharge.person;
+    final missing = BranchProfile.missing(branch);
+    final urduName = BranchProfile.text(branch, BranchProfile.nameUrdu);
+    final notes = BranchProfile.text(branch, BranchProfile.notes);
+    final others = BranchProfile.otherNumbersOf(branch);
+    final helpline = BranchProfile.helplineOf(branch);
+    final landline = BranchProfile.text(branch, BranchProfile.landline);
+    final waReports = BranchProfile.text(branch, BranchProfile.whatsappReports);
+    final deptCount = [f.disp, f.dast, f.madr, f.sch].where((l) => l.isNotEmpty).length;
+    final filled = 4 - missing.length;
+
+    // Edit details · Facilities & timings · More — one row; on a narrow panel Edit details
+    // takes its own full line and the other two share the next (never a lone "More").
+    final moreMenu = GmwfMenuButton<String>(
+      tooltip: 'More branch options',
+      onSelected: (val) {
+        switch (val) {
+          case 'contacts':
+            openContacts();
+          case 'timings':
+            _openDasterkhwaanTimingsDialog(context, branchId, branchName, branch);
+          case 'camp':
+            _openAddOrEditCampDialog(context, branchId, branchName);
+          case 'offboard':
+            _offboardBranch(context, branchId, branchName, isOffboarded);
+        }
+      },
+      items: [
+        if (canEdit) const GmwfMenuItem('contacts', 'Helpline and contacts', icon: GIcons.phone),
+        const GmwfMenuItem('timings', 'Meal times (Dasterkhwaan)', icon: GIcons.time),
+        if (BranchCreatePermission.canCreate()) const GmwfMenuItem('camp', 'Add camp', icon: GIcons.location),
+        if (canEdit)
+          GmwfMenuItem(
+            'offboard',
+            isOffboarded ? 'Reactivate branch' : 'Offboard branch',
+            icon: isOffboarded ? GIcons.refresh : GIcons.lock,
+            tone: isOffboarded ? c.success : c.warning,
+          ),
+      ],
+    );
+    final editDetailsButton = FilledButton.icon(
+      onPressed: openDetails,
+      icon: const Icon(GIcons.edit, size: 16),
+      label: const Text('Edit details'),
+    );
+    final facilitiesButton = OutlinedButton.icon(
+      onPressed: () => _openFacilityEditor(context, branchId, branchName, branch),
+      icon: const Icon(GIcons.branch, size: 16),
+      label: const Text('Facilities & timings', maxLines: 1, overflow: TextOverflow.ellipsis),
+    );
+    final actionBar = LayoutBuilder(builder: (context, box) {
+      if (box.maxWidth >= 460) {
+        return Row(children: [
+          if (canEdit) ...[Expanded(child: editDetailsButton), const SizedBox(width: Gsp.sp2)],
+          Expanded(child: facilitiesButton),
+          const SizedBox(width: Gsp.sp2),
+          moreMenu,
+        ]);
+      }
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (canEdit) ...[editDetailsButton, const SizedBox(height: Gsp.sp2)],
+        Row(children: [Expanded(child: facilitiesButton), const SizedBox(width: Gsp.sp2), moreMenu]),
+      ]);
+    });
+
     return OfficeErpDetailPanel(
       title: branchName,
-      subtitle: 'ID: $branchId',
+      leading: GmwfIconTile(icon: GIcons.branch, tone: isOffboarded ? c.warning : c.brand, size: 44),
+      subtitle: [
+        if (urduName.isNotEmpty) urduName,
+        if (city.isNotEmpty) city,
+        'ID: $branchId',
+      ].join(' · '),
       onClose: onClose,
       chips: [
         isOffboarded ? OfficeErpChip('Offboarded', color: c.warning) : OfficeErpChip('Active', color: c.success),
-      ],
-      actions: [
-        FilledButton.icon(
-          onPressed: () => _openFacilityEditor(context, branchId, branchName, branch),
-          icon: const Icon(GIcons.edit, size: 16),
-          label: const Text('Edit facilities'),
-        ),
-        if (BranchCreatePermission.canCreate())
-        OutlinedButton.icon(
-          onPressed: () => _openAddOrEditCampDialog(context, branchId, branchName),
-          icon: const Icon(GIcons.location, size: 16),
-          label: const Text('Add camp'),
-        ),
-        GmwfMenuButton<String>(
-          tooltip: 'More branch options',
-          onSelected: (val) {
-            switch (val) {
-              case 'timings':
-                _openDasterkhwaanTimingsDialog(context, branchId, branchName, branch);
-                break;
-              case 'contacts':
-                _openBranchContactsDialog(context, branchId, branchName, branch);
-                break;
-              case 'offboard':
-                _offboardBranch(context, branchId, branchName, isOffboarded);
-                break;
-            }
-          },
-          items: [
-            const GmwfMenuItem('timings', 'Dasterkhwaan timings', icon: GIcons.time),
-            const GmwfMenuItem('contacts', 'Helpline and contacts', icon: GIcons.phone),
-            if (_isAdminOrExecutive)
-              GmwfMenuItem(
-                'offboard',
-                isOffboarded ? 'Reactivate branch' : 'Offboard branch',
-                icon: isOffboarded ? GIcons.refresh : GIcons.lock,
-                tone: isOffboarded ? c.success : c.warning,
-              ),
-          ],
-        ),
+        if (f.camps.isNotEmpty) OfficeErpChip('${f.camps.length} camp${f.camps.length == 1 ? '' : 's'}', color: c.info),
       ],
       children: [
-        OfficeErpFacts(title: 'Contact', facts: [('Helpline', _helplineOf(branch))]),
-
-        sectionTitle('Facilities'),
-        box([
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),
-            child: Wrap(spacing: Gsp.sp3, runSpacing: Gsp.sp1, children: [
-              Text('${f.disp.length} Dispensary', style: GText.caption(c.textSecondary)),
-              Text('${f.dast.length} Dasterkhwaan', style: GText.caption(c.textSecondary)),
-              Text('${f.madr.length} Madrassa', style: GText.caption(c.textSecondary)),
-              Text('${f.sch.length} School', style: GText.caption(c.textSecondary)),
-            ]),
+        const SizedBox(height: Gsp.sp3),
+        actionBar,
+        const SizedBox(height: Gsp.sp3),
+        BranchKeyFigures(figures: [
+          BranchKeyFigure(GIcons.layers, '$deptCount of 4', 'Departments running', tone: c.brand),
+          BranchKeyFigure(GIcons.location, '${f.camps.length}', f.camps.length == 1 ? 'Camp' : 'Camps', tone: c.info),
+          BranchKeyFigure(
+            GIcons.phone,
+            helpline.isEmpty ? 'Not set' : helpline,
+            'Helpline',
+            tone: helpline.isEmpty ? c.warning : c.success,
+            onTap: canEdit ? openContacts : null,
           ),
-          ...units,
-        ]),
-
-        sectionTitle('Rules'),
-        box([
-          policyRow(
-            GIcons.token,
-            'Dual tokens',
-            vitalsOn ? 'On — vitals token and doctor token' : 'Off — one token per patient per day',
-            'On: reception can issue a vitals-only token and a regular token for the same patient in one day.\n'
-                'Off: one token per patient per day, and the vitals token button is hidden on the reception and hybrid desks.',
-            vitalsOn,
-            () => _toggleVitalsToken(branch, branchId),
-          ),
-          policyRow(
-            GIcons.donationBox,
-            'Donation box',
-            donationOn ? 'On' : 'Off',
-            'On: this branch can use donation boxes.',
-            donationOn,
-            () => _toggleDonationBox(branch, branchId),
+          BranchKeyFigure(
+            missing.isEmpty ? GIcons.checkCircle : GIcons.edit,
+            '$filled of 4',
+            missing.isEmpty ? 'Details complete' : 'Details filled in',
+            tone: missing.isEmpty ? c.success : c.warning,
+            progress: filled / 4,
+            onTap: canEdit && missing.isNotEmpty ? openDetails : null,
           ),
         ]),
 
-        // Medicines (user, 2026-12-09): how new stock gets in, what the dispenser sees, and
-        // which medicines this branch has — in one place, per camp where the branch has
-        // camps. All of it works at once on the branch's desks.
-        // Shown for every branch (user, 2026-12-10): a branch whose facility list holds no
-        // dispensary (Gujrat, Jalal Pur Jattan) still has stock and desks to set.
-        ...[
-          sectionTitle('Medicines'),
-          if (f.disp.isEmpty)
-            Padding(
-              padding: const EdgeInsets.only(bottom: Gsp.sp2),
-              child: Text(
-                'No dispensary is listed under Facilities for this branch. These rules still apply to its desks.',
-                style: GText.caption(c.textMuted),
+        // ── Details ───────────────────────────────────────────────────────────
+        BranchSectionCard(
+          icon: GIcons.info,
+          title: 'Details',
+          subtitle: [
+            if (incharge.hasLeft) 'In charge has left: choose a new one',
+            missing.isEmpty ? (incharge.hasLeft ? '' : 'Where it is and who runs it') : 'Still to add: ${missing.join(', ')}',
+          ].where((s) => s.isNotEmpty).join(' · '),
+          action: canEdit ? editButton(openDetails) : null,
+          child: BranchFactGrid(
+            wide: {1, if (notes.isNotEmpty) 4},
+            tiles: [
+              BranchFactTile(icon: GIcons.location, label: 'City', value: city, onAdd: canEdit ? openDetails : null),
+              BranchFactTile(
+                icon: GIcons.home,
+                label: 'Address',
+                value: address,
+                detail: mapLink.isEmpty ? null : 'Map link saved',
+                onAdd: canEdit ? openDetails : null,
               ),
-            ),
-          _medicineRulesBox(branchId, branchName),
-          const SizedBox(height: Gsp.sp2),
-          box([
-            Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp3, Gsp.sp2, Gsp.sp2, Gsp.sp2),
-              child: Row(children: [
-                Icon(GIcons.catalogue, size: 16, color: c.textSecondary),
-                const SizedBox(width: Gsp.sp2),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('Medicines shown here', style: GText.body2(c.textPrimary)),
-                    Text(
-                      hiddenMeds == 0 ? 'All proforma medicines shown' : '$hiddenMeds hidden in this branch',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: GText.caption(hiddenMeds == 0 ? c.textMuted : c.warning),
-                    ),
-                  ]),
-                ),
-                OutlinedButton.icon(
-                  onPressed: () => _openBranchMedicines(branchId),
-                  icon: const Icon(GIcons.visibility, size: 16),
-                  label: const Text('Show / hide'),
-                ),
-              ]),
-            ),
-            if (_hasHqStockTools)
-              Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp3, Gsp.sp2, Gsp.sp2, Gsp.sp2),
-                child: Row(children: [
-                  Icon(GIcons.shield, size: 16, color: c.textSecondary),
-                  const SizedBox(width: Gsp.sp2),
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text('Stock and HQ tools', style: GText.body2(c.textPrimary)),
-                      Text(
-                        'Register medicine · Sync from cloud · Select to delete · Clean up',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: GText.caption(c.textMuted),
+              BranchFactTile(
+                icon: GIcons.profile,
+                label: 'Person in charge',
+                value: inchargeName,
+                badge: inPerson?.tag,
+                tone: incharge.hasLeft ? c.warning : c.brand,
+                detail: [
+                  if (inPerson != null && incharge.live && inPerson.what.isNotEmpty) inPerson.what,
+                  if (inchargePhone.isNotEmpty) inchargePhone,
+                ].join(' · '),
+                notes: [
+                  if (inPerson != null && !incharge.live)
+                    Text('(details from last save; record not on this PC)', style: GText.caption(c.textMuted)),
+                  if (incharge.since.isNotEmpty)
+                    Text('In charge since ${GmwfDates.dmy(DateTime.parse(incharge.since))}',
+                        style: GText.caption(c.textSecondary)),
+                  if (incharge.hasLeft)
+                    Container(
+                      margin: const EdgeInsets.only(top: 4),
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: c.warning.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(6),
                       ),
-                    ]),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Icon(GIcons.warning, size: 14, color: c.warning),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(BranchIncharge.leftText(incharge, GmwfDates.dmy),
+                              style: GText.caption(c.warning)),
+                        ),
+                      ]),
+                    ),
+                  if (incharge.upcoming != null)
+                    Text(
+                      'From ${GmwfDates.dmy(DateTime.parse(incharge.upcoming!.from))}: ${incharge.upcoming!.name}',
+                      style: GText.caption(c.info),
+                    ),
+                ],
+                actions: [
+                  if (canEdit && incharge.isSet)
+                    TextButton(
+                      onPressed: () => _changeIncharge(branchId, branch, branchName),
+                      child: Text(incharge.hasLeft ? 'Choose new in-charge' : 'Change person in charge'),
+                    ),
+                  if (inPerson != null && incharge.live)
+                    TextButton(onPressed: () => _openIncharge(inPerson), child: const Text('Open')),
+                  if (incharge.history.isNotEmpty)
+                    TextButton(
+                      onPressed: () => showInchargeHistory(context, branchName: branchName, state: incharge),
+                      child: Text('Past in-charges (${incharge.history.length})'),
+                    ),
+                  if (canEdit && incharge.upcoming != null)
+                    TextButton(
+                      onPressed: () => _cancelPlannedIncharge(branchId, branch, incharge.upcoming!),
+                      child: const Text('Cancel planned change'),
+                    ),
+                  if (inPerson != null && canEdit)
+                    TextButton(
+                      onPressed: () => _unlinkIncharge(branchId, branch, inPerson),
+                      child: Text('Unlink', style: TextStyle(color: c.danger)),
+                    ),
+                ],
+                addLabel: 'Add person in charge',
+                onAdd: canEdit ? () => _changeIncharge(branchId, branch, branchName) : null,
+              ),
+              BranchFactTile(
+                icon: GIcons.calendar,
+                label: 'Opened on',
+                value: opened == null ? '' : GmwfDates.dmy(opened),
+                addLabel: 'Add opening date',
+                onAdd: canEdit ? openDetails : null,
+              ),
+              if (notes.isNotEmpty) BranchFactTile(icon: GIcons.checklist, label: 'Notes', value: notes),
+            ],
+          ),
+        ),
+
+        // ── Contacts ──────────────────────────────────────────────────────────
+        BranchSectionCard(
+          icon: GIcons.contact,
+          title: 'Contacts',
+          subtitle: 'Printed on receipts and prescriptions',
+          tone: c.info,
+          action: canEdit ? editButton(openContacts) : null,
+          child: BranchFactGrid(
+            wide: {if (others.isNotEmpty) 3},
+            tiles: [
+              BranchFactTile(
+                icon: GIcons.phone,
+                label: 'Helpline',
+                value: helpline,
+                badge: 'On receipts',
+                addLabel: 'Add helpline',
+                tone: c.success,
+                onAdd: canEdit ? openContacts : null,
+              ),
+              BranchFactTile(icon: GIcons.phoneDevice, label: 'Landline', value: landline, onAdd: canEdit ? openContacts : null),
+              BranchFactTile(
+                icon: GIcons.whatsapp,
+                label: 'WhatsApp for reports',
+                value: waReports,
+                addLabel: 'Add WhatsApp number',
+                tone: c.success,
+                onAdd: canEdit ? openContacts : null,
+              ),
+              if (others.isNotEmpty) BranchFactTile(icon: GIcons.contact, label: 'Other numbers', value: others.join('  ·  ')),
+            ],
+          ),
+        ),
+
+        // ── Facilities ────────────────────────────────────────────────────────
+        BranchSectionCard(
+          icon: GIcons.layers,
+          title: 'Facilities',
+          subtitle: deptCount == 0 ? 'No department listed yet' : 'Departments and their shifts',
+          action: editButton(() => _openFacilityEditor(context, branchId, branchName, branch)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Wrap(spacing: Gsp.sp2, runSpacing: Gsp.sp2, children: [
+              BranchDeptPill(icon: GIcons.dispensary, label: 'Dispensary', count: f.disp.length, tone: c.danger),
+              BranchDeptPill(icon: GIcons.food, label: 'Dasterkhwaan', count: f.dast.length, tone: c.warning),
+              BranchDeptPill(icon: GIcons.quran, label: 'Madrassa', count: f.madr.length, tone: c.success),
+              BranchDeptPill(icon: GIcons.student, label: 'School', count: f.sch.length, tone: c.info),
+            ]),
+            if (units.isNotEmpty) ...[
+              const SizedBox(height: Gsp.sp2),
+              box(units),
+            ],
+            if (madrassaFacts.isNotEmpty) ...[
+              const SizedBox(height: Gsp.sp2),
+              BranchFactGrid(tiles: [
+                for (final (label, value) in madrassaFacts)
+                  BranchFactTile(
+                    icon: label == 'Fees' ? GIcons.fees : (label == 'Shifts' ? GIcons.time : GIcons.quran),
+                    label: 'Madrassa ${label.toLowerCase()}',
+                    value: value,
+                    tone: c.success,
                   ),
-                  OutlinedButton.icon(
-                    onPressed: () => _openBranchInventory(branchId),
-                    icon: const Icon(GIcons.medicine, size: 16),
-                    label: const Text('Open stock'),
+              ]),
+            ],
+          ]),
+        ),
+
+        // ── Rules ─────────────────────────────────────────────────────────────
+        BranchSectionCard(
+          icon: GIcons.checklist,
+          title: 'Rules',
+          subtitle: 'Reception and donations',
+          tone: c.warning,
+          child: box([
+            policyRow(
+              GIcons.token,
+              'Dual tokens',
+              vitalsOn ? 'On — vitals token and doctor token' : 'Off — one token per patient per day',
+              'On: reception can issue a vitals-only token and a regular token for the same patient in one day.\n'
+                  'Off: one token per patient per day, and the vitals token button is hidden on the reception and hybrid desks.',
+              vitalsOn,
+              () => _toggleVitalsToken(branch, branchId),
+            ),
+            policyRow(
+              GIcons.donationBox,
+              'Donation box',
+              donationOn ? 'On' : 'Off',
+              'On: this branch can use donation boxes.',
+              donationOn,
+              () => _toggleDonationBox(branch, branchId),
+            ),
+          ]),
+        ),
+
+        // ── Medicines ─────────────────────────────────────────────────────────
+        // How new stock gets in, what the dispenser sees, and which medicines are listed:
+        // for the whole branch, or per camp when the branch runs its camps separately.
+        BranchSectionCard(
+          icon: GIcons.medicine,
+          title: 'Medicines',
+          subtitle: 'Stock approval, names on the dispensing desk, medicines listed',
+          tone: c.danger,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (f.disp.isEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: Gsp.sp2),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Icon(GIcons.info, size: 14, color: c.info),
+                  const SizedBox(width: Gsp.sp1),
+                  Expanded(
+                    child: Text(
+                      'Facilities lists no dispensary for this branch yet. These settings still apply to any '
+                      'dispensary desk that works under $branchName.',
+                      style: GText.caption(c.textSecondary),
+                    ),
                   ),
                 ]),
               ),
+            _medicineRulesBox(branchId, branchName),
+            if (_hasHqStockTools) ...[
+              const SizedBox(height: Gsp.sp2),
+              box([
+                Padding(
+                  padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp3, Gsp.sp2, Gsp.sp2, Gsp.sp2),
+                  child: Row(children: [
+                    Icon(GIcons.shield, size: 16, color: c.textSecondary),
+                    const SizedBox(width: Gsp.sp2),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text('Stock and HQ tools', style: GText.body2(c.textPrimary)),
+                        Text(
+                          'Register medicine · Sync from cloud · Select to delete · Clean up',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: GText.caption(c.textMuted),
+                        ),
+                      ]),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () => _openBranchInventory(branchId),
+                      icon: const Icon(GIcons.medicine, size: 16),
+                      label: const Text('Open stock'),
+                    ),
+                  ]),
+                ),
+              ]),
+            ],
           ]),
-        ],
+        ),
 
-        if (madrassaFacts.isNotEmpty) OfficeErpFacts(title: 'Madrassa', facts: madrassaFacts),
-
-        if (f.camps.isNotEmpty) ...[
-          sectionTitle('Camps (${f.camps.length})'),
-          box([
-            for (final camp in f.camps) _campRow(branchId, branchName, camp),
-          ]),
-        ],
+        // ── Camps ─────────────────────────────────────────────────────────────
+        BranchSectionCard(
+          icon: GIcons.location,
+          title: 'Camps',
+          subtitle: f.camps.isEmpty ? 'All work is in the branch itself' : '${f.camps.length} camp${f.camps.length == 1 ? '' : 's'} under this branch',
+          tone: c.info,
+          action: BranchCreatePermission.canCreate()
+              ? TextButton.icon(
+                  onPressed: () => _openAddOrEditCampDialog(context, branchId, branchName),
+                  style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                  icon: const Icon(GIcons.add, size: 14),
+                  label: const Text('Add camp'),
+                )
+              : null,
+          child: f.camps.isEmpty
+              ? Text(
+                  'A camp is a second place of work under this branch with its own desks and stock.',
+                  style: GText.caption(c.textMuted),
+                )
+              : box([for (final camp in f.camps) _campRow(branchId, branchName, camp)]),
+        ),
+        const SizedBox(height: Gsp.sp3),
       ],
     );
   }
@@ -2219,24 +2453,30 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
               ),
           ]),
         ),
-        IconButton(
-          tooltip: 'Edit camp',
-          visualDensity: VisualDensity.compact,
-          onPressed: () => _openAddOrEditCampDialog(context, branchId, branchName, existingCamp: camp),
-          icon: Icon(GIcons.edit, size: 16, color: c.textSecondary),
-        ),
-        IconButton(
-          tooltip: isCampClosed ? 'Reactivate camp' : 'Close camp',
-          visualDensity: VisualDensity.compact,
-          onPressed: () => _toggleCampClose(context, branchId, branchName, camp),
-          icon: Icon(isCampClosed ? GIcons.refresh : GIcons.lock, size: 16, color: isCampClosed ? c.success : c.warning),
-        ),
-        IconButton(
-          tooltip: 'Delete camp',
-          visualDensity: VisualDensity.compact,
-          onPressed: () => _deleteCamp(context, branchId, branchName, camp),
-          icon: Icon(GIcons.delete, size: 16, color: c.danger),
-        ),
+        if (_isAdminOrExecutive)
+          GmwfMenuButton<String>(
+            tooltip: 'Camp options',
+            onSelected: (v) {
+              switch (v) {
+                case 'edit':
+                  _openAddOrEditCampDialog(context, branchId, branchName, existingCamp: camp);
+                case 'close':
+                  _toggleCampClose(context, branchId, branchName, camp);
+                case 'remove':
+                  _deleteCamp(context, branchId, branchName, camp);
+              }
+            },
+            items: [
+              const GmwfMenuItem('edit', 'Edit camp', icon: GIcons.edit),
+              GmwfMenuItem(
+                'close',
+                isCampClosed ? 'Reopen camp' : 'Close camp',
+                icon: isCampClosed ? GIcons.refresh : GIcons.lock,
+                tone: isCampClosed ? c.success : c.warning,
+              ),
+              GmwfMenuItem('remove', 'Remove camp', icon: GIcons.delete, tone: c.danger),
+            ],
+          ),
       ]),
     );
   }

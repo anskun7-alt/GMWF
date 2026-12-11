@@ -14,6 +14,7 @@
 
 import 'package:gmwf/design/components/app_toast.dart' as toast; // the app's notifications
 import 'dart:async';
+import 'package:gmwf/utils/dispose_after_close.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
 
 import 'package:flutter/material.dart';
@@ -322,7 +323,7 @@ class _ExpiryPageState extends State<ExpiryPage> {
         },
       ),
     );
-    note.dispose();
+    disposeAfterClose([note]);
     return result;
   }
 

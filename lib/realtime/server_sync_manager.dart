@@ -60,6 +60,7 @@ import '../services/camp_session_service.dart';
 import '../services/quota_service.dart';
 import '../services/cloud/cloud_db.dart';
 import '../services/cloud/sync_log.dart';
+import '../services/stock/days_given.dart';
 import '../services/stock_floor.dart';
 import '../services/sync_service.dart';
 import 'lan_server.dart';
@@ -861,6 +862,7 @@ class ServerSyncManager {
       'completedAt':    data['completedAt'] ?? now,
       ...?user?.toAuditMap(),
     };
+    DaysGiven.copyInto(update, data);
 
     LocalStorageService.updateLocalEntryField(branchId, serial, update);
     debugPrint('[SSM] ✅ dispense saved: $branchId-$serial by ${user?.username}');

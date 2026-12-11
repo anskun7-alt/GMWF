@@ -17,6 +17,8 @@ import 'package:gmwf/services/stock/stock_day_book.dart';
 import 'package:gmwf/services/stock/stock_ledger.dart';
 import 'package:gmwf/services/stock/stock_movement.dart';
 import 'package:gmwf/services/stock/ledger_export.dart';
+import 'package:gmwf/services/stock/stock_base_log.dart';
+import 'package:gmwf/services/stock/stock_removal.dart';
 import 'package:gmwf/services/stock/stock_sheet.dart';
 import 'package:gmwf/widgets/gmwf_dialog.dart';
 import 'package:gmwf/widgets/gmwf_empty_state.dart';
@@ -370,7 +372,7 @@ class _LedgerStockSheetViewState extends State<LedgerStockSheetView> {
           ),
           const SizedBox(height: 8),
           Text(
-            'How to read it: Opening + Added − Given ± Corrected = Closing. The Closing of one day is the '
+            'How to read it: Opening + Added − Given − Damaged ± Corrected = Closing. The Closing of one day is the '
             'Opening of the next. Tap a medicine to see who added or corrected it.',
             style: TextStyle(fontSize: 11.5, color: c.textSecondary),
           ),
@@ -418,6 +420,8 @@ class _LedgerStockSheetViewState extends State<LedgerStockSheetView> {
         tile('Added', '+${_q(s.added)}', c.success, 'stock entered'),
         gap,
         tile('Given', '−${_q(s.given)}', c.info, 'to patients'),
+        gap,
+        tile('Damaged', s.removed == 0 ? '0' : '−${_q(s.removed)}', s.removed == 0 ? c.textSecondary : c.danger, 'expired, lost'),
         gap,
         tile('Corrected', _signed(s.corrected), s.corrected == 0 ? c.textSecondary : c.warning, 'edits and counts'),
         gap,
@@ -495,6 +499,7 @@ class _LedgerStockSheetViewState extends State<LedgerStockSheetView> {
           n('Opening'),
           n('Added'),
           n('Given'),
+          n('Damaged'),
           n('Corrected'),
           n('Closing'),
         ],
@@ -547,6 +552,7 @@ class _LedgerStockSheetViewState extends State<LedgerStockSheetView> {
             _num(c, r.opening, color: r.openingBelowZero ? c.danger : c.textPrimary, zeroMuted: false),
             _num(c, r.added, color: c.success, prefix: '+'),
             _num(c, r.given, color: c.info, prefix: '−'),
+            _num(c, r.removed, color: c.danger, prefix: '−'),
             SizedBox(
               width: _numW,
               child: Text(
@@ -645,6 +651,7 @@ class _LedgerStockSheetViewState extends State<LedgerStockSheetView> {
                 fig('Opening', _q(r.opening), r.openingBelowZero ? c.danger : c.textPrimary),
                 fig('Added', r.added == 0 ? '—' : '+${_q(r.added)}', r.added == 0 ? c.textMuted : c.success),
                 fig('Given', r.given == 0 ? '—' : '−${_q(r.given)}', r.given == 0 ? c.textMuted : c.info),
+                fig('Damaged', r.removed == 0 ? '—' : '−${_q(r.removed)}', r.removed == 0 ? c.textMuted : c.danger),
                 fig('Corr.', r.corrected == 0 ? '—' : _signed(r.corrected), r.corrected == 0 ? c.textMuted : c.warning),
                 fig('Closing', _q(r.closing), c.brandStrong),
               ],
@@ -663,6 +670,8 @@ class _LedgerStockSheetViewState extends State<LedgerStockSheetView> {
     final r = ref.trim();
     if (r.isEmpty) return '';
     if (r.startsWith('req_') || r.startsWith('request|')) return 'approved request';
+    if (r.startsWith(StockRemoval.refPrefix)) return StockRemoval.noteForRef(r);
+    if (StockBaseLog.isBaseChangeRef(r)) return StockBaseLog.describeRef(r);
     return r;
   }
 
@@ -773,6 +782,7 @@ class _LedgerStockSheetViewState extends State<LedgerStockSheetView> {
           _sumLine(c, 'Opening', _q(r.opening), r.openingBelowZero ? c.danger : c.textPrimary),
           _sumLine(c, 'Added', '+${_q(r.added)}', c.success),
           _sumLine(c, 'Given to patients', '−${_q(r.given)}', c.info),
+          _sumLine(c, 'Damaged, expired or lost', '−${_q(r.removed)}', c.danger),
           _sumLine(c, 'Corrected (edits, counts)', _signed(r.corrected), c.warning),
           Divider(color: c.border),
           _sumLine(c, 'Closing', _q(r.closing), c.brandStrong, bold: true),
@@ -832,7 +842,7 @@ class _LedgerStockSheetViewState extends State<LedgerStockSheetView> {
       notes: [
         'What this shows: for every medicine, how much was in stock at the start of the period, how much '
         'came in, how much was given to patients, any corrections, and how much was left at the end.',
-        'How to read a line: Stock at start + Added - Given to patients + Corrected = Stock at end. '
+        'How to read a line: Stock at start + Added - Given to patients - Damaged, expired or lost + Corrected = Stock at end. '
         '"Corrected" is an approved edit or a shelf count (it can be a minus).',
         'For a shelf check: write what is really on the shelf under "Shelf count"; in Excel the difference '
         'is worked out for you (a minus means less on the shelf than the app shows).',
@@ -852,12 +862,13 @@ class _LedgerStockSheetViewState extends State<LedgerStockSheetView> {
             'Stock at start',
             'Added (new stock)',
             'Given to patients',
+            'Damaged, expired or lost',
             'Corrected',
             'Stock at end (app)',
             'Shelf count',
             'Difference',
           ],
-          widths: const [0.5, 0.9, 2.6, 1.0, 1.0, 1.1, 1.1, 1.1, 1.0, 1.2, 1.0, 1.0],
+          widths: const [0.5, 0.9, 2.4, 0.9, 0.9, 1.0, 1.0, 1.0, 1.1, 1.0, 1.1, 1.0, 1.0],
           rows: [
             for (var i = 0; i < sheet.rows.length; i++)
               [
@@ -869,10 +880,11 @@ class _LedgerStockSheetViewState extends State<LedgerStockSheetView> {
                 sheet.rows[i].opening,
                 sheet.rows[i].added,
                 sheet.rows[i].given,
+                sheet.rows[i].removed,
                 sheet.rows[i].corrected,
                 sheet.rows[i].closing,
                 '',
-                LedgerFormula((row) => 'IF(K$row="","",K$row-J$row)'),
+                LedgerFormula((row) => 'IF(L$row="","",L$row-K$row)'),
               ],
           ],
           totals: [
@@ -884,6 +896,7 @@ class _LedgerStockSheetViewState extends State<LedgerStockSheetView> {
             sheet.opening,
             sheet.added,
             sheet.given,
+            sheet.removed,
             sheet.corrected,
             sheet.closing,
             '',
@@ -891,7 +904,7 @@ class _LedgerStockSheetViewState extends State<LedgerStockSheetView> {
           ],
         ),
         LedgerTable(
-          title: 'Stock added or corrected',
+          title: 'Stock added, removed or corrected',
           headers: const ['Date and time', 'Medicine', 'Code', 'What happened', 'Quantity (+ in / - out)', 'Done by', 'Note'],
           widths: const [1.5, 2.4, 0.9, 1.4, 1.2, 1.6, 1.4],
           rows: [
@@ -903,8 +916,8 @@ class _LedgerStockSheetViewState extends State<LedgerStockSheetView> {
                 switch (e.change.kind) {
                   StockMoveKind.restock => 'New stock added',
                   StockMoveKind.returned => 'Returned to the shelf',
-                  StockMoveKind.count => 'Shelf counted, figure set',
-                  StockMoveKind.adjust => 'Corrected',
+                  StockMoveKind.count => e.change.label == 'Counted' ? 'Shelf counted, figure set' : e.change.label,
+                  StockMoveKind.adjust => e.change.label,
                   StockMoveKind.dispense => 'Given to a patient',
                 },
                 e.change.delta,

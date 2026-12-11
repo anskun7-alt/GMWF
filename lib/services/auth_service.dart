@@ -520,7 +520,9 @@ class AuthService {
       final systemAccounts = {
         'chairman@system.com': {'role': 'chairman', 'username': 'chairman', 'branchId': 'all'},
         'ceo@system.com':      {'role': 'ceo',      'username': 'ceo',      'branchId': 'all'},
-        'server@gmd.com':      {'role': 'server',   'username': 'server',   'branchId': 'sialkot'},
+        // No fixed branch (was 'sialkot', which made any PC signed in with it a Sialkot server):
+        // the PC's "Server location" picks it, as on the login page and home router.
+        'server@gmd.com':      {'role': 'server',   'username': 'server',   'branchId': 'all'},
       };
       if (systemAccounts.containsKey(emailLower)) {
         final d = systemAccounts[emailLower]!;

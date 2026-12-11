@@ -19,6 +19,7 @@
 
 import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
 
@@ -31,8 +32,8 @@ import '../local_storage_service.dart';
 import '../master_proforma_service.dart';
 import '../sync_service.dart';
 import 'expiry_format.dart';
-import 'expiry_service.dart';
 import 'stock_actions.dart';
+import 'stock_delivery.dart';
 import 'stock_ledger.dart';
 import 'stock_log.dart';
 import 'stock_pool.dart';
@@ -91,8 +92,20 @@ class StockAddApproval {
 
   /// Whether THIS user's new stock in [branchId] / [camp] goes as a request: that place
   /// asks for approval and the user is not one of the roles that approve stock requests.
-  static bool mustAsk(String? branchId, {String? camp}) =>
-      neededIn(branchId, camp: camp) && !ExpiryService.canApprove(branchId: branchId);
+  ///
+  /// Stock audit plan D3 (user, 2026-12-11: "every addition"): EVERY addition, by any role,
+  /// goes as a request with its delivery details and waits for a second person. The branch
+  /// switch no longer turns this off; nobody approves their own request ([isOwnRequest]).
+  static bool mustAsk(String? branchId, {String? camp}) => true;
+
+  /// True when [request] was sent by the signed-in user (they may not approve it).
+  static bool isOwnRequest(Map request) {
+    final me = _me();
+    final by = _text(request['requestedBy']);
+    if (by.isNotEmpty && by != 'user' && by == me.uid) return true;
+    final byName = _text(request['requesterName'] ?? request['requestedByName']).toLowerCase();
+    return by.isEmpty && byName.isNotEmpty && byName == me.name.trim().toLowerCase();
+  }
 
   /// Who may change the medicine rules of a branch / camp (new stock needs approval, the
   /// dispenser sees medicine names): HQ and the Chairman only (user, 2026-12-09). Branch
@@ -177,6 +190,15 @@ class StockAddApproval {
     return (uid: uid.isEmpty ? 'user' : uid, name: name);
   }
 
+  static String _pcName() {
+    if (kIsWeb) return 'web';
+    try {
+      return Platform.localHostname;
+    } catch (_) {
+      return '';
+    }
+  }
+
   static String _fmt(num v) => v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(1);
 
   /// One plain line for the approver: what approving does.
@@ -201,9 +223,16 @@ class StockAddApproval {
     String? month,
     String reason = '',
     String source = 'Update Stock',
+    // Delivery details (required for every addition, stock audit plan part 2).
+    StockDelivery? delivery,
+    String? deliveryPhoto,
   }) async {
     final real = lines.where((l) => l.qty > 0 && l.name.trim().isNotEmpty && l.type.trim().isNotEmpty).toList();
     if (real.isEmpty) throw 'Enter a quantity first.';
+    if (delivery == null) throw 'Delivery details are needed for new stock.';
+    final deliveryError = StockDelivery.check(
+        supplier: delivery.supplier, invoiceNo: delivery.invoiceNo, receivedBy: delivery.receivedBy);
+    if (deliveryError != null) throw deliveryError;
     final me = _me();
     final branch = (branchId ?? '').trim().isEmpty ? pool.branch : branchId!.trim();
     final camp = pool.camp ?? '';
@@ -227,7 +256,7 @@ class StockAddApproval {
           'campName': campLabel,
         },
     ];
-    final summary = summaryOf(items);
+    final summary = '${summaryOf(items)} Delivery: ${delivery.describe()}.';
     final reqMap = <String, dynamic>{
       'id': requestId,
       'requestId': requestId,
@@ -247,9 +276,14 @@ class StockAddApproval {
       'pool': pool.key,
       'summary': summary,
       mark: {'v': 1, 'pool': pool.key, 'month': month ?? '', 'source': source},
+      'delivery': delivery.toMap(),
+      'deliveryPc': _pcName(),
       'draftItems': items,
       'items': items,
     };
+    if (deliveryPhoto != null && deliveryPhoto.isNotEmpty) {
+      await StockDelivery.savePhoto(requestId, deliveryPhoto);
+    }
 
     await LocalStorageService.saveLocalEditRequest(reqMap);
     await LocalStorageService.enqueueSync({
@@ -324,6 +358,10 @@ class StockAddApproval {
   static Future<int> applyRequest(Map request, {String? approvedBy}) async {
     final reqId = _text(request['requestId'] ?? request['id']);
     if (reqId.isEmpty) throw 'This stock request has no id.';
+    // A second person approves (stock audit plan D3): never the one who asked.
+    if (isOwnRequest(request)) {
+      throw 'You sent this stock request yourself. Another approver must approve it.';
+    }
     final info = request[mark];
     final month = info is Map ? _text(info['month']) : '';
     final items = _itemsOf(request);
@@ -419,10 +457,10 @@ class StockAddApproval {
       final opKey = 'stockreq-$reqId-$i';
       if (p.isNew) {
         await StockActions.addBatch(p.pool, p.id, p.details!,
-            initialQty: p.qty, ref: 'approved stock request (new batch)', opKey: opKey, month: month.isEmpty ? null : month);
+            initialQty: p.qty, ref: 'approved stock request (new batch) · $reqId', opKey: opKey, month: month.isEmpty ? null : month);
       } else {
         await StockActions.restock(p.pool, p.id, p.qty,
-            details: p.details, ref: 'approved stock request', opKey: opKey, month: month.isEmpty ? null : month);
+            details: p.details, ref: 'approved stock request · $reqId', opKey: opKey, month: month.isEmpty ? null : month);
       }
       n++;
       await StockLog.record({

@@ -95,17 +95,28 @@ class StockActions {
   /// need to overwrite it from approvals"). Recorded as one counted movement from what this
   /// PC holds now to [approved], once-only per [requestId]: approving the same request on two
   /// PCs moves stock once. Without a request id it falls back to [setCounted].
+  ///
+  /// No overwrites (user, 2026-12-11: "only addition and subtraction will happen for the
+  /// requests"): when [askedFrom] (the figure the requester saw) is known, approval adds or
+  /// takes off exactly the difference asked for (approved − askedFrom); dispenses made while
+  /// the request waited stay counted. Only an old request that never stored that figure falls
+  /// back to the difference from the figure now.
   static Future<StockMovement?> setApprovedQuantity(StockPool pool, String medicineId, double approved,
-      {String? requestId, String name = '', String reason = 'edit approved'}) async {
+      {String? requestId, String name = '', String reason = 'edit approved', double? askedFrom}) async {
     if (approved < 0) approved = 0;
     final rid = (requestId ?? '').trim();
-    if (rid.isEmpty) return setCounted(pool, medicineId, approved, reason: reason);
+    if (rid.isEmpty && askedFrom == null) return setCounted(pool, medicineId, approved, reason: reason);
     await StockLedger.sanitizeNegativesOnce();
     final it = StockLedger.item(pool.key, medicineId.trim());
     final now = it == null ? 0.0 : StockReader.qty(it);
-    return countDifference(pool, medicineId, approved - now,
-        name: name.isNotEmpty ? name : (it?['name'] ?? '').toString(), reason: reason, opKey: 'set-$rid');
+    final delta = askedFrom != null ? approved - askedFrom : approved - now;
+    return countDifference(pool, medicineId, delta,
+        name: name.isNotEmpty ? name : (it?['name'] ?? '').toString(),
+        reason: askedFrom != null ? '$reason (${_fmtQ(askedFrom)} → ${_fmtQ(approved)})' : reason,
+        opKey: rid.isEmpty ? null : 'set-$rid');
   }
+
+  static String _fmtQ(double v) => v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(1);
 
   /// Records a counted correction of exactly [delta] (used when the record is below 0, where
   /// [setCounted] would start from the displayed 0 instead of the true figure).

@@ -5,6 +5,7 @@
 // Changes stay on screen until Save; only changed students are written.
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/utils/dispose_after_close.dart';
 import 'package:gmwf/widgets/gmwf_dialog.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf/widgets/gmwf_select.dart';
@@ -135,7 +136,7 @@ class DailyLogTabState extends State<DailyLogTab> {
         ],
       ),
     );
-    ctl.dispose();
+    disposeAfterClose([ctl]);
     if (note != null) _set(s, e.copyWith(behaviourNote: note, behaviour: SchoolBehaviour.needsImprovement));
   }
 

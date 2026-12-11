@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sugar and injection details</title>
+<meta name="claude:search" content="A clickable walkthrough of three dispensary screens: reception vitals, the doctor's medicine list and the dispenser's list. It shows a planned sugar test type and injection route, site and mix details in emerald and gold, with a switch to compare today's screens, and a feedback form for staff.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Nastaliq+Urdu&family=Material+Symbols+Rounded:opsz,wght,FILL@20..24,400,0..1&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a walkthrough for clinic staff, calm and exact
+   IDEA the real GMWF desk screens, with the new parts marked in gold
+   PICTURE the three screens themselves, clickable, today vs new
+   COLOUR GMWF theme: stone ivory ground, emerald brand, gold for "new"
+   TYPE Inter, Material Rounded icons, as in the app
+   LAYOUT one column of screens with a step bar; feedback under each */
+:root{color-scheme:light dark;
+--bg:light-dark(#ECE6D8,#0F1210);--sf:light-dark(#FBF8F1,#151917);--rs:light-dark(#FBF8F1,#1B201E);--sk:light-dark(#F4EFE4,#0F1210);
+--bd:light-dark(#DED6C5,#232926);--bs:light-dark(#CCC2AE,#2D3631);--tx:light-dark(#121E18,#ECE6D8);--t2:light-dark(#4A5952,#B2BEB6);--mu:light-dark(#66756E,#8E9C93);
+--br:light-dark(#13523A,#34A874);--bsoft:light-dark(#EAF4EE,#07261A);--onb:light-dark(#FBF8F1,#0F1210);
+--gold:light-dark(#CB9B14,#D4A853);--gsoft:light-dark(#FBF6E8,#2A1F08);--gtx:light-dark(#85620E,#E4C46B);
+--dg:light-dark(#B42318,#EE9A8E);--dgb:light-dark(#FDF0EE,#3D100B);--wn:light-dark(#B45309,#F5BE5E);--wnb:light-dark(#FEF6E7,#3B1E06);
+--inf:light-dark(#1D5FB8,#93B6EE);--infb:light-dark(#EEF4FD,#0D2442);
+--inj:light-dark(#96534E,#EAACA6);--iv:light-dark(#016359,#A9E2D7);--tab:light-dark(#4A699C,#89A9DD);--side:light-dark(#07261A,#0F1210)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--tx);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+.ms{font-family:'Material Symbols Rounded';font-weight:400;font-style:normal;font-size:20px;line-height:1;display:inline-block;vertical-align:middle;font-variation-settings:'FILL' 1;-webkit-font-smoothing:antialiased;width:1em;height:1em;overflow:hidden;white-space:nowrap;flex:none}
+body.noic .ms{display:none}
+.wrap{max-width:1080px;margin:0 auto;padding:0 max(16px,3vw) 48px}
+header.top{background:var(--side);color:#ECE6D8;padding:22px max(16px,3vw) 18px}
+header.top .in{max-width:1080px;margin:0 auto}
+header.top h1{font-size:clamp(24px,3.4vw,34px);line-height:1.1;letter-spacing:-.02em;margin:0 0 6px;font-weight:700}
+header.top p{margin:0;color:#A3D9BE;max-width:62ch}
+.bar{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--bd);padding:10px max(16px,3vw)}
+.bar .in{max-width:1080px;margin:0 auto;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+.steps{display:flex;gap:6px;flex-wrap:wrap}
+.steps a{color:var(--t2);text-decoration:none;font-size:13px;font-weight:600;padding:7px 12px;border-radius:8px;border:1px solid var(--bd);background:var(--sf)}
+.seg{display:inline-flex;border:1px solid var(--bs);border-radius:10px;overflow:hidden;background:var(--sf)}
+.seg button{border:0;background:none;color:var(--t2);font:600 13px Inter,sans-serif;padding:8px 14px;cursor:pointer;min-height:40px}
+.seg button.on{background:var(--br);color:var(--onb)}
+section.step{padding-top:28px}
+.sh{display:flex;gap:12px;align-items:flex-start;margin-bottom:12px}
+.num{flex:none;width:30px;height:30px;border-radius:8px;background:var(--br);color:var(--onb);display:grid;place-items:center;font-weight:700;font-size:14px}
+.sh h2{margin:0;font-size:20px;letter-spacing:-.01em}
+.sh p{margin:2px 0 0;color:var(--t2);font-size:14px;max-width:72ch}
+.frame{background:var(--sf);border:1px solid var(--bd);border-radius:14px;overflow:hidden}
+.fbar{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--bd);background:var(--rs)}
+.fbar b{font-size:14px}.fbar small{color:var(--mu);font-size:12px}
+.pill{margin-inline-start:auto;font-size:11.5px;color:var(--t2);border:1px solid var(--bd);border-radius:20px;padding:3px 10px;background:var(--sk);white-space:nowrap}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--br);margin-inline-end:5px}
+.new{outline:2px solid var(--gold);outline-offset:3px;border-radius:10px;position:relative}
+.tagn{display:inline-flex;align-items:center;gap:3px;font-size:10.5px;font-weight:700;color:var(--gtx);background:var(--gsoft);border:1px solid var(--gold);border-radius:5px;padding:1px 6px;margin-inline-start:6px;vertical-align:middle}
+body.today .nw{display:none!important}
+body.today .new{outline:0}
+body:not(.today) .old{display:none!important}
+.dlg{max-width:470px;margin:18px auto;background:var(--rs);border:1px solid var(--bd);border-radius:14px;overflow:hidden}
+.dh{display:flex;gap:12px;align-items:center;padding:16px 20px 14px;border-bottom:1px solid var(--bd)}
+.it{width:32px;height:32px;border-radius:8px;background:color-mix(in srgb,var(--br) 12%,transparent);color:var(--br);display:grid;place-items:center;flex:none}
+.it .ms{font-size:18px}
+.db{padding:16px 20px}
+.card{padding:12px;background:var(--sk);border:1px solid var(--bd);border-radius:10px;display:flex;gap:8px;align-items:center}
+.badge{font-size:10px;font-weight:700;padding:1.5px 6px;border-radius:5px;background:var(--bsoft);color:var(--br);border:1px solid color-mix(in srgb,var(--br) 35%,transparent)}
+.lab{font-size:12px;font-weight:600;color:var(--t2);margin:16px 0 6px}
+.fld{display:flex;align-items:center;gap:8px;background:var(--sk);border:1px solid var(--bd);border-radius:10px;padding:0 12px;min-height:46px}
+.fld:focus-within{border-color:var(--br);box-shadow:0 0 0 1px var(--br)}
+.fld .ms{color:var(--br)}
+.fld input,.fld select{flex:1;border:0;background:none;color:var(--tx);font:600 15px Inter,sans-serif;outline:0;min-height:44px;width:100%}
+.fld span.u{font-size:12px;color:var(--mu)}
+.row2{display:flex;gap:8px;align-items:center;margin-top:12px}
+.row2>*{flex:1}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chip{font:600 12.5px Inter,sans-serif;padding:7px 11px;border-radius:8px;border:1px solid var(--bd);background:var(--sk);color:var(--t2);cursor:pointer;min-height:36px}
+.chip.on{background:var(--bsoft);color:var(--br);border-color:color-mix(in srgb,var(--br) 45%,transparent)}
+.hint{font-size:12px;color:var(--mu);margin:6px 0 0}
+.days{display:flex;gap:8px;margin-top:8px}
+.days div{flex:1;text-align:center;padding:10px 0;border-radius:10px;border:1.5px solid var(--bd);background:var(--sk);font-weight:700;font-size:13px}
+.days .on{background:var(--br);border-color:var(--br);color:var(--onb)}
+.df{display:flex;gap:10px;padding:16px;background:var(--sk);border-top:1px solid var(--bd)}
+.btn{font:600 14px Inter,sans-serif;border-radius:10px;min-height:46px;padding:0 18px;cursor:pointer;border:1px solid var(--bd);background:none;color:var(--t2)}
+.btn.p{flex:1;background:var(--br);border-color:var(--br);color:var(--onb);display:flex;gap:6px;align-items:center;justify-content:center}
+.vit{display:grid;grid-template-columns:13fr 9fr 9fr 9fr;gap:6px}
+.vc{border-radius:10px;border:1px solid var(--bd);padding:10px;background:var(--sk)}
+.vc .l{display:flex;align-items:center;gap:4px;font-size:10.5px;font-weight:700;color:var(--mu);letter-spacing:.02em}
+.vc .l .ms{font-size:15px}
+.vc .v{font-size:19px;font-weight:700;margin-top:2px;white-space:nowrap}.vc .v small{font-size:11px;font-weight:500;color:var(--mu);margin-inline-start:3px}
+.vc .s{font-size:11px;color:var(--t2);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vc.ok{background:color-mix(in srgb,var(--bsoft) 55%,transparent);border-color:color-mix(in srgb,var(--br) 25%,transparent)}
+.vc.wn{background:var(--wnb);border-color:color-mix(in srgb,var(--wn) 35%,transparent)}.vc.wn .v,.vc.wn .l{color:var(--wn)}
+.vc.dg{background:var(--dgb);border-color:color-mix(in srgb,var(--dg) 35%,transparent)}.vc.dg .v,.vc.dg .l{color:var(--dg)}
+.tg{font-size:10px;font-weight:700;padding:1px 5px;border-radius:4px;margin-inline-start:5px;border:1px solid currentColor}
+.hist{margin-top:8px;padding:9px 12px;border-radius:10px;background:var(--infb);color:var(--inf);font-size:13px;display:flex;gap:8px;align-items:flex-start}
+.doc{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;padding:14px}
+.ph{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ph b{font-size:14px}
+.sbtn{font:600 12.5px Inter,sans-serif;border:1px solid var(--bs);background:var(--sf);color:var(--tx);border-radius:8px;padding:6px 10px;display:inline-flex;gap:5px;align-items:center;cursor:pointer;min-height:36px}
+.scroll{overflow-x:auto}
+.tbl{min-width:600px}
+.tr{display:grid;grid-template-columns:42fr 22fr 24fr 78px;gap:8px;align-items:center;padding:9px 6px}
+.th{font-size:11px;font-weight:500;color:var(--mu);padding:6px;border-bottom:1px solid var(--bd)}
+.gh{display:flex;gap:6px;align-items:center;font-size:11.5px;font-weight:700;padding:12px 6px 2px}
+.gh span{font-weight:400;font-size:11px;color:var(--mu)}
+.mi{display:flex;gap:9px;align-items:center}
+.ib{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;flex:none}
+.ib .ms{font-size:17px}
+.nm{font-size:12.5px;font-weight:700}.nm i{font-style:normal;font-weight:400;color:var(--mu)}
+.sub{font-size:10.5px;color:var(--mu)}
+.pd{height:30px;display:flex;align-items:center;justify-content:space-between;gap:4px;padding:0 8px;background:var(--sk);border:1px solid var(--bd);border-radius:7px;font:600 11.5px Inter,sans-serif;color:var(--tx);white-space:nowrap;overflow:hidden;cursor:pointer;width:100%}
+.pd .ms{font-size:15px;color:var(--mu)}
+.pd{position:relative;padding:0}
+.pd select{appearance:none;-webkit-appearance:none;border:0;background:none;font:600 11.5px Inter,sans-serif;color:var(--tx);width:100%;height:100%;padding:0 22px 0 8px;outline:0;cursor:pointer}
+.pd .ms{position:absolute;inset-inline-end:5px;top:7px;pointer-events:none}
+.pd:focus-within{border-color:var(--br)}
+.wl{display:flex;gap:4px;align-items:center;font-size:11.5px;color:var(--wn);padding:0 6px 8px 45px;margin-top:-4px}
+.wl .ms{font-size:14px}
+.dash{color:var(--mu);font-weight:600;font-size:12px}
+.qty{display:flex;gap:6px;justify-content:flex-end;align-items:center;font-size:13px;font-weight:700}
+.into{position:relative}
+.into .mi{padding-inline-start:22px}
+.into::before{content:"";position:absolute;inset-inline-start:10px;top:0;bottom:50%;border-inline-start:2px solid var(--iv);border-bottom:2px solid var(--iv);width:8px;border-end-start-radius:6px}
+.menu{margin:0 6px 8px;padding:10px 12px;background:var(--rs);border:1px solid var(--bs);border-radius:10px}
+.mg{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:6px}
+.mg>span{font-size:11.5px;color:var(--mu);width:70px}
+.mg button{font:600 12.5px Inter,sans-serif;padding:6px 12px;border-radius:8px;border:1px solid var(--bd);background:var(--sk);color:var(--tx);cursor:pointer;min-height:34px}
+.mg button.on{background:var(--br);color:var(--onb);border-color:var(--br)}
+.warn{display:flex;gap:6px;align-items:center;font-size:12.5px;color:var(--wn);background:var(--wnb);border:1px solid color-mix(in srgb,var(--wn) 35%,transparent);border-radius:8px;padding:7px 10px;margin-top:4px}
+.dl{display:grid;gap:5px;padding:14px}
+.dr{display:flex;gap:8px;align-items:center;background:var(--sf);border:1px solid var(--bd);border-radius:8px;padding:8px 12px}
+.code{font:700 13px Inter,sans-serif;white-space:nowrap}
+.tb{font-size:12px;font-weight:600;padding:3px 8px;border-radius:6px;background:var(--sk);border:1px solid var(--bd);white-space:nowrap}
+.how{font-size:12.5px;color:var(--tx);margin-top:3px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.how .ms{font-size:16px;color:var(--gold)}
+.ur{font-family:'Noto Nastaliq Urdu','Jameel Noori Nastaleeq',serif;direction:rtl;text-align:right;color:var(--t2);font-size:14px;line-height:2.1;margin-top:4px}
+.gc{display:grid;grid-template-columns:minmax(0,1fr) 220px;gap:12px;align-items:center;background:var(--sf);border:1px solid var(--bd);border-radius:8px;padding:8px 12px}
+.gc.one{grid-template-columns:minmax(0,1fr)}
+.lr{display:flex;gap:8px;align-items:center;min-height:38px}
+.lr .nmw{flex:1;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.lr.sub{position:relative;padding-inline-start:38px}
+.lr.sub::before{content:"";position:absolute;inset-inline-start:14px;top:-8px;height:27px;width:18px;border-inline-start:2px solid var(--br);border-bottom:2px solid var(--br);border-end-start-radius:9px}
+.lt{font-size:11px;font-weight:700;color:var(--br);background:var(--bsoft);border:1px solid color-mix(in srgb,var(--br) 35%,transparent);border-radius:5px;padding:1px 6px;white-space:nowrap}
+.give{display:flex;gap:10px;align-items:center;border-inline-start:1px dashed var(--bs);padding-inline-start:12px;min-height:76px}
+.give svg.body{flex:none}
+.give .gt{font-size:13px;font-weight:700;line-height:1.3}
+.give .gs{font-size:11.5px;color:var(--mu)}
+.give .gu{font-family:'Noto Nastaliq Urdu','Jameel Noori Nastaleeq',serif;direction:rtl;font-size:12.5px;color:var(--t2);line-height:2}
+.give .gw{font-size:11.5px;color:var(--wn);font-weight:600}
+.ib svg{width:17px;height:17px}
+@media(max-width:600px){.gc{grid-template-columns:minmax(0,1fr)}.give{border-inline-start:0;border-top:1px dashed var(--bs);padding:8px 0 0}}
+.dcard{background:var(--sf);border:1px solid var(--bd);border-radius:8px;padding:8px 12px}
+.dhead{display:flex;gap:8px;align-items:center}
+.dhead .nmw{flex:1;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.st{display:grid;grid-template-columns:64px minmax(0,1fr);gap:4px 10px;margin:8px 0 2px 38px;padding:8px 10px;background:var(--sk);border:1px solid var(--bd);border-radius:8px}
+.st .k{font-size:11.5px;font-weight:700;color:var(--br);padding-top:1px}
+.st .t{font-size:13px;color:var(--tx)}
+.st .t b{font-weight:700}
+.ol{list-style:none;margin:8px 0 2px 38px;padding:8px 10px;background:var(--sk);border:1px solid var(--bd);border-radius:8px;display:grid;gap:6px}
+.ol li{display:flex;gap:10px;align-items:flex-start;font-size:13px}
+.ol .n{flex:none;width:20px;height:20px;border-radius:50%;background:var(--br);color:var(--onb);font-size:11px;font-weight:700;display:grid;place-items:center;margin-top:1px}
+.ol .q{margin-inline-start:auto;font-weight:700;font-size:12px;white-space:nowrap}
+@media(max-width:600px){.st,.ol{margin-inline-start:0}.st{grid-template-columns:52px minmax(0,1fr)}}
+.fb{margin-top:12px;background:var(--sf);border:1px solid var(--bd);border-radius:12px;padding:14px 16px}
+.fb h3{margin:0 0 8px;font-size:15px}
+.ops{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.ops button{font:600 13px Inter,sans-serif;padding:8px 14px;border-radius:9px;border:1px solid var(--bs);background:var(--sk);color:var(--tx);cursor:pointer;min-height:40px}
+.ops button.on{background:var(--br);color:var(--onb);border-color:var(--br)}
+textarea,.fb input,.fb select{width:100%;font:16px Inter,sans-serif;color:var(--tx);background:var(--sk);border:1px solid var(--bd);border-radius:10px;padding:10px 12px}
+textarea{min-height:70px;resize:vertical}
+.send{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-bottom:10px}
+.msg{font-size:13px;margin-top:8px}
+.sample{font-size:12px;color:var(--mu);margin:10px 0 0}
+@media(max-width:600px){.vit{grid-template-columns:1fr 1fr}.tr{grid-template-columns:minmax(0,1fr) 78px}.tr .c2,.tr .c3,.th .c2,.th .c3{display:none}.tbl{min-width:0}.cmp{display:block!important}.dlg{margin:12px}}
+.cmp{display:none;font-size:10.5px;color:var(--mu)}
+</style>
+</head>
+<body>
+<header class="top"><div class="in">
+<h1>Sugar test and injection details: what changes on the desks</h1>
+<p>Three screens as they look in the app. Gold outline = new. Switch to “Today” to compare. Tap anything to try it, then tell us what you think at the bottom of each screen.</p>
+</div></header>
+
+<div class="bar"><div class="in">
+<nav class="steps" aria-label="Screens"><a href="#reception">1 Reception</a><a href="#doctor">2 Doctor</a><a href="#dispenser">3 Dispenser</a><a href="#send">Send feedback</a></nav>
+<div class="seg" role="group" aria-label="Compare"><button id="mToday">Today</button><button id="mNew" class="on">With the new details</button></div>
+</div></div>
+
+<main class="wrap">
+
+<section class="step" id="reception">
+<div class="sh"><div class="num">1</div><div><h2>Reception › Enter vitals</h2>
+<p>New: a “Test” choice beside the sugar box, and the patient’s sugar history, already ticked from the last visit. Keys F, R, P pick the test without the mouse.</p></div></div>
+<div class="frame">
+<div class="fbar"><span class="ms" style="color:var(--br)">badge</span><b>Receptionist</b><small>Gujrat</small><span class="pill"><span class="dot"></span>Server PC: connected</span></div>
+<div class="dlg" role="group" aria-label="Enter vitals">
+<div class="dh"><div class="it"><span class="ms">monitor_heart</span></div><b style="font-size:16px">Enter Vitals</b></div>
+<div class="db">
+<div class="card"><span class="ms" style="color:var(--br)">person</span><div><b style="font-size:14px">Muhammad Rafeeq</b> <span class="badge">Adult</span></div></div>
+<p class="lab">Blood Pressure (mmHg) *</p>
+<div class="row2" style="margin:0"><div class="fld"><span class="ms">favorite</span><input id="sys" inputmode="numeric" value="130" maxlength="3" aria-label="Systolic"></div><span style="flex:none;font-size:24px;font-weight:700;color:var(--mu)">/</span><div class="fld"><span class="ms">heart_check</span><input id="dia" inputmode="numeric" value="85" maxlength="3" aria-label="Diastolic"></div></div>
+<div class="row2"><div class="fld" style="flex:3"><span class="ms">thermostat</span><input id="tmp" inputmode="decimal" value="98.6" aria-label="Temperature"><span class="u">°F</span></div><div class="fld" style="flex:1.3"><span class="ms">straighten</span><select aria-label="Unit"><option>°F</option><option>°C</option></select></div></div>
+<div class="row2"><div class="fld" style="flex:3"><span class="ms">bloodtype</span><input id="sug" inputmode="decimal" value="182" maxlength="5" aria-label="Blood sugar"><span class="u" id="sugU">mg/dL</span></div>
+<div class="fld nw new" style="flex:1.6"><select id="test" aria-label="Sugar test"><option value="rbs">RBS · random</option><option value="fbs" selected>FBS · fasting</option><option value="pp">2-hr PP</option><option value="a1c">HbA1c %</option></select></div></div>
+<p class="hint nw">Test: FBS = nothing eaten 8+ hours · RBS = any time (default) · 2-hr PP = 2 hours after a meal</p>
+<p class="hint" id="sugErr" style="color:var(--dg)"></p>
+<div class="nw new" style="margin-top:14px;padding:10px;border-radius:10px">
+<p class="lab" style="margin:0">Sugar history <span class="tagn"><span class="ms" style="font-size:13px">auto_awesome</span>New</span></p>
+<div class="chips" id="dmChips"></div>
+<p class="hint">Ticked from the last visit (02-12-2026). Untick if it changed.</p>
+</div>
+<div class="row2"><div class="fld"><span class="ms">monitor_weight</span><input id="wt" inputmode="numeric" value="72" maxlength="3" aria-label="Weight"><span class="u">kg</span></div></div>
+<p class="lab" style="font-size:13px;font-weight:700">Days Suggestion (asked by patient):</p>
+<div class="days"><div>1 Day</div><div class="on">2 Days</div><div>3 Days</div></div>
+</div>
+<div class="df"><button class="btn" type="button">Cancel</button><button class="btn p" type="button"><span class="ms">confirmation_number</span>Issue Token</button></div>
+</div>
+</div>
+<div class="fb" data-s="reception"><h3>Reception: is this clear and quick enough?</h3>
+<div class="ops"><button>Looks good</button><button>Needs changes</button><button>Not needed</button></div>
+<textarea placeholder="What would you change? (optional)" aria-label="Reception comment"></textarea></div>
+</section>
+
+<section class="step" id="doctor">
+<div class="sh"><div class="num">2</div><div><h2>Doctor › patient and medicines</h2>
+<p>The sugar card says which test it was. Injection and drip rows use the Dose and When columns that show “—” today. They come filled in with the usual way: open the small dropdown only to change it.</p></div></div>
+<div class="frame">
+<div class="fbar"><span class="ms" style="color:var(--br)">stethoscope</span><b>Doctor</b><small>Gujrat · Token 24</small><span class="pill"><span class="dot"></span>Server PC: connected</span></div>
+<div class="doc">
+<div><div class="vit" id="docVit"></div>
+<div class="hist nw new" id="docHist"></div></div>
+<div>
+<div class="ph"><b>Prescription</b><span style="color:var(--mu);font-size:12px">2 days</span>
+<button class="sbtn nw" id="sameBtn" type="button"><span class="ms" style="font-size:17px">history</span>Same as last time</button>
+<span id="sameMsg" class="hint nw" style="margin:0"></span></div>
+<div class="scroll"><div class="tbl">
+<div class="tr th"><span>Medicine</span><span class="c2">Dose</span><span class="c3">When</span><span style="text-align:right">Qty</span></div>
+<div class="gh"><span class="ms" style="font-size:14px;color:var(--mu)">pill</span>Consumables <span>1 · From inventory</span></div>
+<div class="tr"><div class="mi"><div class="ib" style="background:color-mix(in srgb,var(--tab) 14%,transparent);color:var(--tab)"><span class="ms">medication</span></div><div><div class="nm">Paracetamol <i>500 mg</i></div><div class="sub">Tablet</div><div class="cmp">1+1+1 · After meal</div></div></div><div class="c2"><div class="pd">1+1+1<span class="ms">expand_more</span></div></div><div class="c3"><div class="pd">After meal<span class="ms">expand_more</span></div></div><div class="qty">6 <span class="ms" style="font-size:15px;color:var(--mu)">close</span></div></div>
+<div class="gh"><span class="ms" style="font-size:14px;color:var(--mu)">vaccines</span>Injectables <span>3 · From inventory</span></div>
+<div id="injRows"></div>
+</div></div>
+</div>
+</div>
+</div>
+<div class="fb" data-s="doctor"><h3>Doctor: would you use these two dropdowns, or is it too much?</h3>
+<div class="ops"><button>Looks good</button><button>Needs changes</button><button>Not needed</button></div>
+<textarea placeholder="Which choices are missing (sites, mixes, rates)? (optional)" aria-label="Doctor comment"></textarea></div>
+</section>
+
+<section class="step" id="dispenser">
+<div class="sh"><div class="num">3</div><div><h2>Dispenser / nurse › what to give</h2>
+<p>Things that go together are joined by a line: “mix in same syringe” or “add into bottle”. On the right, a small figure shows where to give it.</p></div></div>
+<div class="frame">
+<div class="fbar"><span class="ms" style="color:var(--br)">local_pharmacy</span><b>Dispenser</b><small>Gujrat · Token 24</small><span class="pill"><span class="dot"></span>Server PC: connected</span></div>
+<div style="padding:14px 14px 0"><div class="vit" id="dspVit"></div></div>
+<div class="dl" id="dspList"></div>
+</div>
+<div class="fb" data-s="dispenser"><h3>Dispenser: is it clear what to mix and where to give it?</h3>
+<div class="ops"><button>Looks good</button><button>Needs changes</button><button>Not needed</button></div>
+<textarea placeholder="Should it also show in Urdu? Anything unclear? (optional)" aria-label="Dispenser comment"></textarea></div>
+</section>
+
+<section class="step" id="send">
+<div class="sh"><div class="num">4</div><div><h2>Send your feedback</h2><p>Your answers from all three screens go together.</p></div></div>
+<div class="fb" style="margin-top:0">
+<div class="send"><label>Your name<input id="fName" autocomplete="name" placeholder="Dr. Ayesha"></label>
+<label>Your work<select id="fRole"><option>Doctor</option><option>Receptionist</option><option>Dispenser / nurse</option><option>Branch manager</option><option>Other</option></select></label>
+<label>Branch<select id="fBranch"><option>Gujrat</option><option>Karachi</option><option>Sialkot</option><option>Jalal Pur Jattan</option><option>Other</option></select></label></div>
+<textarea id="fAll" placeholder="Anything else? (optional)" aria-label="Other comments"></textarea>
+<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn p" id="fSend" type="button" style="flex:none"><span class="ms">send</span>Send feedback</button><button class="btn" id="fCopy" type="button">Copy as text</button></div>
+<p class="msg" id="fMsg" role="status"></p>
+</div>
+<p class="sample">Patient, token and medicines on this page are examples. Nothing here changes the app.</p>
+</section>
+</main>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const S={test:'fbs',dm:new Set(['Known diabetic','On tablets']),
+ cr:'IM · Shoulder R',cm:'Ligno 1% · 2 ml',rate:'40 drops/min',dex:'Into NS drip'};
+const DM=['Known diabetic','On insulin','On tablets'];
+const testName={rbs:'RBS · random',fbs:'FBS · fasting',pp:'2-hr PP',a1c:'HbA1c'};
+function sugarEval(){
+ const v=parseFloat($('sug').value),t=S.test;
+ if(isNaN(v))return {cls:'',val:'—',tag:''};
+ let k;
+ if(t==='a1c')k=v<5.7?'ok':v<6.5?'wn':'dg';
+ else if(t==='fbs')k=v<70?'dgL':v<100?'ok':v<126?'wn':'dg';
+ else k=v<70?'dgL':v<140?'ok':v<200?'wn':'dg';
+ const tag={ok:'',wn:'WATCH',dg:'HIGH',dgL:'LOW'}[k];
+ return {cls:k==='dgL'?'dg':k,val:t==='a1c'?v.toFixed(1):String(Math.round(v)),tag};
+}
+function card(l,icon,val,unit,sub,cls,tag,isNew){
+ return `<div class="vc ${cls}${isNew?' new':''}"><div class="l"><span class="ms">${icon}</span>${l}${tag?`<span class="tg">${tag}</span>`:''}</div><div class="v">${esc(val)}${val==="—"?"":`<small>${unit}</small>`}</div>${sub?`<div class="s">${sub}</div>`:''}</div>`;
+}
+function vit(){
+ const today=document.body.classList.contains('today');
+ const s=sugarEval();
+ const bp=`${esc($('sys').value)}/${esc($('dia').value)}`;
+ const sys=parseInt($('sys').value,10);
+ const bpc=sys>=140?'dg':sys>=130?'wn':'ok';
+ const sCls=today?(s.cls==='ok'?'ok':(parseFloat($('sug').value)>=200?'dg':'ok')):s.cls;
+ const sTag=today?(sCls==='dg'?'HIGH':''):s.tag;
+ const sSub=today?'':`<span style="color:var(--gtx);font-weight:600">${testName[S.test]}</span>`;
+ const html=card('BP','favorite',bp,'mmHg','',bpc,bpc==='dg'?'HIGH':bpc==='wn'?'WATCH':'')+card('TEMP','thermostat',$('tmp').value,'°F','','ok','')+card('SUGAR','water_drop',s.val,S.test==='a1c'&&!today?'%':'mg/dL',sSub,sCls,sTag,!today)+card('WEIGHT','monitor_weight',$('wt').value,'kg','','ok','');
+ $('docVit').innerHTML=html;$('dspVit').innerHTML=html;
+ const dm=[...S.dm];
+ $('docHist').innerHTML=`<span class="ms" style="font-size:18px">history</span><div><b>From past visits:</b> ${dm.length?esc(dm.join(' · ')):'no sugar history ticked'}<br>Regular medicine: Metformin 500 mg (last given 02-12-2026) · Last sugar 210 FBS (3 visits ago)<span class="tagn">New</span></div>`;
+ $('sugU').textContent=S.test==='a1c'?'%':'mg/dL';
+}
+function chips(){
+ $('dmChips').innerHTML=DM.map(d=>`<button type="button" class="chip${S.dm.has(d)?' on':''}" data-d="${d}"><span class="ms" style="font-size:16px">${S.dm.has(d)?'check_box':'check_box_outline_blank'}</span> ${d}</button>`).join('');
+}
+const ROUTES=['IM · Shoulder R','IM · Shoulder L','IM · Thigh R','IM · Thigh L','IM · Hip R','IM · Hip L','IV slow push','SC · Abdomen'];
+const MIXES=['No mix','Ligno 1% · 2 ml','Ligno 1% · 3.5 ml','WFI · 5 ml','WFI · 10 ml','NS · 10 ml'];
+const RATES=['20 drops/min','30 drops/min','40 drops/min','60 drops/min'];
+const DEXW=['Into NS drip','IV slow push','IM · Shoulder R'];
+function mixMl(){const m=S.cm.match(/([\d.]+) ml/);return m?parseFloat(m[1]):0}
+function cefWarn(){
+ if(S.cr.includes('Shoulder')&&mixMl()>2)return 'Shoulder takes up to 2 ml. Use thigh or hip, or split the dose.';
+ if(!S.cr.startsWith('IM')&&S.cm.startsWith('Ligno'))return 'Lignocaine is for IM only. Use WFI or NS.';
+ return '';
+}
+function sel(key,opts){return `<label class="pd"><select data-s="${key}" aria-label="${key}">${opts.map(o=>`<option${S[key]===o?' selected':''}>${o}</option>`).join('')}</select><span class="ms">expand_more</span></label>`}
+function row(icon,color,name,dose,type,c2,c3,qty,cmp,extra){
+ return `<div class="tr ${extra||''}"><div class="mi"><div class="ib" style="background:color-mix(in srgb,${color} 14%,transparent);color:${color}"><span class="ms">${icon}</span></div><div><div class="nm">${name} <i>${dose}</i></div><div class="sub">${type}</div><div class="cmp">${esc(cmp)}</div></div></div><div class="c2">${c2}</div><div class="c3">${c3}</div><div class="qty">${qty} <span class="ms" style="font-size:15px;color:var(--mu)">close</span></div></div>`;
+}
+function inj(){
+ const today=document.body.classList.contains('today');
+ const D='<span class="dash">—</span>';
+ let h='';
+ const w=today?'':cefWarn();
+ h+=row('vaccines','var(--inj)','Ceftriaxone','500 mg','Injection',today?D:sel('cr',ROUTES),today?D:sel('cm',MIXES),1,today?'Injection · Qty 1':`Injection · ${S.cr} · ${S.cm} · Qty 1`);
+ if(w)h+=`<div class="wl"><span class="ms">warning</span>${esc(w)}</div>`;
+ h+=row('water_full','var(--iv)','Normal Saline 0.9%','500 ml','Infusion',today?D:sel('rate',RATES),D,1,today?'Infusion · Qty 1':`Infusion · ${S.rate} · Qty 1`);
+ const into=!today&&S.dex==='Into NS drip';
+ h+=row('vaccines','var(--inj)','Dexamethasone','4 mg','Injection',today?D:sel('dex',DEXW),D,1,today?'Injection · Qty 1':`Injection · ${S.dex} · Qty 1`,into?'into':'');
+ $('injRows').innerHTML=h;
+}
+const ICON={
+ medication:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m10.5 20.5 10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7Z"/><path d="m8.5 8.5 7 7"/></svg>',
+ vaccines:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 2 4 4"/><path d="m17 7 3-3"/><path d="M19 9 8.7 19.3a2.4 2.4 0 0 1-3.4 0l-.6-.6a2.4 2.4 0 0 1 0-3.4L15 5"/><path d="m9 11 4 4"/><path d="m5 19-3 3"/><path d="m14 4 6 6"/></svg>',
+ water_full:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2h8"/><path d="M9 2v3a4 4 0 0 0-3 3.9V17a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8.9A4 4 0 0 0 15 5V2"/><path d="M9 12h6"/><path d="M12 19v3"/></svg>',
+ vial:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2h6"/><path d="M10 2v4l-2 3v11a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2V9l-2-3V2"/><path d="M8 13h8"/></svg>'};
+function svgify(root){root.querySelectorAll('.ib .ms').forEach(s=>{const k=s.textContent.trim();if(ICON[k])s.outerHTML=ICON[k]})}
+function body(dot){
+ const P={'Shoulder R':[17,27],'Shoulder L':[43,27],'Thigh R':[24,72],'Thigh L':[36,72],'Hip R':[19,57],'Hip L':[41,57],abdomen:[30,46],arm:[12,47]};
+ const d=P[dot];
+ return `<svg class="body" width="54" height="88" viewBox="0 0 60 100" aria-hidden="true"><g fill="var(--sk)" stroke="var(--bs)" stroke-width="1.5" stroke-linejoin="round"><circle cx="30" cy="10" r="7"/><path d="M19 20 Q30 16 41 20 L44 25 L42 59 L18 59 L16 25 Z"/></g><g stroke="var(--bs)" stroke-linecap="round" fill="none"><path d="M16 25 L10 52" stroke-width="6"/><path d="M44 25 L50 52" stroke-width="6"/><path d="M25 59 L23 96" stroke-width="7"/><path d="M35 59 L37 96" stroke-width="7"/></g>${d?`<circle cx="${d[0]}" cy="${d[1]}" r="7" fill="var(--dg)" opacity=".25"/><circle cx="${d[0]}" cy="${d[1]}" r="3.6" fill="var(--dg)"/>`:''}<text x="2" y="99" font-size="9" font-weight="700" fill="var(--mu)">R</text><text x="53" y="99" font-size="9" font-weight="700" fill="var(--mu)">L</text></svg>`;
+}
+function dsp(){
+ const today=document.body.classList.contains('today');
+ const ib=(ic,col)=>`<div class="ib" style="background:color-mix(in srgb,${col} 14%,transparent);color:${col}">${ICON[ic]}</div>`;
+ const lr=(cls,ic,col,code,label,badge,qty,tag)=>`<div class="lr ${cls}">${ib(ic,col)}<div class="nmw">${tag?`<span class="lt">${tag}</span>`:''}${code?`<span class="code">${code}</span>`:''}<span style="font-size:12.5px;${code?'color:var(--mu)':'font-weight:600'}">${label}</span>${badge?`<span class="tb">${badge}</span>`:''}</div>${qty?`<b style="font-size:13px;white-space:nowrap">QTY ${qty}</b>`:''}</div>`;
+ const give=(dot,t,s,u,w)=>`<div class="give">${body(dot)}<div><div class="gt">${t}</div><div class="gs">${s}</div>${w?`<div class="gw">${esc(w)}</div>`:''}${u?`<div class="gu">${esc(u)}</div>`:''}</div></div>`;
+ const siteEn={Shoulder:'shoulder',Thigh:'thigh',Hip:'hip'};
+ const siteUr={Shoulder:'کندھے',Thigh:'ران',Hip:'کولہے'};
+ let h=`<div class="gc one">${lr('','medication','var(--tab)','TAB-064','Paracetamol 500 mg','1+1+1 (After Meal)',6)}</div>`;
+ const m=S.cr.match(/^IM · (\w+) ([LR])$/);
+ const mm=S.cm.match(/^(Ligno 1%|WFI|NS) · ([\d.]+) ml$/);
+ const mixName={'Ligno 1%':'Lignocaine 1%','WFI':'Water for injection','NS':'Normal Saline 0.9%'};
+ const into=S.dex==='Into NS drip';
+ if(today){
+  h+=`<div class="gc one">${lr('','vaccines','var(--inj)','INJ-503','Ceftriaxone 500 mg','Qty 1',1)}</div>`;
+  h+=`<div class="gc one">${lr('','water_full','var(--iv)','INF-601','Normal Saline 0.9% 500 ml','Qty 1',1)}</div>`;
+  h+=`<div class="gc one">${lr('','vaccines','var(--inj)','INJ-511','Dexamethasone 4 mg','Qty 1',1)}</div>`;
+  $('dspList').innerHTML=h;return;
+ }
+ let g;
+ if(m){const R=m[2]==='R';g=give(`${m[1]} ${m[2]}`,`IM · ${R?'Right':'Left'} ${siteEn[m[1]]}`,'into the muscle',`${R?'دائیں':'بائیں'} ${siteUr[m[1]]} کے پٹھے میں`,cefWarn())}
+ else if(S.cr==='IV slow push')g=give('arm','IV · slow push','into the vein, slowly','رگ میں، آہستہ',cefWarn());
+ else g=give('abdomen','SC · Abdomen','under the skin','پیٹ کی جلد کے نیچے',cefWarn());
+ h+=`<div class="gc new" style="outline-offset:2px"><div>${lr('','vaccines','var(--inj)','INJ-503','Ceftriaxone 500 mg','',1)}${mm?lr('sub','vial','var(--t2)','',`${mixName[mm[1]]} · ${mm[2]} ml`,'','', 'mix in same syringe'):''}</div>${g}</div>`;
+ h+=`<div class="gc new" style="outline-offset:2px"><div>${lr('','water_full','var(--iv)','INF-601','Normal Saline 0.9% 500 ml','',1)}${into?lr('sub','vaccines','var(--inj)','INJ-511','Dexamethasone 4 mg','',1,'add into bottle'):''}</div>${give('arm',`IV drip · ${S.rate}`,'cannula size asked on dispense',`ڈرپ · ${S.rate.replace(' drops/min',' قطرے فی منٹ')}`,'')}</div>`;
+ if(!into){const iv=S.dex==='IV slow push';h+=`<div class="gc new" style="outline-offset:2px"><div>${lr('','vaccines','var(--inj)','INJ-511','Dexamethasone 4 mg','',1)}</div>${iv?give('arm','IV · slow push','into the vein, slowly','رگ میں، آہستہ',''):give('Shoulder R','IM · Right shoulder','into the muscle','دائیں کندھے کے پٹھے میں','')}</div>`}
+ $('dspList').innerHTML=h;
+}
+function all(){vit();inj();dsp();svgify(document)}
+function mode(m){document.body.classList.toggle('today',m==='today');$('mToday').className=m==='today'?'on':'';$('mNew').className=m==='new'?'on':'';all()}
+$('mToday').onclick=()=>mode('today');$('mNew').onclick=()=>mode('new');
+['sys','dia','tmp','wt'].forEach(i=>$(i).addEventListener('input',all));
+$('sug').addEventListener('input',()=>{const v=parseFloat($('sug').value);const lim=S.test==='a1c'?[3,20]:[20,600];$('sugErr').textContent=$('sug').value&&(isNaN(v)||v<lim[0]||v>lim[1])?`Enter a figure between ${lim[0]} and ${lim[1]}`:'';all()});
+$('test').addEventListener('change',e=>{S.test=e.target.value;all()});
+$('test').addEventListener('keydown',e=>{const k={f:'fbs',r:'rbs',p:'pp',h:'a1c'}[e.key.toLowerCase()];if(k){e.preventDefault();S.test=k;$('test').value=k;all()}});
+$('dmChips').addEventListener('click',e=>{const b=e.target.closest('[data-d]');if(!b)return;const d=b.dataset.d;S.dm.has(d)?S.dm.delete(d):S.dm.add(d);chips();vit()});
+$('injRows').addEventListener('change',e=>{const s=e.target.closest('select[data-s]');if(!s)return;S[s.dataset.s]=s.value;all();const again=document.querySelector(`#injRows select[data-s="${s.dataset.s}"]`);if(again)again.focus()});
+$('sameBtn').onclick=()=>{Object.assign(S,{cr:'IM · Shoulder R',cm:'Ligno 1% · 2 ml',rate:'40 drops/min',dex:'Into NS drip'});$('sameMsg').textContent='Copied yesterday’s injections with how to give them.';all()};
+document.querySelectorAll('.fb .ops').forEach(g=>g.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;g.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b))}));
+function collect(){
+ const r={};document.querySelectorAll('.fb[data-s]').forEach(f=>{r[f.dataset.s]={answer:f.querySelector('.ops .on')?.textContent||'',comment:f.querySelector('textarea').value.trim()}});
+ return {name:$('fName').value.trim(),role:$('fRole').value,branch:$('fBranch').value,screens:r,other:$('fAll').value.trim(),sentAt:new Date().toLocaleString('en-GB')};
+}
+function asText(d){return `Feedback: sugar test + injection details\n${d.name||'(no name)'} · ${d.role} · ${d.branch}\n`+Object.entries(d.screens).map(([k,v])=>`${k}: ${v.answer||'-'}${v.comment?' — '+v.comment:''}`).join('\n')+(d.other?`\nOther: ${d.other}`:'')}
+let db=null;
+(async()=>{try{db=await window.claude?.use?.('db')}catch(e){db=null}})();
+$('fSend').onclick=async()=>{
+ const d=collect();
+ const any=Object.values(d.screens).some(s=>s.answer||s.comment)||d.other;
+ if(!any){$('fMsg').style.color='var(--dg)';$('fMsg').textContent='Pick an answer on at least one screen first.';return}
+ if(!d.name){$('fMsg').style.color='var(--dg)';$('fMsg').textContent='Write your name so we can ask you about it.';$('fName').focus();return}
+ if(!db){$('fMsg').style.color='var(--wn)';$('fMsg').textContent='This page cannot save from here. Press “Copy as text” and send it on WhatsApp.';return}
+ $('fSend').disabled=true;
+ try{const id='fb_'+Date.now()+'_'+Math.random().toString(36).slice(2,8);await db.doc('feedback/'+id).set(d);$('fMsg').style.color='var(--br)';$('fMsg').textContent='Sent. Thank you.'}
+ catch(e){$('fMsg').style.color='var(--wn)';$('fMsg').textContent='Could not save it (you may only have view access). Press “Copy as text” and send it on WhatsApp.'}
+ finally{$('fSend').disabled=false}
+};
+$('fCopy').onclick=async()=>{try{await navigator.clipboard.writeText(asText(collect()));$('fMsg').style.color='var(--br)';$('fMsg').textContent='Copied. Paste it in WhatsApp.'}catch(e){$('fMsg').style.color='var(--wn)';$('fMsg').textContent='Copy was blocked here. Select your comments and copy them by hand.'}};
+chips();all();
+{const probe=document.createElement('span');probe.style.cssText="position:absolute;visibility:hidden;font:20px 'Material Symbols Rounded';white-space:nowrap";probe.textContent='expand_more';document.body.appendChild(probe);
+const ok=()=>probe.getBoundingClientRect().width<40;
+const decide=()=>document.body.classList.toggle('noic',!ok());
+decide();try{document.fonts.ready.then(decide)}catch(e){}setTimeout(decide,1500);setTimeout(decide,5000);}
+}
+</script>
+</body>
+</html>

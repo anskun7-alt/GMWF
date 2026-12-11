@@ -4,6 +4,7 @@
 // consistent typography/spacing, try/catch save, collision-free IDs).
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/utils/dispose_after_close.dart';
 import 'package:flutter/services.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 
@@ -143,7 +144,7 @@ class _SchoolTeacherDialogState extends State<SchoolTeacherDialog> {
         );
       },
     );
-    titleCtrl.dispose();
+    disposeAfterClose([titleCtrl]);
 
     if (result != null && result.isNotEmpty) {
       setState(() => _additionalDocuments.add({'name': result, 'url': ''}));

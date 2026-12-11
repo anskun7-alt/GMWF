@@ -1,6 +1,7 @@
 // lib/pages/user_detail_screen.dart — Role-Theme Aware
 
 import 'package:gmwf/widgets/gmwf_loading.dart';
+import 'package:gmwf/utils/dispose_after_close.dart';
 import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/branch_directory.dart';
 import 'package:gmwf/services/branch_records.dart';
@@ -313,55 +314,109 @@ class _UserDetailScreenState extends State<UserDetailScreen>
     } catch (e, st) { logQuiet(e, st, 'user_detail_screen#5'); }
   }
 
-  Future<bool> _checkPassword(RoleThemeData t) async {
-    final completer = Completer<bool>();
-    final ctrl = TextEditingController();
-    showDialog(
-      context: context,
-      builder: (ctx) {
-        void onVerify() {
-          if (ctrl.text == 'admin1122') {
-            Navigator.pop(ctx);
-            completer.complete(true);
-          } else {
-            _snack('Wrong password', error: true);
-          }
-        }
+  /// The signed-in person's OWN password, before editing / deleting / revoking an account
+  /// (2026-12-11, user: "pressing edit is not allowing me to edit"). It used to accept only a
+  /// fixed word written into the app ("admin1122"), so nobody who did not know it could edit.
+  Future<bool> _isMyPassword(String pw) async {
+    final user = FirebaseAuth.instance.currentUser;
+    final me = LocalStorageService.getActiveUserData();
+    final ids = <String>{
+      if ((user?.email ?? '').isNotEmpty) user!.email!,
+      if ((me['email'] ?? '').toString().isNotEmpty) me['email'].toString(),
+      if ((me['username'] ?? '').toString().isNotEmpty) me['username'].toString(),
+    };
+    for (final id in ids) {
+      try {
+        if (await OfflineAuthService.verifyOfflineCredentials(usernameOrEmail: id, password: pw) != null) return true;
+      } catch (e, st) {
+        logQuiet(e, st, 'user_detail_screen#pw1');
+      }
+    }
+    if (user != null && (user.email ?? '').isNotEmpty) {
+      try {
+        await user
+            .reauthenticateWithCredential(EmailAuthProvider.credential(email: user.email!, password: pw))
+            .timeout(const Duration(seconds: 10));
+        return true;
+      } catch (e, st) {
+        logQuiet(e, st, 'user_detail_screen#pw2');
+      }
+    }
+    return false;
+  }
 
-        final c = ctx.comfort;
-        return GmwfDialog(
-          icon: Icons.lock_outline_rounded,
-          title: 'Admin Verification',
-          maxWidth: 420,
-          onClose: () {
-            Navigator.pop(ctx);
-            completer.complete(false);
-          },
-          body: TextField(
-            controller: ctrl,
-            obscureText: true,
-            autofocus: true,
-            style: TextStyle(fontSize: 14, color: c.textPrimary),
-            decoration: const InputDecoration(
-              hintText: 'Enter admin password',
-              prefixIcon: Icon(Icons.password_rounded, size: 20),
+  Future<bool> _checkPassword(RoleThemeData t) async {
+    final ctrl = TextEditingController();
+    bool hidden = true;
+    bool checking = false;
+    String? errorText;
+    final ok = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          final c = ctx.comfort;
+          Future<void> check() async {
+            final pw = ctx.mounted ? ctrl.text : '';
+            if (pw.trim().isEmpty) {
+              setD(() => errorText = 'Type your password');
+              return;
+            }
+            setD(() {
+              checking = true;
+              errorText = null;
+            });
+            final good = await _isMyPassword(pw);
+            if (!ctx.mounted) return;
+            if (good) {
+              Navigator.pop(ctx, true);
+            } else {
+              setD(() {
+                checking = false;
+                errorText = 'That is not your password';
+              });
+            }
+          }
+
+          return GmwfDialog(
+            icon: Icons.lock_outline_rounded,
+            tone: c.warning,
+            title: 'Confirm it is you',
+            subtitle: 'Type the password you signed in with.',
+            maxWidth: 420,
+            onClose: () => Navigator.pop(ctx, false),
+            body: TextField(
+              controller: ctrl,
+              obscureText: hidden,
+              autofocus: true,
+              enabled: !checking,
+              style: TextStyle(fontSize: 14, color: c.textPrimary),
+              decoration: InputDecoration(
+                labelText: 'Your password',
+                errorText: errorText,
+                prefixIcon: const Icon(Icons.password_rounded, size: 20),
+                suffixIcon: TextButton(
+                  onPressed: () => setD(() => hidden = !hidden),
+                  child: Text(hidden ? 'Show' : 'Hide'),
+                ),
+              ),
+              onSubmitted: (_) => check(),
             ),
-            onSubmitted: (_) => onVerify(),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.pop(ctx);
-                completer.complete(false);
-              },
-              child: const Text('Cancel'),
-            ),
-            GmwfPrimaryButton(label: 'Verify', onPressed: onVerify),
-          ],
-        );
-      },
+            actions: [
+              TextButton(onPressed: checking ? null : () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+              GmwfPrimaryButton(
+                label: 'Confirm',
+                busy: checking,
+                busyLabel: 'Checking…',
+                onPressed: checking ? null : check,
+              ),
+            ],
+          );
+        },
+      ),
     );
-    return completer.future;
+    disposeAfterClose([ctrl]);
+    return ok == true;
   }
 
   Map<String, dynamic>? _getLocalUser() {
@@ -593,7 +648,7 @@ class _UserDetailScreenState extends State<UserDetailScreen>
                         _editField(
                             t,
                             _identificationController,
-                            'CNIC (xxxxx-xxxxxxxx-x)',
+                            'CNIC (xxxxx-xxxxxxx-x)',
                             Icons.credit_card_outlined,
                             type: TextInputType.number,
                             formatters: [

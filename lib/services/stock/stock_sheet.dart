@@ -15,10 +15,13 @@
 //     inventory. The true figure is used (it can be below 0; screens show 0).
 //   • Only changes kept on this PC count: every change from StockDayBook.firstFullDay, only
 //     dispensing before that. A period starting earlier is marked [complete] = false.
-//   • A batch deleted from the inventory is left out (its figure was set to 0 without a change).
+//   • A deleted batch stays in: its units leave through a "Batch deleted" removal (2026-12-11).
 
+import 'stock_base_log.dart';
 import 'stock_movement.dart';
 import 'stock_month_book.dart';
+import 'stock_move_class.dart';
+import 'stock_removal.dart';
 import 'stock_reader.dart';
 
 /// One change that was not dispensing.
@@ -41,10 +44,17 @@ class StockSheetChange {
   String get label => switch (kind) {
     StockMoveKind.restock => 'Added',
     StockMoveKind.returned => 'Returned',
-    StockMoveKind.count => 'Counted',
-    StockMoveKind.adjust => 'Corrected',
+    StockMoveKind.count => ref.trim().toLowerCase().startsWith('expired:') ? 'Expired (written off)' : 'Counted',
+    StockMoveKind.adjust => ref.startsWith(StockRemoval.refPrefix)
+        ? StockRemovalReason.label(ref.substring(StockRemoval.refPrefix.length).split('|').first)
+        : StockBaseLog.isBaseChangeRef(ref)
+            ? 'Figure changed with no entry'
+            : 'Corrected',
     StockMoveKind.dispense => 'Given',
   };
+
+  /// Where a figure change with no entry came from ('' for normal changes).
+  String get baseChangeText => StockBaseLog.isBaseChangeRef(ref) ? StockBaseLog.describeRef(ref) : '';
 }
 
 class StockSheetRow {
@@ -57,6 +67,9 @@ class StockSheetRow {
   double added = 0;
   double given = 0;
   double corrected = 0;
+
+  /// Damaged / expired / lost units taken off (positive), stock audit plan part 10.
+  double removed = 0;
   double closing = 0;
 
   /// Moved between two batches of this medicine (merge): 0 for the medicine as a whole.
@@ -65,7 +78,7 @@ class StockSheetRow {
 
   StockSheetRow({required this.key, required this.name, required this.form, required this.dose, required this.code});
 
-  bool get hasActivity => added != 0 || given != 0 || corrected != 0 || changes.isNotEmpty;
+  bool get hasActivity => added != 0 || given != 0 || removed != 0 || corrected != 0 || changes.isNotEmpty;
 
   /// The figures say there was less than nothing at the start: a change happened outside the
   /// stock movements (an old build, a figure set by hand) — worth a physical count.
@@ -89,6 +102,7 @@ class StockSheet {
   double get added => rows.fold(0.0, (s, r) => s + r.added);
   double get given => rows.fold(0.0, (s, r) => s + r.given);
   double get corrected => rows.fold(0.0, (s, r) => s + r.corrected);
+  double get removed => rows.fold(0.0, (s, r) => s + r.removed);
   double get closing => rows.fold(0.0, (s, r) => s + r.closing);
 
   /// Every change that was not dispensing, newest first, with its medicine.
@@ -125,7 +139,7 @@ class StockSheet {
     return i < 0 ? _formOrder.length : i;
   }
 
-  /// [batches] = this PC's batches of the pools (StockReader.batches; deleted ones left out).
+  /// [batches] = this PC's batches of the pools (StockReader.batches; deleted ones included for reports).
   /// [moves] = every kept movement of those pools from [from] on (StockDayBook.loadSince).
   /// [nameOf] / [codeOf] give the name and the shown code ("TAB-064") of a batch.
   static StockSheet build({
@@ -153,7 +167,7 @@ class StockSheet {
     for (final b in batches) {
       final id = (b['medicineId'] ?? b['id'] ?? '').toString();
       final pool = (b['pool'] ?? '').toString().toLowerCase();
-      if (id.isEmpty || b['deleted'] == true) continue;
+      if (id.isEmpty) continue; // deleted batches too: their units and history stay in the report
       if (onlyMedicineIds != null && !onlyMedicineIds.contains(id)) continue;
       final key = StockReader.groupKey(b);
       final row = rows.putIfAbsent(
@@ -184,15 +198,17 @@ class StockSheet {
         row.merged += m.delta;
         continue;
       }
-      switch (m.kind) {
-        case StockMoveKind.dispense:
+      switch (StockMoveClasses.of(m)) {
+        case StockMoveClass.dispensed:
           row.given -= m.delta;
           continue;
-        case StockMoveKind.restock:
-        case StockMoveKind.returned:
+        case StockMoveClass.came:
           row.added += m.delta;
-        case StockMoveKind.adjust:
-        case StockMoveKind.count:
+        case StockMoveClass.removed:
+          // Damaged / expired / lost (stock audit plan part 10), never a "correction".
+          row.removed -= m.delta;
+        case StockMoveClass.corrected:
+        case StockMoveClass.merged:
           row.corrected += m.delta;
       }
       row.changes.add(StockSheetChange(at: m.at, kind: m.kind, delta: m.delta, by: m.by, ref: m.ref));
@@ -200,7 +216,7 @@ class StockSheet {
 
     for (final r in rows.values) {
       r.closing -= afterEnd[r.key] ?? 0;
-      r.opening = r.closing - (r.added - r.given + r.corrected + r.merged);
+      r.opening = r.closing - (r.added - r.given - r.removed + r.corrected + r.merged);
       r.changes.sort((a, b) => a.at.compareTo(b.at));
     }
 

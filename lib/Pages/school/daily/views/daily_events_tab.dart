@@ -5,6 +5,7 @@
 // Report-only (absences are flagged on parent report cards; no fee effect).
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/utils/dispose_after_close.dart';
 import 'package:gmwf/widgets/gmwf_dialog.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf/widgets/gmwf_select.dart';
@@ -203,8 +204,7 @@ class _DailyEventsTabState extends State<DailyEventsTab> {
       }),
     );
 
-    titleCtrl.dispose();
-    descCtrl.dispose();
+    disposeAfterClose([titleCtrl, descCtrl]);
     if (savedId != null && mounted) {
       setState(() => _selectedId = savedId);
       AppFeedback.success(context, existing == null ? 'Event scheduled' : 'Event updated');

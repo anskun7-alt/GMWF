@@ -14,7 +14,9 @@
 
 import 'stock_day_book.dart';
 import 'stock_month_book.dart';
+import 'stock_move_class.dart';
 import 'stock_movement.dart';
+import 'stock_removal.dart';
 import 'stock_reader.dart';
 
 class StockHistoryEntry {
@@ -41,8 +43,10 @@ class StockHistoryEntry {
   String get label => switch (kind) {
     StockMoveKind.restock => 'Added',
     StockMoveKind.returned => 'Returned',
-    StockMoveKind.count => 'Counted',
-    StockMoveKind.adjust => 'Corrected',
+    StockMoveKind.count => ref.trim().toLowerCase().startsWith('expired:') ? 'Expired' : 'Counted',
+    StockMoveKind.adjust => ref.startsWith(StockRemoval.refPrefix)
+        ? StockRemovalReason.label(ref.substring(StockRemoval.refPrefix.length).split('|').first)
+        : 'Corrected',
     StockMoveKind.dispense => 'Given',
   };
 
@@ -59,6 +63,9 @@ class StockHistoryDay {
   double added = 0;
   double given = 0;
   double corrected = 0;
+
+  /// Damaged / expired / lost units taken off (positive).
+  double removed = 0;
   final List<StockHistoryEntry> entries = [];
 
   StockHistoryDay(this.day, this.opening);
@@ -98,6 +105,7 @@ class StockMedicineHistory {
   double get added => days.fold(0.0, (s, d) => s + d.added);
   double get given => days.fold(0.0, (s, d) => s + d.given);
   double get corrected => days.fold(0.0, (s, d) => s + d.corrected);
+  double get removed => days.fold(0.0, (s, d) => s + d.removed);
   int get patients => days.fold(0, (s, d) => s + d.patients);
 
   /// The balance went below 0 at some point: a figure changed without a recorded entry, or
@@ -210,14 +218,15 @@ class StockMedicineHistory {
       if (days.isEmpty || days.last.day != d) days.add(StockHistoryDay(d, balance));
       balance += m.delta;
       final day = days.last;
-      switch (m.kind) {
-        case StockMoveKind.dispense:
+      switch (StockMoveClasses.of(m)) {
+        case StockMoveClass.dispensed:
           day.given -= m.delta;
-        case StockMoveKind.restock:
-        case StockMoveKind.returned:
+        case StockMoveClass.came:
           day.added += m.delta;
-        case StockMoveKind.adjust:
-        case StockMoveKind.count:
+        case StockMoveClass.removed:
+          day.removed -= m.delta;
+        case StockMoveClass.corrected:
+        case StockMoveClass.merged:
           day.corrected += m.delta;
       }
       day.entries.add(StockHistoryEntry(

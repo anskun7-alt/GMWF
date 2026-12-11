@@ -10,6 +10,14 @@
 //               (a map `{all: bool, <camp>: bool}`; a camp's own value wins over `all`):
 //               new stock needs approval (`stockAddNeedsApproval`) and the dispenser
 //               sees medicine names (`dispenserSeesMedicineNames`).
+//   2026-12-11: how a branch with camps is run (`campRulesMode`, user: "camps will be
+//               managed separately or combined however the user wants"): 'together' =
+//               every camp follows the whole-branch value (`all`) of the two medicine
+//               rules and the branch's medicine show / hide list; 'separate' = a camp's own
+//               value wins (as before). Switching never writes or deletes a rule value:
+//               camp values are kept while camps are together and count again once they
+//               are separate. No stored mode = 'separate' when any camp value exists, else
+//               'together' (both read the same then, so nothing changes on any desk).
 //
 // The bug: a setting was saved on the PC that changed it and in the cloud document
 // `branches/<id>`, but nothing ever brought a branch's settings down to its desks. A
@@ -56,7 +64,8 @@ enum DeskSetting {
   donationBox('allowDonationBox'),
   foodDetailsPolicy('foodDetailsPolicy'),
   madrassaMode('madrassaProgramMode'),
-  sessionTimings('sessionTimings');
+  sessionTimings('sessionTimings'),
+  campMode('campRulesMode');
 
   const DeskSetting(this.field);
   final String field;
@@ -163,6 +172,46 @@ class BranchDeskSettings {
   /// The dispenser sees medicine names (user, 2026-12-09), per camp.
   static Map<String, bool>? explicitMedicineNames(Map? record) =>
       campRuleIn(record, DeskSetting.medicineNames.field);
+
+  /// Camps run together (one set of medicine rules and one show / hide list).
+  static const String campsTogether = 'together';
+
+  /// Each camp has its own medicine rules and show / hide list.
+  static const String campsSeparate = 'separate';
+
+  /// The camp mode a record states ('together' / 'separate'), or null.
+  static String? explicitCampMode(Map? record) {
+    final v = (record?[DeskSetting.campMode.field] ?? '').toString().toLowerCase().trim();
+    if (v == campsTogether || v == campsSeparate) return v;
+    return null;
+  }
+
+  /// Whether [record] holds a value of its own for any camp (either medicine rule).
+  static bool hasCampValuesIn(Map? record) {
+    for (final f in [DeskSetting.stockAddApproval.field, DeskSetting.medicineNames.field]) {
+      final rule = campRuleIn(record, f);
+      if (rule != null && rule.keys.any((k) => k != allCamps)) return true;
+    }
+    return false;
+  }
+
+  /// How the camps of a branch are run: stated, else 'separate' when a camp already has its
+  /// own value (the behaviour before the switch existed), else 'together'.
+  static String campModeIn(Map? record) =>
+      explicitCampMode(record) ?? (hasCampValuesIn(record) ? campsSeparate : campsTogether);
+
+  static String campModeOf(String branchId) {
+    final b = _clean(branchId);
+    if (!_isRealBranch(b)) return campsTogether;
+    return campModeIn(recordOf(b));
+  }
+
+  /// True when each camp of [branchId] has its own medicine rules / show-hide list.
+  static bool campsAreSeparate(String branchId) => campModeOf(branchId) == campsSeparate;
+
+  /// Switches how the camps of a branch are run. Rule values are not touched (see the top).
+  static Future<void> setCampMode(String branchId, String mode) =>
+      setSettings(branchId, {DeskSetting.campMode: mode == campsSeparate ? campsSeparate : campsTogether});
 
   /// Donation box allowed: the old reader's places and order, then the literal dotted
   /// names an older cloud write left behind.
@@ -289,6 +338,8 @@ class BranchDeskSettings {
         return explicitMadrassaMode(record);
       case DeskSetting.sessionTimings:
         return sessionTimingsIn(record);
+      case DeskSetting.campMode:
+        return explicitCampMode(record);
     }
   }
 
@@ -332,7 +383,9 @@ class BranchDeskSettings {
   static bool isStockAddApprovalNeeded(String branchId, {String? camp}) {
     final b = _clean(branchId);
     if (!_isRealBranch(b)) return false;
-    return campRuleValue(explicitStockAddApproval(recordOf(b)), camp, fallback: false);
+    final rec = recordOf(b);
+    final c = campModeIn(rec) == campsSeparate ? camp : null;
+    return campRuleValue(explicitStockAddApproval(rec), c, fallback: false);
   }
 
   /// Whether the dispenser of a branch / camp sees medicine NAMES. Default ON (user,
@@ -343,7 +396,9 @@ class BranchDeskSettings {
   static bool dispenserSeesMedicineNames(String branchId, {String? camp}) {
     final b = _clean(branchId);
     if (!_isRealBranch(b)) return true; // no branch = an HQ view, never a desk
-    return campRuleValue(explicitMedicineNames(recordOf(b)), camp, fallback: medicineNamesDefault);
+    final rec = recordOf(b);
+    final c = campModeIn(rec) == campsSeparate ? camp : null;
+    return campRuleValue(explicitMedicineNames(rec), c, fallback: medicineNamesDefault);
   }
 
   /// Whether the branch uses donation boxes. Default off.
@@ -428,6 +483,8 @@ class BranchDeskSettings {
       case DeskSetting.medicineNames:
         // One stored copy (top level): the whole per-camp map.
         map[setting.field] = Map<String, dynamic>.from(_plain(value) as Map);
+      case DeskSetting.campMode:
+        map[setting.field] = value;
       case DeskSetting.donationBox:
         map['allowDonationBox'] = value;
         map['donationBoxAllowed'] = value;
@@ -745,6 +802,8 @@ class BranchDeskSettings {
         };
       case DeskSetting.sessionTimings:
         return {'sessionsConfig': Map<String, dynamic>.from(_plain(value) as Map)};
+      case DeskSetting.campMode:
+        return {setting.field: value};
     }
   }
 

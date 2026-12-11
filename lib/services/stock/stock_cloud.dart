@@ -24,6 +24,7 @@ import '../cloud/cloud_usage_meter.dart';
 import '../cloud/sync_log.dart';
 import '../local_storage_service.dart';
 import '../quota_service.dart';
+import 'stock_base_log.dart';
 import 'stock_ledger.dart';
 import 'stock_movement.dart';
 import 'stock_pool.dart';
@@ -136,6 +137,7 @@ class StockCloud {
             base: res.quantity,
             rev: res.rev,
             baseOps: res.lastOps,
+            source: StockBaseSource.cloudUpload,
           );
         } catch (e) {
           if (QuotaService.isQuotaError(e) || e.toString().contains('429')) {
@@ -424,6 +426,7 @@ class StockCloud {
       rev: (data['rev'] as num?)?.toInt() ?? 0,
       baseOps: ((data['lastOps'] as List?) ?? const []).map((e) => e.toString()).toList(),
       details: details,
+      source: StockBaseSource.cloudDownload,
     );
   }
 

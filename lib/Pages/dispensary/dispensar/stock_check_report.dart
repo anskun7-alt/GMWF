@@ -11,6 +11,7 @@
 // the stock book (live), and StockRepair.quarantined() (box stock_quarantine).
 
 import 'package:gmwf/widgets/gmwf_dialog.dart';
+import 'package:gmwf/utils/dispose_after_close.dart';
 import 'package:gmwf/widgets/gmwf_loading.dart';
 import 'package:gmwf/design/components/app_toast.dart' as toast; // the app's notifications
 import 'package:flutter/material.dart';
@@ -480,7 +481,7 @@ class _StockReportPageState extends State<StockReportPage> {
         );
       },
     );
-    ctrl.dispose();
+    disposeAfterClose([ctrl]);
     if (counted == null || counted < 0) return;
     // Recorded as the difference from the current record (a movement), so it reaches every PC
     // once and keeps any dispense made meanwhile on another PC.

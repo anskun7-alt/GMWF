@@ -54,6 +54,7 @@ import '../config/constants.dart';
 import '../utils/network_utils.dart';
 import '../services/auth_service.dart';
 import '../services/local_storage_service.dart';
+import '../services/stock/days_given.dart';
 import '../services/stock/stock_ledger.dart';
 import '../services/stock/stock_pool.dart';
 import '../services/stock/stock_log.dart';
@@ -109,6 +110,7 @@ import '../widgets/server_screen/server_overview_view.dart';
 import '../widgets/server_screen/server_settings_view.dart';
 import '../widgets/server_screen/server_shell.dart';
 import '../widgets/server_screen/server_views.dart';
+import '../services/server_account_branch.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Connected client model
@@ -296,7 +298,10 @@ class _ServerDashboardWithSyncState
 
   bool get _hasSiteLocation => _lockedBranch != null || _readSetting(_siteBranchKey) != null;
   String get _serverBranch => _lockedBranch ?? _readSetting(_siteBranchKey) ?? widget.branchId;
-  String? get _serverCamp => _readSetting(_siteCampKey);
+  // A Karachi server account named for its camp (haji@server.com) serves that camp until a
+  // camp is saved in "Server location".
+  String? get _serverCamp =>
+      _readSetting(_siteCampKey) ?? ServerAccountBranch.campNamedBy(LocalStorageService.getActiveUserData());
 
   /// Branch the connected desks actually belong to, when they all agree (null otherwise).
   String? _desksBranchFamily() {
@@ -3383,6 +3388,7 @@ class ServerSyncManager {
                   updated['dispensedBy'] = data['dispensedBy'] ?? data['dispenserName'];
                   updated['completedAt'] =
                       data['completedAt'] ?? DateTime.now().toIso8601String();
+                  DaysGiven.copyInto(updated, data);
                   if (entryUid != null && entryUid.isNotEmpty) {
                     updated['entryUid'] = entryUid;
                   }
@@ -6346,6 +6352,7 @@ class ServerSyncManager {
           if (cleanData['completedAt'] != null)
             'completedAt': cleanData['completedAt'],
         };
+        DaysGiven.copyInto(statusPatch, cleanData);
         final campDocKey = CampSessionService.getCampDateDocId(
           branchId: effectiveBranchId,
           dateKey: dk,

@@ -19,6 +19,9 @@ import 'package:gmwf/services/stock/stock_reader.dart';
 import 'package:gmwf/widgets/global_module_wrapper.dart';
 import 'package:gmwf/pages/dispensary/widgets/ledger_day_view.dart';
 import 'package:gmwf/pages/dispensary/widgets/ledger_stock_sheet_view.dart';
+import 'package:gmwf/pages/dispensary/widgets/ledger_month_close_view.dart';
+import 'package:gmwf/pages/dispensary/widgets/ledger_medicine_picker.dart';
+import 'package:gmwf/services/stock/stock_ledger.dart';
 import 'package:gmwf/pages/dispensary/widgets/ledger_medicine_history_view.dart';
 import 'package:gmwf/pages/dispensary/widgets/ledger_download_button.dart';
 import 'package:gmwf/services/stock/ledger_export.dart';
@@ -94,7 +97,7 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
     try {
       if (Hive.isBoxOpen('app_settings')) {
         final saved = Hive.box('app_settings').get(_viewModeKey, defaultValue: 'month');
-        if (saved == 'medicine' || saved == 'day' || saved == 'sheet' || saved == 'history') _viewMode = saved as String;
+        if (saved == 'medicine' || saved == 'day' || saved == 'sheet' || saved == 'history' || saved == 'close') _viewMode = saved as String;
       }
     } catch (e, st) { logQuiet(e, st, 'medicine_ledger#3'); }
     Future.wait([StockMonthBook.backfillOnce(), StockDayBook.backfillOnce()]).then((_) {
@@ -134,7 +137,8 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
             ]
           : StockPool.allFor(widget.branchId);
       final items = <Map<String, dynamic>>[
-        for (final pool in pools) ...StockReader.batches(pool),
+        // Deleted batches too (a report must show where their units went), 2026-12-11.
+        for (final pool in pools) ...StockReader.batches(pool, includeDeleted: true),
       ];
       setState(() {
         _allMedicines = items.map((m) {
@@ -723,6 +727,13 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
               ? _buildHistoryView()
               : _viewMode == 'sheet'
               ? _buildSheetView()
+              : _viewMode == 'close'
+              ? LedgerMonthCloseView(
+                  branchLabel: _placeLabel(),
+                  pools: _bookPools().map((p) => p.key).toSet(),
+                  batches: _allMedicines,
+                  codeOf: (m) => MasterProformaService.displayBarcode(m['barcode']?.toString(), m['type']?.toString()),
+                )
               : _isLoading
               ? GmwfLoading(message: 'Loading the medicine ledger…')
               : _reportData == null
@@ -925,10 +936,12 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
         modeBtn('medicine', 'Medicine-wise', Icons.medication_rounded),
         const SizedBox(width: 2),
         modeBtn('history', 'Medicine history', Icons.timeline_rounded),
+        const SizedBox(width: 2),
+        modeBtn('close', 'Month close', Icons.lock_clock_rounded),
       ]),
     );
     // Month-wise lists every month; the stock sheet has its own period choice.
-    final monthMode = _viewMode == 'month' || _viewMode == 'sheet' || _viewMode == 'history';
+    final monthMode = _viewMode == 'month' || _viewMode == 'sheet' || _viewMode == 'history' || _viewMode == 'close';
     final bookMode = _viewMode != 'medicine'; // month-wise / day-wise read the stock book
 
     final refreshBtn = Tooltip(
@@ -1004,15 +1017,14 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
                 ),
               ],
             )
-          : Row(
+          : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(
               children: [
                 Expanded(child: medicineSelector),
                 if (campSelector != null) ...[
                   const SizedBox(width: 8),
                   campSelector,
                 ],
-                const SizedBox(width: 8),
-                viewToggle,
                 if (!monthMode) ...[
                   const SizedBox(width: 8),
                   monthNavigator,
@@ -1025,6 +1037,10 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
                 refreshBtn,
               ],
             ),
+            const SizedBox(height: 8),
+            // Own line, scrolls sideways: six views never push the row off the screen.
+            SingleChildScrollView(scrollDirection: Axis.horizontal, child: viewToggle),
+          ]),
     );
   }
 
@@ -1056,21 +1072,34 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
   /// The batch ids of the medicine picked at the top; null = all medicines.
   Set<String>? _selectedMedIds() {
     if (_selectedMed == null) return null;
-    final sel = (_selectedMed!['name'] ?? '').toString().toLowerCase();
+    // Same medicine = same name + form + strength (StockReader.groupKey), not the name only
+    // (Amoxil 250 and 500 mg were joined).
+    final sel = StockReader.groupKey(_selectedMed!);
     return {
       for (final m in _allMedicines)
-        if ((m['name'] ?? '').toString().toLowerCase() == sel) (m['id'] ?? '').toString(),
+        if (StockReader.groupKey(m) == sel) (m['id'] ?? '').toString(),
     };
   }
 
   /// Day-wise: calendar of the chosen month from this PC's stock movements.
   Widget _buildDayView() {
     final nameById = _nameById();
+    final ids = _selectedMedIds();
+    // One medicine: its stock now (all its batches), so each day shows what was left.
+    double? stockNow;
+    if (ids != null) {
+      stockNow = 0;
+      for (final m in _allMedicines) {
+        if (m['deleted'] == true || !ids.contains((m['id'] ?? '').toString())) continue;
+        stockNow = stockNow! + StockLedger.quantityOf((m['pool'] ?? '').toString(), (m['id'] ?? '').toString());
+      }
+    }
     return LedgerDayView(
       month: _selectedMonth,
       branchId: widget.branchId,
       pools: _bookPools().map((p) => p.key).toSet(),
-      onlyMedicineIds: _selectedMedIds(),
+      onlyMedicineIds: ids,
+      stockNow: stockNow,
       nameOf: (m) {
         final n = nameById[m.medicineId];
         if (n != null && n.trim().isNotEmpty) return n;
@@ -1122,22 +1151,24 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
     final detail = <List<Object?>>[];
     for (final k in keys) {
       final rows = [...months[k]!]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-      var added = 0.0, given = 0.0, corrected = 0.0;
+      var added = 0.0, given = 0.0, corrected = 0.0, removed = 0.0;
       for (final r in rows) {
         added += r.added + r.returned;
         given += r.dispensed;
         corrected += r.adjusted;
+        removed += r.removed;
         detail.add([
           monthText(k),
           r.name,
           r.added + r.returned,
           r.dispensed,
+          r.removed,
           r.adjusted,
-          r.added + r.returned + r.adjusted - r.dispensed,
+          r.added + r.returned + r.adjusted - r.dispensed - r.removed,
           r.short > 0 ? r.short : '',
         ]);
       }
-      summary.add([monthText(k), rows.length, added, given, corrected, added + corrected - given]);
+      summary.add([monthText(k), rows.length, added, given, removed, corrected, added + corrected - given - removed]);
     }
     return LedgerReport(
       title: 'Medicine stock, month by month',
@@ -1148,7 +1179,7 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
         'What this shows: for ${_medicineScope()}, how much stock came in, how much was given to patients and '
             'any corrections, for each month.',
         '"Added" includes stock returned to the shelf. "Corrected" is an approved edit or a shelf count (it can '
-            'be a minus). "Change in the month" = Added - Given + Corrected.',
+            'be a minus). "Change in the month" = Added - Given - Damaged, expired or lost + Corrected.',
         '"Not in stock when needed" is packaging (envelopes, bottles) that should have gone out with medicine but '
             'was not on the shelf.',
         'Figures are this PC\'s. The LAN server PC has every desk\'s changes.',
@@ -1156,14 +1187,14 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
       tables: [
         LedgerTable(
           title: 'Each month',
-          headers: const ['Month', 'Medicines with activity', 'Added (new stock)', 'Given to patients', 'Corrected', 'Change in the month'],
-          widths: const [1.6, 1.4, 1.4, 1.4, 1.2, 1.4],
+          headers: const ['Month', 'Medicines with activity', 'Added (new stock)', 'Given to patients', 'Damaged, expired or lost', 'Corrected', 'Change in the month'],
+          widths: const [1.5, 1.3, 1.3, 1.3, 1.3, 1.1, 1.3],
           rows: summary,
         ),
         LedgerTable(
           title: 'Each medicine, each month',
-          headers: const ['Month', 'Medicine', 'Added (new stock)', 'Given to patients', 'Corrected', 'Change in the month', 'Not in stock when needed'],
-          widths: const [1.3, 2.8, 1.2, 1.2, 1.0, 1.2, 1.3],
+          headers: const ['Month', 'Medicine', 'Added (new stock)', 'Given to patients', 'Damaged, expired or lost', 'Corrected', 'Change in the month', 'Not in stock when needed'],
+          widths: const [1.2, 2.6, 1.1, 1.1, 1.1, 1.0, 1.1, 1.2],
           rows: detail,
         ),
       ],
@@ -1316,13 +1347,14 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
     final label = parts.length == 2
         ? DateFormat('MMMM yyyy').format(DateTime(int.tryParse(parts[0]) ?? 2000, int.tryParse(parts[1]) ?? 1))
         : monthKey;
-    double added = 0, dispensed = 0, adjusted = 0;
+    double added = 0, dispensed = 0, adjusted = 0, removed = 0;
     for (final r in rows) {
       added += r.added + r.returned;
       dispensed += r.dispensed;
       adjusted += r.adjusted;
+      removed += r.removed;
     }
-    final moved = rows.where((r) => r.short <= 0 || r.added + r.dispensed + r.adjusted.abs() > 0).length;
+    final moved = rows.where((r) => r.short <= 0 || r.added + r.dispensed + r.removed + r.adjusted.abs() > 0).length;
 
     Widget chip(String text, Color fg, Color bg) => Container(
           margin: const EdgeInsets.only(left: 6),
@@ -1369,6 +1401,7 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
               ),
               chip('+${_fmtQty(added)}', c.success, c.successBg),
               chip('-${_fmtQty(dispensed)}', c.info, c.infoBg),
+              if (removed != 0) chip('damaged -${_fmtQty(removed)}', c.danger, c.dangerBg),
               if (adjusted != 0) chip('adj ${_signed(adjusted)}', c.warning, c.warningBg),
             ]),
             subtitle: Text('$moved medicines moved', style: TextStyle(fontSize: 11.5, color: c.textSecondary)),
@@ -1400,6 +1433,9 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
                             style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.textPrimary)),
                         if (r.short > 0)
                           Text('Not in stock when needed: ${_fmtQty(r.short)}',
+                              style: TextStyle(fontSize: 11, color: c.danger, fontWeight: FontWeight.w600)),
+                        if (r.removed > 0)
+                          Text('Damaged, expired or lost: -${_fmtQty(r.removed)}',
                               style: TextStyle(fontSize: 11, color: c.danger, fontWeight: FontWeight.w600)),
                       ]),
                     ),
@@ -2006,99 +2042,16 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
     );
   }
 
-  void _showMedicinePicker() {
-    final c = context.comfort;
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => Container(
-        height: MediaQuery.of(context).size.height * 0.7,
-        decoration: BoxDecoration(
-          color: c.surface,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-          border: Border(top: BorderSide(color: c.border)),
-        ),
-        child: Column(
-          children: [
-            Container(
-              margin: const EdgeInsets.all(12),
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: c.borderStrong,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            Text(
-              'Select Medicine for Ledger',
-              style: TextStyle(
-                fontWeight: FontWeight.w700,
-                fontSize: 16,
-                color: c.textPrimary,
-              ),
-            ),
-            const SizedBox(height: 12),
-            Divider(height: 1, color: c.border),
-            Expanded(
-              child: ListView.builder(
-                itemCount: _allMedicines.length + 1,
-                itemBuilder: (ctx, i) {
-                  if (i == 0) {
-                    return ListTile(
-                      leading: CircleAvatar(
-                        backgroundColor: c.brandSoft,
-                        child: Icon(Icons.apps_rounded, size: 16, color: c.brand),
-                      ),
-                      title: Text(
-                        'All Medicines (Consolidated)',
-                        style: TextStyle(fontWeight: FontWeight.w700, color: c.textPrimary),
-                      ),
-                      subtitle: Text(
-                        'Show ledger for all stock items combined',
-                        style: TextStyle(color: c.textSecondary, fontSize: 12),
-                      ),
-                      onTap: () {
-                        Navigator.pop(ctx);
-                        setState(() {
-                          _selectedMed = null;
-                          _reportData = null;
-                        });
-                        _loadReport();
-                      },
-                    );
-                  }
-                  final med = _allMedicines[i - 1];
-                  final cleanName = MasterProformaService.cleanBrandToFormula(med['name'] ?? med['formula'] ?? '');
-                  return ListTile(
-                    leading: CircleAvatar(
-                      backgroundColor: c.brandSoft,
-                      child: Icon(Icons.medication_rounded, size: 16, color: c.brand),
-                    ),
-                    title: Text(
-                      cleanName.isNotEmpty ? cleanName : (med['name'] ?? ''),
-                      style: TextStyle(fontWeight: FontWeight.w700, color: c.textPrimary),
-                    ),
-                    subtitle: Text(
-                      '${med['type']} • ${med['dose'] ?? 'No Dose'} • Qty: ${med['quantity']}',
-                      style: TextStyle(color: c.textSecondary, fontSize: 12),
-                    ),
-                    onTap: () {
-                      Navigator.pop(ctx);
-                      setState(() {
-                        _selectedMed = med;
-                        _reportData = null;
-                      });
-                      _loadReport();
-                    },
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+  /// New picker (2026-12-11): one row per medicine, search, form chips, stock now.
+  Future<void> _showMedicinePicker() async {
+    final pick = await showLedgerMedicinePicker(context,
+        batches: _allMedicines, selectedKey: _selectedMed == null ? null : StockReader.groupKey(_selectedMed!));
+    if (pick == null || !mounted) return;
+    setState(() {
+      _selectedMed = pick.all ? null : pick.batch;
+      _reportData = null;
+    });
+    _loadReport();
   }
 
   Widget _buildEmptyState(String msg) {

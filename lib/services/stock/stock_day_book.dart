@@ -23,6 +23,8 @@ import '../family_name_rules.dart';
 import '../local_storage_service.dart';
 import '../patient_record_rules.dart';
 import '../token_patient_rules.dart';
+import 'days_given.dart';
+import 'stock_base_log.dart';
 import 'stock_ledger.dart';
 import 'stock_month_book.dart';
 import 'stock_movement.dart';
@@ -96,7 +98,10 @@ class StockDayPatient {
   /// False when the token is not on this PC.
   final bool found;
 
-  const StockDayPatient({required this.name, required this.cnic, required this.isChild, required this.found});
+  /// Days of medicine given, in words ("2 days (doctor wrote 1: …)"); '' when not known.
+  final String days;
+
+  const StockDayPatient({required this.name, required this.cnic, required this.isChild, required this.found, this.days = ''});
 
   String get kindLabel => isChild == null ? 'Not known' : (isChild! ? 'Child' : 'Adult');
 
@@ -244,6 +249,10 @@ class StockDayBook {
       if (m == null || !wanted.contains(m.pool) || m.at.isBefore(start)) continue;
       out.putIfAbsent(m.opId, () => m);
     }
+    // Figure changes with no movement (StockBaseLog), so report balances add up. Reports only.
+    for (final m in await StockBaseLog.movements(pools: wanted, from: start)) {
+      out.putIfAbsent(m.opId, () => m);
+    }
     return out.values.toList();
   }
 
@@ -262,8 +271,9 @@ class StockDayBook {
     return _day(n).subtract(StockLedger.keepMoves);
   }
 
-  /// The dispense movements of [month] for [pools]: kept ones from the day book plus any still
-  /// only in the movement list (same opId = one).
+  /// The movements of [month] for [pools], every kind (dispenses, additions, corrections): kept
+  /// ones from the day book plus any still only in the movement list (same opId = one). Readers
+  /// pick the kinds they need.
   static Future<List<Map>> loadMonth(DateTime month, Set<String> pools) async {
     final out = <String, Map>{};
     try {
@@ -281,10 +291,24 @@ class StockDayBook {
     } catch (e, st) {
       logQuiet(e, st, 'stock_day_book#load');
     }
+    final wanted = pools.map((p) => p.toLowerCase()).toSet();
     for (final v in _movesOnPc()) {
-      if (v is! Map || v['kind'] != StockMoveKind.dispense.name) continue;
+      if (v is! Map) continue;
+      final at = DateTime.tryParse((v['at'] ?? '').toString());
+      if (at == null) continue;
+      final d = _day(at);
+      if (d.year != month.year || d.month != month.month) continue;
+      if (!wanted.contains((v['pool'] ?? '').toString().toLowerCase())) continue;
       final id = (v['opId'] ?? '').toString();
       if (id.isNotEmpty) out.putIfAbsent(id, () => v);
+    }
+    // Figure changes with no movement (StockBaseLog). Reports only.
+    final first = DateTime(month.year, month.month);
+    final next = DateTime(month.year, month.month + 1);
+    for (final v in await StockBaseLog.moveMaps(pools: wanted, from: first)) {
+      final at = DateTime.tryParse(v['at'].toString());
+      if (at == null || !at.toLocal().isBefore(next)) continue;
+      out.putIfAbsent(v['opId'].toString(), () => v);
     }
     return out.values.toList();
   }
@@ -354,6 +378,37 @@ class StockDayBook {
         s.packUnits += units;
       }
     }
+    return out;
+  }
+
+  /// Every stock change of [month] that is NOT giving to a patient: added, returned, counted,
+  /// corrected. Moves between two batches (merge) change no total and are left out. Oldest first.
+  /// [onlyMedicineIds] limits it to one medicine's batches.
+  static List<StockMovement> monthChanges({
+    required DateTime month,
+    Set<String>? pools,
+    Set<String>? onlyMedicineIds,
+    Iterable<dynamic>? moves,
+  }) {
+    final wanted = pools?.map((p) => p.toLowerCase()).toSet();
+    final seen = <String>{};
+    final out = <StockMovement>[];
+    for (final v in moves ?? _movesOnPc()) {
+      if (v is! Map || v['kind'] == StockMoveKind.dispense.name) continue;
+      final m = StockMovement.fromMap(v);
+      if (m == null || m.kind == StockMoveKind.dispense || m.delta == 0) continue;
+      if (!seen.add(m.opId)) continue;
+      if (wanted != null && !wanted.contains(m.pool)) continue;
+      if (onlyMedicineIds != null && !onlyMedicineIds.contains(m.medicineId)) continue;
+      if (StockMonthBook.isMergeMove(m)) continue;
+      final d = _day(m.at);
+      if (d.year != month.year || d.month != month.month) continue;
+      out.add(m);
+    }
+    out.sort((a, b) {
+      final t = a.at.compareTo(b.at);
+      return t != 0 ? t : a.opId.compareTo(b.opId);
+    });
     return out;
   }
 
@@ -455,8 +510,59 @@ class StockDayBook {
       cnic: cnic.isEmpty ? '' : PatientRecordRules.dashedCnic(cnic),
       isChild: isChild,
       found: true,
+      days: DaysGiven.describe(tok),
     );
   }
 
   static String _digits(Object? v) => (v ?? '').toString().replaceAll(RegExp(r'\D'), '');
+}
+
+/// How complete this PC's dispense records are, day by day (user, 2026-12-11: "is any day
+/// missing"). A desk PC that did not dispense a token only holds its record when the LAN
+/// passed the movement on; the token itself still says it was dispensed. Compare the two.
+class StockDayCoverage {
+  StockDayCoverage._();
+
+  /// Day of month → tokens of [branchId] marked dispensed on this PC that day.
+  static Map<int, int> dispensedTokens({
+    required DateTime month,
+    required String branchId,
+    required Iterable<dynamic> entries,
+  }) {
+    final out = <int, int>{};
+    final b = branchId.toLowerCase();
+    final prefix = '${month.year.toString().padLeft(4, '0')}-${month.month.toString().padLeft(2, '0')}';
+    for (final v in entries) {
+      if (v is! Map) continue;
+      final dk = (v['dateKey'] ?? '').toString();
+      if (!dk.startsWith(prefix) || dk.length < 10) continue;
+      if (b.isNotEmpty && !(v['branchId'] ?? '').toString().toLowerCase().contains(b)) continue;
+      final done = v['dispensedAt'] != null ||
+          (v['dispenseStatus'] ?? '').toString().toLowerCase() == 'dispensed' ||
+          v['dispensed'] == true;
+      if (!done) continue;
+      final day = int.tryParse(dk.substring(8, 10));
+      if (day != null) out[day] = (out[day] ?? 0) + 1;
+    }
+    return out;
+  }
+
+  /// Day of month → different tokens with a dispense record (any medicine) in [moves].
+  static Map<int, int> recordedTokens({
+    required DateTime month,
+    required Set<String> pools,
+    required Iterable<dynamic> moves,
+  }) {
+    final sets = <int, Set<String>>{};
+    for (final v in moves) {
+      final m = v is StockMovement ? v : StockMovement.fromMap(v);
+      if (m == null || m.kind != StockMoveKind.dispense || !pools.contains(m.pool)) continue;
+      final at = m.at.toLocal();
+      if (at.year != month.year || at.month != month.month) continue;
+      final r = StockDayBook.parseRef(m.ref);
+      if (r == null) continue;
+      (sets[at.day] ??= {}).add(r.serial.toUpperCase());
+    }
+    return {for (final e in sets.entries) e.key: e.value.length};
+  }
 }

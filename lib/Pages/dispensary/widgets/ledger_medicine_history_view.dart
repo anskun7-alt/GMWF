@@ -14,7 +14,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:gmwf/design/design_system.dart';
 import 'package:gmwf/services/stock/ledger_export.dart';
+import 'package:gmwf/services/stock/stock_base_log.dart';
+import 'package:gmwf/services/stock/stock_removal.dart';
 import 'package:gmwf/services/stock/stock_day_book.dart';
+import 'package:gmwf/services/stock/stock_delivery.dart';
 import 'package:gmwf/services/stock/stock_ledger.dart';
 import 'package:gmwf/services/stock/stock_medicine_history.dart';
 import 'package:gmwf/services/stock/stock_movement.dart';
@@ -196,17 +199,21 @@ class _LedgerMedicineHistoryViewState extends State<LedgerMedicineHistoryView> {
       case StockMoveKind.dispense:
         final p = _patientOf(e);
         if (!p.found || p.name.trim().isEmpty) return 'Given to a patient';
-        return p.isChild == null
+        final who = p.isChild == null
             ? 'Given to ${p.name.trim()}'
             : 'Given to ${p.name.trim()} (${p.isChild! ? 'child' : 'adult'})';
+        return p.days.isEmpty ? who : '$who, ${p.days}';
       case StockMoveKind.restock:
-        return 'New stock added to the shelf';
+        final d = widget.moves == null ? StockDelivery.forMovementRef(e.ref) : null;
+        return d == null ? 'New stock added to the shelf' : 'New stock added to the shelf. ${d.describe()}';
       case StockMoveKind.returned:
         return 'Returned to the shelf';
       case StockMoveKind.count:
-        return 'Shelf counted, figure set';
+        return e.ref.trim().toLowerCase().startsWith('expired:') ? 'Expired: written off' : 'Shelf counted, figure set';
       case StockMoveKind.adjust:
         final r = e.ref.trim();
+        if (r.startsWith(StockRemoval.refPrefix)) return 'Removed from stock: ${StockRemoval.noteForRef(r)}';
+        if (StockBaseLog.isBaseChangeRef(r)) return StockBaseLog.describeRef(r);
         return r.startsWith('req_') || r.startsWith('request|') ? 'Corrected (approved request)' : 'Corrected';
     }
   }
@@ -409,6 +416,8 @@ class _LedgerMedicineHistoryViewState extends State<LedgerMedicineHistoryView> {
         gap,
         tile('Given', '−${_q(h.given)}', c.info, '${h.patients} patients'),
         gap,
+        tile('Damaged', h.removed == 0 ? '0' : '−${_q(h.removed)}', h.removed == 0 ? c.textSecondary : c.danger, 'expired, lost'),
+        gap,
         tile('Corrected', _signed(h.corrected), h.corrected == 0 ? c.textSecondary : c.warning, 'edits, counts'),
         gap,
         tile('At the end', _q(h.closing), c.brandStrong, GmwfDates.dmy(h.to)),
@@ -482,6 +491,7 @@ class _LedgerMedicineHistoryViewState extends State<LedgerMedicineHistoryView> {
           n('Start of day'),
           n('Added'),
           n('Given'),
+          n('Damaged'),
           n('Corrected'),
           n('End of day'),
           n('Patients'),
@@ -521,6 +531,7 @@ class _LedgerMedicineHistoryViewState extends State<LedgerMedicineHistoryView> {
             _cell(c, _q(d.opening), d.opening < 0 ? c.danger : c.textPrimary),
             _cell(c, d.added == 0 ? '—' : '+${_q(d.added)}', d.added == 0 ? c.textMuted : c.success),
             _cell(c, d.given == 0 ? '—' : '−${_q(d.given)}', d.given == 0 ? c.textMuted : c.info),
+            _cell(c, d.removed == 0 ? '—' : '−${_q(d.removed)}', d.removed == 0 ? c.textMuted : c.danger),
             _cell(c, d.corrected == 0 ? '—' : _signed(d.corrected), d.corrected == 0 ? c.textMuted : c.warning),
             _cell(c, _q(d.closing), d.closing < 0 ? c.danger : c.brandStrong, bold: true),
             _cell(c, d.patients == 0 ? '—' : '${d.patients}', c.textSecondary),
@@ -572,6 +583,7 @@ class _LedgerMedicineHistoryViewState extends State<LedgerMedicineHistoryView> {
                 fig('Start', _q(d.opening), d.opening < 0 ? c.danger : c.textPrimary),
                 fig('Added', d.added == 0 ? '—' : '+${_q(d.added)}', d.added == 0 ? c.textMuted : c.success),
                 fig('Given', d.given == 0 ? '—' : '−${_q(d.given)}', d.given == 0 ? c.textMuted : c.info),
+                fig('Dmg.', d.removed == 0 ? '—' : '−${_q(d.removed)}', d.removed == 0 ? c.textMuted : c.danger),
                 fig('Corr.', d.corrected == 0 ? '—' : _signed(d.corrected), d.corrected == 0 ? c.textMuted : c.warning),
                 fig('End', _q(d.closing), d.closing < 0 ? c.danger : c.brandStrong),
               ],
@@ -654,11 +666,11 @@ class _LedgerMedicineHistoryViewState extends State<LedgerMedicineHistoryView> {
           '${DateFormat('yyyyMMdd').format(r.start)}-${DateFormat('yyyyMMdd').format(r.end)}',
       notes: [
         'What this shows: how much of $med was in stock, day by day, and every time stock was added, '
-        'given to a patient or corrected.',
+        'given to a patient, removed (damaged, expired or lost) or corrected.',
         'Stock at the start of the period: ${_q(h.opening)}.   Added: ${_q(h.added)}.   Given to patients: '
-        '${_q(h.given)} (${h.patients} patients).   Corrected: ${_signed(h.corrected)}.   '
+        '${_q(h.given)} (${h.patients} patients).   Damaged, expired or lost: ${_q(h.removed)}.   Corrected: ${_signed(h.corrected)}.   '
         'Stock at the end: ${_q(h.closing)}.',
-        'How to read a day: Stock at start of day + Added - Given + Corrected = Stock at end of day. '
+        'How to read a day: Stock at start of day + Added - Given - Damaged, expired or lost + Corrected = Stock at end of day. '
         '"Corrected" is an approved edit or a shelf count (it can be a minus).',
         if (!h.complete)
           'Note: this PC keeps every stock change only from ${GmwfDates.dmy(h.fullFrom)}; additions before '
@@ -675,16 +687,17 @@ class _LedgerMedicineHistoryViewState extends State<LedgerMedicineHistoryView> {
             'Stock at start of day',
             'Added (new stock)',
             'Given to patients',
+            'Damaged, expired or lost',
             'Corrected',
             'Stock at end of day',
             'Patients served',
           ],
-          widths: const [2.0, 1.4, 1.4, 1.4, 1.2, 1.4, 1.2],
+          widths: const [2.0, 1.3, 1.3, 1.3, 1.3, 1.1, 1.3, 1.1],
           rows: [
             for (final d in h.days)
-              [_dayText(d.day), d.opening, d.added, d.given, d.corrected, d.closing, d.patients],
+              [_dayText(d.day), d.opening, d.added, d.given, d.removed, d.corrected, d.closing, d.patients],
           ],
-          totals: ['Whole period', h.opening, h.added, h.given, h.corrected, h.closing, h.patients],
+          totals: ['Whole period', h.opening, h.added, h.given, h.removed, h.corrected, h.closing, h.patients],
         ),
         LedgerTable(
           title: 'Every entry',

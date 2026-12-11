@@ -10,6 +10,8 @@ import 'package:gmwf/widgets/person_match_suggest.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf/widgets/photo_viewer.dart';
 import 'package:gmwf/widgets/gmwf_dialog.dart';
+import 'package:gmwf/utils/perf_log.dart';
+import 'package:gmwf/utils/ui_stall_monitor.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:flutter/services.dart';
@@ -2057,6 +2059,12 @@ void openEmployeeFormSheet(
                   'identificationBackPath': idBackPath,
                 };
 
+                // How long each step took: written to gmwf_perf.log when the save is slow
+                // (2026-12-11, user: employee save "takes a lot of time"). Every step is local.
+                final saveClock = Stopwatch()..start();
+                final saveSteps = <String>[];
+                void stepDone(String what) => saveSteps.add('$what ${saveClock.elapsedMilliseconds} ms');
+                UiStallMonitor.mark('employee save: start');
                 // 1. Instant local save (Hive) + Local audit trail + Biometric cred mapping + Server sync enqueue + LAN WebSocket + Background upload
                 final empLocalId = await FinanceLocalStorage.saveEmployee(
                   branchId: targetBranchId,
@@ -2064,6 +2072,7 @@ void openEmployeeFormSheet(
                   performedBy: curUser,
                 );
 
+                stepDone('employee record');
                 // Linked only when the person picked a user account and left the box ticked.
                 if (!isEdit && pickedUserId != null && linkPickedUser && empLocalId.isNotEmpty) {
                   try {
@@ -2105,6 +2114,11 @@ void openEmployeeFormSheet(
                   debugPrint('[EmployeeForm] Salary history notice: $e');
                 }
 
+                stepDone('salary history');
+                if (saveClock.elapsedMilliseconds > 800) {
+                  PerfLog.write('[SlowSave] employee ${isEdit ? 'edit' : 'new'}: ${saveSteps.join(' | ')}');
+                }
+                UiStallMonitor.mark('employee save: done');
                 // 3. Assign Biometric PIN (Non-blocking background)
                 unawaited(ZkTecoNetworkService.assignPinToEntity(
                   entityId: empLocalId,

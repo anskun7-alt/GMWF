@@ -2,6 +2,7 @@
 
 import 'package:gmwf/widgets/gmwf_logout.dart';
 import 'dart:async';
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf/pages/home/home_module_host.dart';
 import 'dart:math' as math;
@@ -456,6 +457,27 @@ class _ParentReportCardState extends State<ParentReportCard> with WidgetsBinding
   }
 
   // ignore: unused_element
+  /// The cloud copy of a guardian's reply / leave / PTM / rejoin request, written in the
+  /// background (2026-12-11, user: "saving takes a lot of time for leave and reply"). The
+  /// save is already complete before this runs: on this device, in the upload queue, and
+  /// started as a background upload (saveLogRecordLocal / enqueueSync). The screen used to
+  /// wait for this extra copy — the sign-in check (no time limit) and up to 8 s more — so
+  /// with a slow line or the daily cloud limit used up every tap took that long.
+  void _cloudCopyInBackground(Future<void> Function() write) {
+    if (Firebase.apps.isEmpty) return;
+    unawaited(() async {
+      try {
+        if (FirebaseAuth.instance.currentUser == null) {
+          await FirebaseSessionGuard.ensureSession(reason: 'direct_write')
+              .timeout(const Duration(seconds: 20));
+        }
+        await write();
+      } catch (e, st) {
+        logQuiet(e, st, 'parent_report_card#bgcopy');
+      }
+    }());
+  }
+
   Future<void> _submitParentReply(BuildContext context, String branchId, String dateStr, String studentId) async {
     final effBranch = _effectiveBranch;
     if (_refuseReply(context, dateStr)) return;
@@ -476,10 +498,7 @@ class _ParentReportCardState extends State<ParentReportCard> with WidgetsBinding
         editorRole: 'guardian',
       ).timeout(const Duration(seconds: 6), onTimeout: () {});
 
-      if (Firebase.apps.isNotEmpty) {
-        if (FirebaseAuth.instance.currentUser == null) {
-          await FirebaseSessionGuard.ensureSession(reason: 'direct_write');
-        }
+      _cloudCopyInBackground(() async {
         await FirebaseFirestore.instance
             .collection('branches')
             .doc(effBranch)
@@ -496,7 +515,7 @@ class _ParentReportCardState extends State<ParentReportCard> with WidgetsBinding
             .catchError((err) {
           debugPrint('[ParentReportCard] Direct Firestore reply update note: $err');
         });
-      }
+});
 
       if (mounted) {
         setState(() {});
@@ -814,17 +833,14 @@ class _ParentReportCardState extends State<ParentReportCard> with WidgetsBinding
                             );
                           }
 
-                          if (Firebase.apps.isNotEmpty) {
-                            if (FirebaseAuth.instance.currentUser == null) {
-                              await FirebaseSessionGuard.ensureSession(reason: 'direct_write');
-                            }
+                          _cloudCopyInBackground(() async {
                             await batch
                                 .commit()
                                 .timeout(const Duration(seconds: 8))
                                 .catchError((err) {
                               debugPrint('[ParentReportCard] Direct Firestore leave batch note: $err');
                             });
-                          }
+});
 
                           if (mounted) {
                             setState(() {});
@@ -966,10 +982,7 @@ class _ParentReportCardState extends State<ParentReportCard> with WidgetsBinding
                   unawaited(SyncService().triggerUpload(urgent: true));
 
                   // 3. Direct Firestore update with session ensure
-                  if (Firebase.apps.isNotEmpty) {
-                    if (FirebaseAuth.instance.currentUser == null) {
-                      await FirebaseSessionGuard.ensureSession(reason: 'direct_write');
-                    }
+                  _cloudCopyInBackground(() async {
                     await FirebaseFirestore.instance
                         .collection('branches')
                         .doc(effBranch)
@@ -984,7 +997,7 @@ class _ParentReportCardState extends State<ParentReportCard> with WidgetsBinding
                         .catchError((err) {
                       debugPrint('[ParentReportCard] Rejoin update note: $err');
                     });
-                  }
+});
 
                   if (mounted) setState(() {});
                   if (ctx.mounted) Navigator.pop(ctx);
@@ -1114,10 +1127,7 @@ class _ParentReportCardState extends State<ParentReportCard> with WidgetsBinding
                   unawaited(SyncService().triggerUpload(urgent: true));
 
                   // 3. Direct Firestore update with session ensure
-                  if (Firebase.apps.isNotEmpty) {
-                    if (FirebaseAuth.instance.currentUser == null) {
-                      await FirebaseSessionGuard.ensureSession(reason: 'direct_write');
-                    }
+                  _cloudCopyInBackground(() async {
                     await FirebaseFirestore.instance
                         .collection('branches')
                         .doc(effBranch)
@@ -1132,7 +1142,7 @@ class _ParentReportCardState extends State<ParentReportCard> with WidgetsBinding
                         .catchError((err) {
                       debugPrint('[ParentReportCard] Rejoin update note: $err');
                     });
-                  }
+});
 
                   if (mounted) setState(() {});
                   if (ctx.mounted) Navigator.pop(ctx);
@@ -1438,10 +1448,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                           });
 
                           // 2. Direct Firestore update for cloud instant reflection
-                          if (Firebase.apps.isNotEmpty) {
-                            if (FirebaseAuth.instance.currentUser == null) {
-                              await FirebaseSessionGuard.ensureSession(reason: 'direct_write');
-                            }
+                          _cloudCopyInBackground(() async {
                             await FirebaseFirestore.instance
                                 .collection('branches')
                                 .doc(effBranch)
@@ -1460,7 +1467,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                                 .catchError((err) {
                               debugPrint('[ParentReportCard] Direct Firestore reply update note: $err');
                             });
-                          }
+});
 
                           if (mounted) {
                             setState(() {});
@@ -1847,10 +1854,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
         editorRole: 'guardian',
       ).timeout(const Duration(seconds: 6), onTimeout: () {});
 
-      if (Firebase.apps.isNotEmpty) {
-        if (FirebaseAuth.instance.currentUser == null) {
-          await FirebaseSessionGuard.ensureSession(reason: 'direct_write');
-        }
+      _cloudCopyInBackground(() async {
         await FirebaseFirestore.instance
             .collection('branches')
             .doc(effBranch)
@@ -1866,7 +1870,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
             .catchError((err) {
           debugPrint('[ParentReportCard] Claim PTM join note: $err');
         });
-      }
+});
 
       if (mounted) setState(() {});
 
@@ -1974,10 +1978,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                             editorRole: 'guardian',
                           ).timeout(const Duration(seconds: 6), onTimeout: () {});
 
-                          if (Firebase.apps.isNotEmpty) {
-                            if (FirebaseAuth.instance.currentUser == null) {
-                              await FirebaseSessionGuard.ensureSession(reason: 'direct_write');
-                            }
+                          _cloudCopyInBackground(() async {
                             await FirebaseFirestore.instance
                                 .collection('branches')
                                 .doc(effBranch)
@@ -1996,7 +1997,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                                 .catchError((err) {
                               debugPrint('[ParentReportCard] Reply text note: $err');
                             });
-                          }
+});
 
                           if (mounted) setState(() {});
                           if (ctx.mounted) {

@@ -7,6 +7,7 @@
 
 import 'package:gmwf/design/components/app_toast.dart' as toast; // the app's notification host
 import 'package:gmwf/services/master_proforma_service.dart';
+import 'package:gmwf/utils/dispose_after_close.dart';
 import 'package:gmwf/widgets/gmwf_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
@@ -83,7 +84,7 @@ class _ProformaHiddenMatchesState extends State<ProformaHiddenMatches> {
       },
     );
     final text = note.text.trim();
-    note.dispose();
+    disposeAfterClose([note]);
     if (ok != true || !mounted) return;
     setState(() => _busy = true);
     try {

@@ -543,7 +543,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
       final cleanName = (primary['name'] ?? primary['formula'] ?? '').toString().trim().toLowerCase();
       if (cleanName.isEmpty || cleanName == 'null') continue;
       // HQ hid this medicine for the branch (Proforma per branch): not offered for prescribing.
-      if (pool != null && ProformaBranchAccess.isItemHidden(pool.branch, primary)) continue;
+      if (pool != null && ProformaBranchAccess.isItemHidden(pool.branch, primary, camp: pool.camp)) continue;
 
       final totalQty = g.onShelf;
       primary['quantity'] = totalQty.toInt() == totalQty ? totalQty.toInt() : totalQty;

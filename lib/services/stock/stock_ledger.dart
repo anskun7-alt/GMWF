@@ -31,6 +31,7 @@ import 'package:hive_flutter/hive_flutter.dart';
 
 import '../cloud/sync_log.dart';
 import '../local_storage_service.dart';
+import 'stock_base_log.dart';
 import 'stock_day_book.dart';
 import 'stock_month_book.dart';
 import 'stock_movement.dart';
@@ -937,6 +938,8 @@ class StockLedger {
     required int rev,
     required List<String> baseOps,
     Map<String, dynamic>? details,
+    // Where the base came from (StockBaseSource); a figure change is kept in StockBaseLog.
+    String source = StockBaseSource.unknown,
   }) async {
     await ensureOpen();
     final key = itemKey(pool, medicineId);
@@ -959,7 +962,20 @@ class StockLedger {
     if (!_sameRecord(cur, it)) await _itemsWrite().put(key, it);
     final after = await _recompute(key);
     _changes.add({key});
-    return (after - before).abs() > 1e-9;
+    final moved = (after - before).abs() > 1e-9;
+    if (moved) {
+      // No movement explains this change: keep who / where / old → new (display only).
+      await StockBaseLog.record(
+        pool: pool,
+        medicineId: medicineId,
+        name: (it['name'] ?? '').toString(),
+        before: before,
+        after: after,
+        source: source,
+        rev: rev,
+      );
+    }
+    return moved;
   }
 
   /// Whether this PC uploads stock to the cloud (the LAN server, or a PC with no LAN link).
@@ -1179,6 +1195,7 @@ class StockLedger {
         rev: _int(raw['rev']),
         baseOps: _baseOpsOf(raw).toList(),
         details: details,
+        source: StockBaseSource.lanServer,
       )) {
         changed++;
       }

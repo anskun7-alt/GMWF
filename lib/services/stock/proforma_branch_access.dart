@@ -22,12 +22,14 @@ import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
 import '../../realtime/realtime_manager.dart';
+import '../branch_desk_settings.dart';
 import '../branch_directory.dart';
 import '../cloud/cloud_db.dart';
 import '../cloud/lan_firestore_gate.dart';
 import '../local_storage_service.dart';
 import '../master_proforma_service.dart';
 import 'stock_ledger.dart';
+import 'stock_pool.dart';
 
 /// What the add-medicine wizard asks for.
 class ProformaNewMedicine {
@@ -111,7 +113,17 @@ class ProformaBranchAccess {
   }
 
   /// Opens the local copy, follows the cloud document and retries unsent changes.
+  static bool _followsCampMode = false;
+
   static Future<void> init() async {
+    // A branch's camp mode (together / separate) decides which list counts: lists that
+    // watch [revision] redraw when it changes, also when it came over the LAN.
+    if (!_followsCampMode) {
+      _followsCampMode = true;
+      BranchDeskSettings.revision.addListener(() {
+        if (_campScoped.isNotEmpty) revision.value++;
+      });
+    }
     try {
       await _box();
       _load();
@@ -147,6 +159,7 @@ class ProformaBranchAccess {
     _items.clear();
     _requests.clear();
     _hidden.clear();
+    _campScoped.clear();
     _loaded = false;
     _cloudSub?.cancel();
     _cloudSub = null;
@@ -185,12 +198,82 @@ class ProformaBranchAccess {
     _hidden
       ..clear()
       ..addAll(_cells.entries.where((e) => e.value['hidden'] == true).map((e) => e.key));
+    _campScoped
+      ..clear()
+      ..addAll(_cells.keys.where((k) => k.split('|').first.contains(campSep)).map((k) => k.split(campSep).first));
   }
+
+  /// Branches that hold a show / hide switch of their own for any camp.
+  static final Set<String> _campScoped = {};
 
   // ── Keys and helpers ───────────────────────────────────────────────────────
 
-  /// Canonical branch id ('Gujrat' → 'gujrat', camps → their branch), or null.
-  static String? branchKey(String? branch) => BranchDirectory.canonical(branch);
+  /// Joins a branch and one of its camps into a place key: 'karachi@haji_camp'
+  /// (2026-12-11: camps run separately have their own show / hide list). Older builds
+  /// never read such keys, so they keep following the branch's own list.
+  static const String campSep = '@';
+
+  /// Canonical branch id ('Gujrat' → 'gujrat', camps → their branch), or null. A place key
+  /// ('karachi@haji_camp') gives its branch.
+  static String? branchKey(String? branch) {
+    final raw = (branch ?? '').trim();
+    final i = raw.indexOf(campSep);
+    return BranchDirectory.canonical(i >= 0 ? raw.substring(0, i) : raw);
+  }
+
+  /// The place key of [branch] (+ [camp], or a camp already inside [branch]): 'gujrat' or
+  /// 'karachi@haji_camp'. null when there is no branch.
+  static String? placeKey(String? branch, {String? camp}) {
+    final raw = (branch ?? '').trim();
+    final i = raw.indexOf(campSep);
+    final b = branchKey(raw);
+    if (b == null) return null;
+    final c = StockPool.normalizeCamp(camp ?? (i >= 0 ? raw.substring(i + 1) : null));
+    return c == null ? b : '$b$campSep$c';
+  }
+
+  /// The camp of a place key, or null.
+  static String? campOfPlace(String? place) {
+    final raw = (place ?? '').trim();
+    final i = raw.indexOf(campSep);
+    return i < 0 ? null : StockPool.normalizeCamp(raw.substring(i + 1));
+  }
+
+  /// The place whose list counts for [branch] / [camp] right now: the camp's own place only
+  /// while that branch's camps are run separately (BranchDeskSettings camp mode).
+  static String? _readPlace(String? branch, String? camp) {
+    final p = placeKey(branch, camp: camp);
+    if (p == null || !p.contains(campSep)) return p;
+    final b = p.split(campSep).first;
+    if (!_campScoped.contains(b)) return b; // no camp switch anywhere: the branch list
+    return BranchDeskSettings.campsAreSeparate(b) ? p : b;
+  }
+
+  /// Hidden or not at [place] for [code]: a camp's own switch wins, else the branch's.
+  static bool _hiddenAt(String place, String code) {
+    final own = _cells[_cellKey(place, code)];
+    if (own != null) return own['hidden'] == true;
+    if (place.contains(campSep)) return _hiddenAt(place.split(campSep).first, code);
+    return _hiddenByDefault(place, code);
+  }
+
+  /// A built-in item meant for other branches only (`onlyBranches` in the master list,
+  /// 2026-12-11: Karachi's additions) is hidden in [branch] until a Show switch says otherwise.
+  static bool _hiddenByDefault(String branch, String code) {
+    final only = MasterProformaService.defaultOnlyBranches()[code];
+    return only != null && !only.contains(branch);
+  }
+
+  /// True when [barcode] is hidden in [branch] only because the master list keeps it for
+  /// other branches (no switch was ever changed there).
+  static bool hiddenByDefault(String? branch, String? barcode) {
+    final b = branchKey(branch);
+    final code = MasterProformaService.normalizeProformaBarcode(barcode ?? '');
+    if (b == null || code == null || _cells[_cellKey(b, code)] != null) return false;
+    return _hiddenByDefault(b, code);
+  }
+
+  static bool _nothingHidden() => _hidden.isEmpty && MasterProformaService.defaultOnlyBranches().isEmpty;
 
   static String _cellKey(String branch, String barcode) => '$branch|$barcode';
 
@@ -248,52 +331,84 @@ class ProformaBranchAccess {
 
   // ── Reads (synchronous, used while building lists) ─────────────────────────
 
-  /// True when HQ hid medicine [barcode] for [branch]. Unknown branch or barcode = visible.
-  static bool isHidden(String? branch, String? barcode) {
+  /// True when HQ hid medicine [barcode] for [branch] (and [camp], or a place key
+  /// 'karachi@haji_camp'). A camp's own switch counts only while that branch's camps are run
+  /// separately. Unknown branch or barcode = visible.
+  static bool isHidden(String? branch, String? barcode, {String? camp}) {
     _ensureLoaded();
-    if (_hidden.isEmpty) return false;
-    final b = branchKey(branch);
+    if (_nothingHidden()) return false;
+    final place = _readPlace(branch, camp);
     final code = MasterProformaService.normalizeProformaBarcode(barcode ?? '');
-    if (b == null || code == null) return false;
-    return _hidden.contains(_cellKey(b, code));
+    if (place == null || code == null) return false;
+    return _hiddenAt(place, code);
   }
 
-  /// True when [item] (catalogue row or stock record) is hidden for [branch].
-  static bool isItemHidden(String? branch, Map item) {
+  /// True when [item] (catalogue row or stock record) is hidden for [branch] / [camp].
+  static bool isItemHidden(String? branch, Map item, {String? camp}) {
     _ensureLoaded();
-    if (_hidden.isEmpty) return false;
-    return isHidden(branch, barcodeOf(item));
+    if (_nothingHidden()) return false;
+    return isHidden(branch, barcodeOf(item), camp: camp);
   }
 
-  /// [all] without the medicines hidden for [branch].
-  static List<Map<String, dynamic>> visibleItems(List<Map<String, dynamic>> all, String? branch) {
+  /// [all] without the medicines hidden for [branch] / [camp].
+  static List<Map<String, dynamic>> visibleItems(List<Map<String, dynamic>> all, String? branch, {String? camp}) {
     _ensureLoaded();
-    if (_hidden.isEmpty || branchKey(branch) == null) return all;
-    return [for (final m in all) if (!isItemHidden(branch, m)) m];
+    if (_nothingHidden() || branchKey(branch) == null) return all;
+    return [for (final m in all) if (!isItemHidden(branch, m, camp: camp)) m];
   }
 
-  /// Only the medicines hidden for [branch] (for "Request from HQ").
-  static List<Map<String, dynamic>> hiddenItems(List<Map<String, dynamic>> all, String? branch) {
+  /// Only the medicines hidden for [branch] / [camp] (for "Request from HQ").
+  static List<Map<String, dynamic>> hiddenItems(List<Map<String, dynamic>> all, String? branch, {String? camp}) {
     _ensureLoaded();
-    if (_hidden.isEmpty || branchKey(branch) == null) return const [];
-    return [for (final m in all) if (isItemHidden(branch, m)) m];
+    if (_nothingHidden() || branchKey(branch) == null) return const [];
+    return [for (final m in all) if (isItemHidden(branch, m, camp: camp)) m];
   }
 
-  /// Barcodes hidden for [branch].
-  static Set<String> hiddenBarcodes(String? branch) {
+  /// Barcodes hidden for [branch] / [camp] (same rule as [isHidden]).
+  static Set<String> hiddenBarcodes(String? branch, {String? camp}) => _hiddenBarcodesAt(_readPlace(branch, camp));
+
+  /// What [camp] of [branch] would hide if its camps were run separately (its own switches
+  /// over the branch list), whatever the camps are set to now. Used to show what changes
+  /// before the camp mode is switched.
+  static Set<String> hiddenBarcodesIfSeparate(String branch, String camp) =>
+      _hiddenBarcodesAt(placeKey(branch, camp: camp));
+
+  static Set<String> _hiddenBarcodesAt(String? place) {
     _ensureLoaded();
-    final b = branchKey(branch);
-    if (b == null) return const {};
-    return {for (final k in _hidden) if (k.startsWith('$b|')) k.substring(b.length + 1)};
+    if (place == null) return const {};
+    final b = place.split(campSep).first;
+    final out = {for (final k in _hidden) if (k.startsWith('$b|')) k.substring(b.length + 1)};
+    for (final code in MasterProformaService.defaultOnlyBranches().keys) {
+      if (_cells[_cellKey(b, code)] == null && _hiddenByDefault(b, code)) out.add(code);
+    }
+    if (place.contains(campSep)) {
+      for (final e in _cells.entries) {
+        if (!e.key.startsWith('$place|')) continue;
+        final code = e.key.substring(place.length + 1);
+        if (e.value['hidden'] == true) {
+          out.add(code);
+        } else {
+          out.remove(code);
+        }
+      }
+    }
+    return out;
+  }
+
+  /// Barcodes a camp place shows or hides differently from its branch (its own switches).
+  static int ownSwitchCount(String place) {
+    _ensureLoaded();
+    return _cells.keys.where((k) => k.startsWith('$place|')).length;
   }
 
   /// The record behind one switch (who changed it and when), or null when never changed.
+  /// [branch] may be a place key ('karachi@haji_camp').
   static Map<String, dynamic>? cell(String branch, String barcode) {
     _ensureLoaded();
-    final b = branchKey(branch);
+    final p = placeKey(branch);
     final code = MasterProformaService.normalizeProformaBarcode(barcode);
-    if (b == null || code == null) return null;
-    return _cells[_cellKey(b, code)];
+    if (p == null || code == null) return null;
+    return _cells[_cellKey(p, code)];
   }
 
   /// Medicines added from the wizard, newest first.
@@ -325,7 +440,7 @@ class ProformaBranchAccess {
     for (final c in _cells.values) {
       if (b != null && c['branch'] != b) continue;
       for (final h in (c['history'] as List? ?? const [])) {
-        if (h is Map) out.add({'branch': c['branch'], 'barcode': c['barcode'], ..._plain(h)});
+        if (h is Map) out.add({'branch': c['branch'], if (c['camp'] != null) 'camp': c['camp'], 'barcode': c['barcode'], ..._plain(h)});
       }
     }
     for (final r in _requests.values) {
@@ -397,32 +512,40 @@ class ProformaBranchAccess {
 
   // ── Writes ─────────────────────────────────────────────────────────────────
 
-  /// Shows or hides [barcodes] for [branch]. Nothing about stock changes.
+  /// Shows or hides [barcodes] for [branch] (a place key 'karachi@haji_camp', or [camp],
+  /// sets that camp's own switch). Nothing about stock changes.
   static Future<int> setHidden({
     required String branch,
     required Iterable<String> barcodes,
     required bool hidden,
     required String by,
     String reason = '',
+    String? camp,
   }) async {
     _ensureLoaded();
-    final b = branchKey(branch);
-    if (b == null) throw ArgumentError('Not a branch: $branch');
+    final place = placeKey(branch, camp: camp);
+    if (place == null) throw ArgumentError('Not a branch: $branch');
+    final b = place.split(campSep).first;
+    final campOfThis = campOfPlace(place);
     final now = _now();
     final changed = <String, Map<String, dynamic>>{};
     for (final raw in barcodes) {
       final code = MasterProformaService.normalizeProformaBarcode(raw);
       if (code == null) continue;
-      final key = _cellKey(b, code);
+      final key = _cellKey(place, code);
       final old = _cells[key];
       if ((old?['hidden'] == true) == hidden && old != null) continue;
-      if (old == null && !hidden) continue; // already visible, nothing to record
+      // "Show" with no record of its own: nothing to record when the place already shows it
+      // (a branch; or a camp whose branch shows it). A camp's first "hide" is always kept,
+      // so it stays hidden there even if the branch shows it again later.
+      if (old == null && !hidden && !_hiddenAt(place, code)) continue;
       final history = [
         ...((old?['history'] as List?) ?? const []).whereType<Map>().map(_plain),
         {'hidden': hidden, 'at': now, 'by': by, 'action': hidden ? 'hidden' : 'shown', if (reason.isNotEmpty) 'note': reason},
       ];
       changed['c|$key'] = {
         'branch': b,
+        if (campOfThis != null) 'camp': campOfThis,
         'barcode': code,
         'hidden': hidden,
         'at': now,
@@ -563,9 +686,11 @@ class ProformaBranchAccess {
     required Map item,
     required String by,
     String note = '',
+    String? camp,
   }) async {
     _ensureLoaded();
     final b = branchKey(branch);
+    final askingCamp = campOfPlace(placeKey(branch, camp: camp));
     final code = barcodeOf(item);
     if (b == null || code == null) throw ArgumentError('Branch and medicine are required');
     final open = _requests.values.where((r) => r['branch'] == b && r['barcode'] == code && r['status'] == 'pending');
@@ -575,6 +700,7 @@ class ProformaBranchAccess {
     final req = <String, dynamic>{
       'id': id,
       'branch': b,
+      if (askingCamp != null) 'camp': askingCamp,
       'barcode': code,
       'name': (item['formula'] ?? item['name'] ?? '').toString(),
       'type': (item['type'] ?? '').toString(),
@@ -617,8 +743,14 @@ class ProformaBranchAccess {
     _share(changed);
     unawaited(_audit(approve ? 'approve_proforma_request' : 'reject_proforma_request', req, by));
     if (approve) {
+      // A camp's request shows the medicine in that camp while the camps are run
+      // separately, else for the whole branch.
+      final reqBranch = old['branch'].toString();
+      final reqCamp = (old['camp'] ?? '').toString();
+      final useCamp = reqCamp.isNotEmpty && BranchDeskSettings.campsAreSeparate(reqBranch);
       await setHidden(
-        branch: old['branch'].toString(),
+        branch: reqBranch,
+        camp: useCamp ? reqCamp : null,
         barcodes: [old['barcode'].toString()],
         hidden: false,
         by: by,

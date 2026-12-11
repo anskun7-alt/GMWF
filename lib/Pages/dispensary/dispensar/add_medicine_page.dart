@@ -45,6 +45,7 @@ import 'package:gmwf/services/master_proforma_service.dart';
 import 'package:gmwf/services/stock/proforma_branch_access.dart';
 import 'package:gmwf/pages/dispensary/proforma_access/proforma_add_medicine_wizard.dart';
 import 'package:gmwf/pages/dispensary/proforma_access/proforma_hidden_matches.dart';
+import 'package:gmwf/pages/dispensary/widgets/delivery_details_dialog.dart';
 import 'package:gmwf/pages/dispensary/widgets/medicine_icon_badge.dart';
 import 'package:gmwf/pages/dispensary/widgets/stock_kpi_tile.dart';
 import 'package:gmwf/services/stock/stock_actions.dart';
@@ -509,8 +510,9 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
     // kept aside so a search can offer "Request from HQ".
     final all = MasterProformaService.getAllProformaItems();
     final branchForList = _resolvedBranch();
-    final list = ProformaBranchAccess.visibleItems(all, branchForList);
-    _hiddenCatalogItems = ProformaBranchAccess.hiddenItems(all, branchForList);
+    final campForList = _stockPool(branchForList)?.camp;
+    final list = ProformaBranchAccess.visibleItems(all, branchForList, camp: campForList);
+    _hiddenCatalogItems = ProformaBranchAccess.hiddenItems(all, branchForList, camp: campForList);
     final List<Map<String, dynamic>> existingStock = [];
     try {
       final pool = _stockPool(_resolvedBranch());
@@ -1323,12 +1325,26 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
           ));
         }
         if (lines.isNotEmpty) {
+          // Delivery details for every addition (stock audit plan part 2).
+          final units = lines.fold<double>(0, (n, l) => n + l.qty);
+          final answer = !mounted
+              ? null
+              : await askDeliveryDetails(context,
+                  what: lines.length == 1
+                      ? '+${units.toStringAsFixed(0)} ${lines.first.name}'
+                      : '${lines.length} medicines, ${units.toStringAsFixed(0)} units');
+          if (answer == null) {
+            if (mounted) setState(() => _isSaving = false);
+            return null;
+          }
           await StockAddApproval.sendRequest(
             pool: pool,
             lines: lines,
             branchId: activeBranch,
             month: _bookMonth,
             source: 'Add Medicine',
+            delivery: answer.delivery,
+            deliveryPhoto: answer.photo,
           );
           _lastSentForApproval = lines.length;
         }
@@ -4098,7 +4114,8 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
           ),
           if (query.isNotEmpty)
             ProformaHiddenMatches(
-              branchId: _resolvedBranch(),
+              // Place key (branch@camp): a camp run on its own asks for its own list.
+              branchId: ProformaBranchAccess.placeKey(_resolvedBranch(), camp: _stockPool(_resolvedBranch())?.camp) ?? _resolvedBranch(),
               query: query,
               hiddenItems: _hiddenCatalogItems,
             ),

@@ -4,6 +4,7 @@
 // Built cleanly on gmwf_ui tokens (context.comfort, GText, GText.urdu, Gsp, Gr, GIcons).
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/utils/dispose_after_close.dart';
 import 'package:gmwf/widgets/gmwf_dialog.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf/widgets/gmwf_select.dart';
@@ -476,7 +477,7 @@ class _SchoolEnrollmentDialogState extends State<SchoolEnrollmentDialog> {
         );
       },
     );
-    titleCtrl.dispose();
+    disposeAfterClose([titleCtrl]);
 
     if (result != null && result.isNotEmpty) {
       setState(() => _additionalDocuments.add({'name': result, 'url': ''}));

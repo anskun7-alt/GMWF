@@ -49,6 +49,7 @@ import 'package:gmwf/services/pre_login_security_service.dart';
 import 'package:gmwf/services/network_health_service.dart';
 import 'package:gmwf/services/connection_notice.dart';
 import 'package:gmwf/services/auto_update_service.dart';
+import 'package:gmwf/services/stock/days_given.dart';
 import 'package:gmwf/services/stock/stock_ledger.dart';
 import 'package:gmwf/services/stock/stock_repair.dart';
 import 'package:gmwf/services/stock/proforma_relabel_fix.dart';
@@ -58,6 +59,7 @@ import 'package:gmwf/services/token_duplicate_merge.dart';
 import 'package:gmwf/services/dispensary_archive.dart';
 import 'package:gmwf/services/branch_scope.dart';
 import 'package:gmwf/services/stock/stock_sync.dart';
+import 'package:gmwf/services/stock/stock_month_close.dart';
 import 'package:gmwf/services/donation_box_storage.dart';
 import 'package:gmwf/realtime/connection_manager.dart';
 import 'package:gmwf/realtime/realtime_manager.dart';
@@ -434,6 +436,8 @@ class SyncService {
         await ProformaRelabelFix.apply();
         if (StockSync.isLanClient) StockSync.onLinkUp(branchId);
         await StockSync.weeklyCheckIfDue();
+        // Month close (stock audit plan part 13): last month's figures saved once.
+        await StockMonthClose.closeDueForBranch(branchId);
       } catch (e) {
         Logger().w('[SyncService] stock book start failed: $e');
       }
@@ -1438,6 +1442,8 @@ class SyncService {
               if (data['dispensedAt'] != null) 'dispensedAt': data['dispensedAt'],
               if (data['dispensedBy'] != null) 'dispensedBy': data['dispensedBy'],
               if (data['dispenserName'] != null) 'dispenserName': data['dispenserName'],
+              for (final f in DaysGiven.fieldNames)
+                if (data[f] != null) f: data[f],
               if (data['medicines'] != null) 'medicines': data['medicines'],
               'campId': data['campId'] ?? data['dispensaryId'],
               'dispensaryTag': data['dispensaryTag'],
@@ -3545,6 +3551,8 @@ class SyncService {
                 if (data['dispensedAt'] != null) 'dispensedAt': data['dispensedAt'],
                 if (data['dispensedBy'] != null) 'dispensedBy': data['dispensedBy'],
                 if (data['completedAt'] != null) 'completedAt': data['completedAt'],
+                for (final f in DaysGiven.fieldNames)
+                  if (data[f] != null) f: data[f],
               };
               // These are this item's only writes: swallowing their errors deleted a dispense
               // record that never reached the cloud. Merges on fixed ids — safe to retry.

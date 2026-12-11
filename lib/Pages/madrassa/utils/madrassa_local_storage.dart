@@ -474,57 +474,26 @@ class MadrassaLocalStorage {
       debugPrint('[MadrassaLocalStorage] LAN broadcast error: $e');
     }
 
-    // 4. Try immediate direct cloud upload if online (Android lifecycle protection: ensures data reaches Firestore
-    // before the user minimizes or locks the app).
-    bool cloudUploaded = false;
-    if (Firebase.apps.isNotEmpty) {
-      try {
-        final isOnline = NetworkHealthService().isStableOnline ||
-            (!kIsWeb && (await Connectivity().checkConnectivity()).any((r) => r != ConnectivityResult.none));
-        if (isOnline) {
-          if (FirebaseAuth.instance.currentUser == null) {
-            await FirebaseSessionGuard.ensureSession(reason: 'direct_write');
-          }
-          final fsData = LocalStorageService.sanitizeForCloudUpload(cleanData);
-          await FirebaseFirestore.instance
-              .collection('branches')
-              .doc(effectiveBranchId)
-              .collection('madrassa_students')
-              .doc(effectiveStudentId)
-              .set(fsData, SetOptions(merge: true))
-              .timeout(const Duration(seconds: 12));
-
-          cloudUploaded = true;
-          cleanData['syncStatus'] = 'synced';
-          cleanData['lastSyncedAt'] = DateTime.now().toIso8601String();
-          cleanData['synced'] = true;
-          cleanData['pendingSync'] = false;
-          await cacheStudent(effectiveBranchId, effectiveStudentId, cleanData);
-        }
-      } catch (e) {
-        debugPrint('[MadrassaLocalStorage] Direct cloud upload deferred to sync queue: $e');
-      }
+    // 4. Into the upload queue at once (durable: kept on this device until the cloud has
+    // it), and the upload is started now. The save no longer waits for a direct cloud
+    // write first (2026-12-11, user: "saving takes a lot of time … in the edit"): it
+    // waited for the sign-in check (no time limit) and up to 12 s more, and only queued
+    // the record AFTER that — so a slow line or the daily cloud limit held every Save.
+    try {
+      await LocalStorageService.enqueueSync({
+        'type': 'save_madrassa_student',
+        'branchId': effectiveBranchId,
+        'studentId': effectiveStudentId,
+        'entityId': effectiveStudentId,
+        'data': cleanData,
+        'localBox': LocalStorageService.madrassaStudentsBox,
+        'localKey': _studentKey(effectiveBranchId, effectiveStudentId),
+        'isNew': isNew,
+      });
+    } catch (e) {
+      debugPrint('[MadrassaLocalStorage] enqueueSync error: $e');
     }
-
-    if (!cloudUploaded) {
-      // Enqueue into LocalStorageService.syncBox for durable background Firestore upload
-      try {
-        await LocalStorageService.enqueueSync({
-          'type': 'save_madrassa_student',
-          'branchId': effectiveBranchId,
-          'studentId': effectiveStudentId,
-          'entityId': effectiveStudentId,
-          'data': cleanData,
-          'localBox': LocalStorageService.madrassaStudentsBox,
-          'localKey': _studentKey(effectiveBranchId, effectiveStudentId),
-          'isNew': isNew,
-        });
-
-        unawaited(SyncService().triggerUpload(urgent: true));
-      } catch (e) {
-        debugPrint('[MadrassaLocalStorage] enqueueSync error: $e');
-      }
-    }
+    unawaited(SyncService().triggerUpload(urgent: true));
 
     return effectiveStudentId;
   }
