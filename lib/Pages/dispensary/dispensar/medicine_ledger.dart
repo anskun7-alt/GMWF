@@ -18,6 +18,10 @@ import 'package:gmwf/services/stock/stock_pool.dart';
 import 'package:gmwf/services/stock/stock_reader.dart';
 import 'package:gmwf/widgets/global_module_wrapper.dart';
 import 'package:gmwf/pages/dispensary/widgets/ledger_day_view.dart';
+import 'package:gmwf/pages/dispensary/widgets/ledger_stock_sheet_view.dart';
+import 'package:gmwf/pages/dispensary/widgets/ledger_medicine_history_view.dart';
+import 'package:gmwf/pages/dispensary/widgets/ledger_download_button.dart';
+import 'package:gmwf/services/stock/ledger_export.dart';
 import '../../../realtime/realtime_manager.dart';
 import 'dart:async';
 
@@ -90,7 +94,7 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
     try {
       if (Hive.isBoxOpen('app_settings')) {
         final saved = Hive.box('app_settings').get(_viewModeKey, defaultValue: 'month');
-        if (saved == 'medicine' || saved == 'day') _viewMode = saved as String;
+        if (saved == 'medicine' || saved == 'day' || saved == 'sheet' || saved == 'history') _viewMode = saved as String;
       }
     } catch (e, st) { logQuiet(e, st, 'medicine_ledger#3'); }
     Future.wait([StockMonthBook.backfillOnce(), StockDayBook.backfillOnce()]).then((_) {
@@ -715,6 +719,10 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
               ? _buildMonthView()
               : _viewMode == 'day'
               ? _buildDayView()
+              : _viewMode == 'history'
+              ? _buildHistoryView()
+              : _viewMode == 'sheet'
+              ? _buildSheetView()
               : _isLoading
               ? GmwfLoading(message: 'Loading the medicine ledger…')
               : _reportData == null
@@ -908,14 +916,19 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
         border: Border.all(color: c.border),
       ),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
+        modeBtn('sheet', 'Stock sheet', Icons.fact_check_rounded),
+        const SizedBox(width: 2),
         modeBtn('month', 'Month-wise', Icons.calendar_view_month_rounded),
         const SizedBox(width: 2),
         modeBtn('day', 'Day-wise', Icons.calendar_today_rounded),
         const SizedBox(width: 2),
         modeBtn('medicine', 'Medicine-wise', Icons.medication_rounded),
+        const SizedBox(width: 2),
+        modeBtn('history', 'Medicine history', Icons.timeline_rounded),
       ]),
     );
-    final monthMode = _viewMode == 'month';
+    // Month-wise lists every month; the stock sheet has its own period choice.
+    final monthMode = _viewMode == 'month' || _viewMode == 'sheet' || _viewMode == 'history';
     final bookMode = _viewMode != 'medicine'; // month-wise / day-wise read the stock book
 
     final refreshBtn = Tooltip(
@@ -942,6 +955,13 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
       ),
     );
 
+    // Stock sheet, Day-wise and Medicine history have their own download in their header.
+    final Widget? downloadBtn = _viewMode == 'month'
+        ? LedgerDownloadButton(report: () async => _monthReport())
+        : _viewMode == 'medicine'
+            ? LedgerDownloadButton(report: () async => _medicineReport())
+            : null;
+
     return Container(
       margin: const EdgeInsets.fromLTRB(12, 8, 12, 4),
       padding: EdgeInsets.symmetric(
@@ -967,12 +987,18 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
                   ],
                 ),
                 const SizedBox(height: 8),
-                Center(child: viewToggle),
+                Center(
+                  child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: viewToggle),
+                ),
                 const SizedBox(height: 8),
                 Row(
                   children: [
                     Expanded(child: monthMode ? const SizedBox.shrink() : Center(child: monthNavigator)),
                     const SizedBox(width: 8),
+                    if (downloadBtn != null) ...[
+                      downloadBtn,
+                      const SizedBox(width: 8),
+                    ],
                     refreshBtn,
                   ],
                 ),
@@ -992,6 +1018,10 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
                   monthNavigator,
                 ],
                 const SizedBox(width: 8),
+                if (downloadBtn != null) ...[
+                  downloadBtn,
+                  const SizedBox(width: 8),
+                ],
                 refreshBtn,
               ],
             ),
@@ -1047,6 +1077,194 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
         final clean = MasterProformaService.cleanBrandToFormula(m.name);
         return clean.isNotEmpty ? clean : m.name;
       },
+    );
+  }
+
+  /// "Gujrat", "Karachi · Saddar": shown on downloads.
+  String _placeLabel() {
+    final camp = _selectedCampFilter != 'all'
+        ? ' · ${CampSessionService.getCampLabel(_selectedCampFilter, widget.branchId)}'
+        : '';
+    final b = widget.branchId.trim();
+    final branch = b.isEmpty ? '' : '${b[0].toUpperCase()}${b.substring(1)}';
+    return '$branch$camp';
+  }
+
+  // ── Downloads of Month-wise and Medicine-wise (Excel / PDF, in plain words) ─
+
+  String _medicineScope() => _selectedMed == null
+      ? 'all medicines'
+      : MasterProformaService.cleanBrandToFormula(_selectedMed!['name']?.toString() ?? 'this medicine');
+
+  /// Month-wise: one summary line per month, then every medicine of every month.
+  LedgerReport? _monthReport() {
+    final nameById = _nameById();
+    final months = StockMonthBook.months(
+      pools: _bookPools().map((p) => p.key).toSet(),
+      onlyMedicineIds: _selectedMedIds(),
+      nameOf: (pool, id, stored) {
+        final n = nameById[id];
+        if (n != null && n.trim().isNotEmpty) return n;
+        final clean = MasterProformaService.cleanBrandToFormula(stored);
+        return clean.isNotEmpty ? clean : stored;
+      },
+    );
+    if (months.isEmpty) return null;
+    String monthText(String key) {
+      final p = key.split('-');
+      final y = int.tryParse(p.first) ?? 2000;
+      final m = p.length > 1 ? int.tryParse(p[1]) ?? 1 : 1;
+      return DateFormat('MMMM yyyy').format(DateTime(y, m));
+    }
+
+    final keys = months.keys.toList()..sort((a, b) => b.compareTo(a)); // newest first
+    final summary = <List<Object?>>[];
+    final detail = <List<Object?>>[];
+    for (final k in keys) {
+      final rows = [...months[k]!]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      var added = 0.0, given = 0.0, corrected = 0.0;
+      for (final r in rows) {
+        added += r.added + r.returned;
+        given += r.dispensed;
+        corrected += r.adjusted;
+        detail.add([
+          monthText(k),
+          r.name,
+          r.added + r.returned,
+          r.dispensed,
+          r.adjusted,
+          r.added + r.returned + r.adjusted - r.dispensed,
+          r.short > 0 ? r.short : '',
+        ]);
+      }
+      summary.add([monthText(k), rows.length, added, given, corrected, added + corrected - given]);
+    }
+    return LedgerReport(
+      title: 'Medicine stock, month by month',
+      place: _placeLabel(),
+      period: '${monthText(keys.last)} to ${monthText(keys.first)}',
+      fileBase: 'GMWF_Medicine_month_by_month_${widget.branchId}',
+      notes: [
+        'What this shows: for ${_medicineScope()}, how much stock came in, how much was given to patients and '
+            'any corrections, for each month.',
+        '"Added" includes stock returned to the shelf. "Corrected" is an approved edit or a shelf count (it can '
+            'be a minus). "Change in the month" = Added - Given + Corrected.',
+        '"Not in stock when needed" is packaging (envelopes, bottles) that should have gone out with medicine but '
+            'was not on the shelf.',
+        'Figures are this PC\'s. The LAN server PC has every desk\'s changes.',
+      ],
+      tables: [
+        LedgerTable(
+          title: 'Each month',
+          headers: const ['Month', 'Medicines with activity', 'Added (new stock)', 'Given to patients', 'Corrected', 'Change in the month'],
+          widths: const [1.6, 1.4, 1.4, 1.4, 1.2, 1.4],
+          rows: summary,
+        ),
+        LedgerTable(
+          title: 'Each medicine, each month',
+          headers: const ['Month', 'Medicine', 'Added (new stock)', 'Given to patients', 'Corrected', 'Change in the month', 'Not in stock when needed'],
+          widths: const [1.3, 2.8, 1.2, 1.2, 1.0, 1.2, 1.3],
+          rows: detail,
+        ),
+      ],
+    );
+  }
+
+  /// Medicine-wise: the month's totals per medicine, then every entry of the month.
+  LedgerReport? _medicineReport() {
+    final report = _reportData;
+    if (report == null) return null;
+    double n(Object? v) => v is num ? v.toDouble() : double.tryParse(v?.toString() ?? '') ?? 0.0;
+    final logs = [for (final l in (report['logs'] as List?) ?? const []) if (l is Map) l];
+    final groups = <String, ({double added, double given, Set<String> patients})>{};
+    final entries = <List<Object?>>[];
+    final sortedLogs = [...logs]
+      ..sort((a, b) => (DateTime.tryParse(a['date']?.toString() ?? '') ?? DateTime(2000))
+          .compareTo(DateTime.tryParse(b['date']?.toString() ?? '') ?? DateTime(2000)));
+    for (final l in sortedLogs) {
+      final name = MasterProformaService.cleanBrandToFormula((l['medicineName'] ?? 'Unknown medicine').toString());
+      final added = l['type'] == 'added';
+      final qty = n(l['qty']);
+      final who = (l['patientName'] ?? '').toString().trim();
+      final g = groups[name] ?? (added: 0.0, given: 0.0, patients: <String>{});
+      final pid = (l['patientCnic'] ?? l['patientName'] ?? '').toString();
+      if (!added && pid.isNotEmpty) g.patients.add(pid);
+      groups[name] = (added: g.added + (added ? qty : 0), given: g.given + (added ? 0 : qty), patients: g.patients);
+      final date = DateTime.tryParse(l['date']?.toString() ?? '');
+      final camp = (l['campTag'] ?? '').toString().trim();
+      entries.add([
+        date == null ? '' : DateFormat('dd-MM-yyyy').format(date.toLocal()),
+        date == null ? '' : DateFormat('hh:mm a').format(date.toLocal()),
+        name,
+        added ? 'Stock added' : (who.isEmpty ? 'Given to a patient' : 'Given to $who'),
+        added ? qty : -qty,
+        camp.isEmpty ? '' : CampSessionService.getCampLabel(camp, widget.branchId),
+        MasterProformaService.cleanBrandToFormula((l['msg'] ?? '').toString()),
+      ]);
+    }
+    final names = groups.keys.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    final monthText = DateFormat('MMMM yyyy').format(_selectedMonth);
+    return LedgerReport(
+      title: 'Medicine report for $monthText',
+      place: _placeLabel(),
+      period: monthText,
+      fileBase: 'GMWF_Medicine_report_${widget.branchId}_${DateFormat('yyyy_MM').format(_selectedMonth)}',
+      notes: [
+        'What this shows: for ${_medicineScope()} in $monthText, how much stock was added and how much was given '
+            'to patients, per medicine, and then every entry of the month.',
+        'Month total: added ${LedgerExport.numText(n(report['totalAdded']))}, given ${LedgerExport.numText(n(report['totalRemoved']))}'
+            '${n(report['totalAdjusted']) == 0 ? '' : ', corrected ${LedgerExport.numText(n(report['totalAdjusted']))}'}.',
+        'In "Every entry", a plus is stock coming in and a minus is medicine going out.',
+      ],
+      tables: [
+        LedgerTable(
+          title: 'Each medicine',
+          headers: const ['Medicine', 'Added (new stock)', 'Given to patients', 'Patients'],
+          widths: const [3.0, 1.3, 1.3, 1.0],
+          rows: [
+            for (final name in names) [name, groups[name]!.added, groups[name]!.given, groups[name]!.patients.length],
+          ],
+        ),
+        LedgerTable(
+          title: 'Every entry',
+          headers: const ['Date', 'Time', 'Medicine', 'What happened', 'Quantity (+ in / - out)', 'Camp', 'Note'],
+          widths: const [1.0, 0.8, 2.2, 1.8, 1.2, 1.0, 2.4],
+          rows: entries,
+        ),
+      ],
+    );
+  }
+
+  /// Medicine history: one medicine, day by day, every change with the stock left after it.
+  Widget _buildHistoryView() {
+    final ids = _selectedMedIds();
+    String? key;
+    if (ids != null) {
+      for (final m in _allMedicines) {
+        if (ids.contains((m['id'] ?? '').toString())) {
+          key = StockReader.groupKey(m);
+          break;
+        }
+      }
+    }
+    return LedgerMedicineHistoryView(
+      branchId: widget.branchId,
+      branchLabel: _placeLabel(),
+      pools: _bookPools().map((p) => p.key).toSet(),
+      batches: _allMedicines,
+      initialKey: key,
+    );
+  }
+
+  /// Stock sheet: Opening · Added · Given · Corrected · Closing per medicine for a period.
+  Widget _buildSheetView() {
+    return LedgerStockSheetView(
+      branchId: widget.branchId,
+      branchLabel: _placeLabel(),
+      pools: _bookPools().map((p) => p.key).toSet(),
+      batches: _allMedicines,
+      onlyMedicineIds: _selectedMedIds(),
+      codeOf: (m) => MasterProformaService.displayBarcode(m['barcode']?.toString(), m['type']?.toString()),
     );
   }
 

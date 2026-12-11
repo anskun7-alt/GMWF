@@ -122,7 +122,9 @@ class StockDayBook {
   static Future<LazyBox> _open() async =>
       Hive.isBoxOpen(boxName) ? Hive.lazyBox(boxName) : await Hive.openLazyBox(boxName);
 
-  /// Keeps the dispense movements among [moves] (by day, by opId). Never throws.
+  /// Keeps the movements among [moves] (by day, by opId). Never throws.
+  /// Dispenses were kept from the start; additions, corrections, counts and returns are kept
+  /// too since 2026-12-10 (Stock sheet: opening / added / given / corrected / closing per day).
   /// Live movements older than the kept list may be replays of ones counted and pruned before
   /// the day book existed; like the month book, they are left out (backfill takes them all).
   static Future<void> record(List<StockMovement> moves, {bool backfill = false}) async {
@@ -131,7 +133,8 @@ class StockDayBook {
       final oldest = DateTime.now().subtract(StockLedger.keepMoves);
       final byKey = <String, List<StockMovement>>{};
       for (final m in moves) {
-        if (m.kind != StockMoveKind.dispense || m.delta >= 0) continue;
+        if (m.delta == 0) continue;
+        if (m.kind == StockMoveKind.dispense && m.delta >= 0) continue;
         if (!backfill && m.at.isBefore(oldest)) continue;
         byKey.putIfAbsent(dayKey(m.pool, m.at), () => []).add(m);
       }
@@ -167,24 +170,81 @@ class StockDayBook {
   /// the day book is complete (the movement list reaches 21 days back).
   static bool _backfillChecked = false;
 
+  /// Second one-time backfill: the additions / corrections still on this PC (the first one
+  /// kept dispenses only). Its day is where the Stock sheet's figures become complete.
+  static const String _allBackfillFlag = 'stock_day_book_all_backfill_v1';
+  static const String _allSinceFlag = 'stock_day_book_all_since';
+
   static Future<void> backfillOnce() async {
     if (_backfillChecked) return;
     _backfillChecked = true;
     try {
       final flags = await LocalStorageService.ensureBoxOpen('app_flags');
-      if (flags.containsKey(_backfillFlag)) return;
+      final dispDone = flags.containsKey(_backfillFlag);
+      final allDone = flags.containsKey(_allBackfillFlag);
+      if (dispDone && allDone) return;
       await StockLedger.ensureOpen();
       final moves = <StockMovement>[
         for (final v in Hive.box(StockLedger.movesBoxName).values)
           if (StockMovement.fromMap(v) case final m?) m,
       ];
+      // record() is keyed by opId, so dispenses already kept are not added again.
       await record(moves, backfill: true);
       final since = _day(DateTime.now()).subtract(StockLedger.keepMoves);
-      await flags.put(_sinceFlag, since.toIso8601String());
-      await flags.put(_backfillFlag, DateTime.now().toIso8601String());
+      if (!dispDone) {
+        await flags.put(_sinceFlag, since.toIso8601String());
+        await flags.put(_backfillFlag, DateTime.now().toIso8601String());
+      }
+      if (!allDone) {
+        await flags.put(_allSinceFlag, since.toIso8601String());
+        await flags.put(_allBackfillFlag, DateTime.now().toIso8601String());
+      }
     } catch (e, st) {
       logQuiet(e, st, 'stock_day_book#backfill');
     }
+  }
+
+  /// The first day from which every stock change (not only dispensing) is kept on this PC.
+  static DateTime firstFullDay({DateTime? now}) {
+    try {
+      if (Hive.isBoxOpen('app_flags')) {
+        final s = DateTime.tryParse((Hive.box('app_flags').get(_allSinceFlag) ?? '').toString());
+        if (s != null) return _day(s);
+      }
+    } catch (e, st) {
+      logQuiet(e, st, 'stock_day_book#allSince');
+    }
+    return _day(now ?? DateTime.now()).subtract(StockLedger.keepMoves);
+  }
+
+  /// Every kept movement of [pools] from [from] (a day) up to now: the day book plus the
+  /// movement list (same opId = one).
+  static Future<List<StockMovement>> loadSince(DateTime from, Set<String> pools, {DateTime? now}) async {
+    final out = <String, StockMovement>{};
+    final wanted = pools.map((p) => p.toLowerCase()).toSet();
+    final start = _day(from);
+    final today = _day(now ?? DateTime.now());
+    try {
+      final box = await _open();
+      for (final p in wanted) {
+        for (var d = start; !d.isAfter(today); d = DateTime(d.year, d.month, d.day + 1)) {
+          final raw = await box.get(dayKey(p, d));
+          if (raw is! Map) continue;
+          for (final v in raw.values) {
+            final m = StockMovement.fromMap(v);
+            if (m != null) out[m.opId] = m;
+          }
+        }
+      }
+    } catch (e, st) {
+      logQuiet(e, st, 'stock_day_book#loadSince');
+    }
+    for (final v in _movesOnPc()) {
+      final m = StockMovement.fromMap(v);
+      if (m == null || !wanted.contains(m.pool) || m.at.isBefore(start)) continue;
+      out.putIfAbsent(m.opId, () => m);
+    }
+    return out.values.toList();
   }
 
   /// The first day with full day detail on this PC: 21 days before the day book started

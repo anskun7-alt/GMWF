@@ -23,6 +23,9 @@ import 'package:gmwf/widgets/gmwf_loading.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' show GIcons, GEmptyIllustrationKind;
 import 'package:intl/intl.dart';
+import 'package:gmwf/services/stock/ledger_export.dart';
+
+import 'ledger_download_button.dart';
 
 String _fmtQty(double v) {
   if (v == v.roundToDouble()) return v.toStringAsFixed(0);
@@ -185,6 +188,7 @@ class _LedgerDayViewState extends State<LedgerDayView> {
                 _chip(c, _patientsText(patients), c.brandStrong, c.brandSoft),
                 _chip(c, '${_fmtQty(units)} units given', c.info, c.infoBg),
                 _chip(c, '${days.length} days with dispensing', c.textSecondary, c.surfaceSunken),
+                LedgerDownloadButton(report: () async => _report(month, days)),
               ],
             ),
             if (monthHasOldDays) ...[
@@ -383,6 +387,79 @@ class _LedgerDayViewState extends State<LedgerDayView> {
     return showDialog<void>(
       context: context,
       builder: (_) => LedgerDayDialog(day: day, summary: s, dispenses: list, lookUp: widget.moves == null),
+    );
+  }
+
+  // ── Download (Excel / PDF, in plain words) ─────────────────────────────────
+
+  LedgerReport? _report(DateTime month, Map<int, StockDaySummary> days) {
+    if (days.isEmpty) return null;
+    final sorted = days.values.toList()..sort((a, b) => a.day.compareTo(b.day));
+    final patientsRows = <List<Object?>>[];
+    final cache = <String, StockDayPatient>{};
+    for (final s in sorted) {
+      final list = StockDayBook.dayDispenses(
+        day: s.day,
+        pools: widget.pools,
+        onlyMedicineIds: widget.onlyMedicineIds,
+        nameOf: widget.nameOf,
+        moves: _moves ?? const [],
+      )..sort((a, b) => a.at.compareTo(b.at));
+      for (final d in list) {
+        final p = cache.putIfAbsent('${d.pool}|${d.serial}', () {
+          if (d.serial.isEmpty) return StockDayPatient.unknown;
+          final slash = d.pool.indexOf('/');
+          final branch = slash < 0 ? d.pool : d.pool.substring(0, slash);
+          return StockDayBook.patientFor(d.serial, branch: branch, lookUp: widget.moves == null);
+        });
+        final meds = d.medicines.map((l) => '${l.name} × ${_fmtQty(l.units)}').join(', ');
+        final pack = d.lines.where((l) => l.packaging).map((l) => '${l.name} × ${_fmtQty(l.units)}').join(', ');
+        patientsRows.add([
+          DateFormat('EEE, dd-MM-yyyy').format(d.at.toLocal()),
+          DateFormat('hh:mm a').format(d.at.toLocal()),
+          p.found && p.name.trim().isNotEmpty ? p.name.trim() : 'Not on this PC',
+          p.kindLabel,
+          p.cnic.isEmpty ? '' : (p.isChild == true ? '${p.cnic} (guardian)' : p.cnic),
+          meds.isEmpty ? '—' : meds,
+          pack,
+          d.by,
+        ]);
+      }
+    }
+    final patients = sorted.fold<int>(0, (n, s) => n + s.patients);
+    final units = sorted.fold<double>(0, (n, s) => n + s.units);
+    final pack = sorted.fold<double>(0, (n, s) => n + s.packUnits);
+    final monthText = DateFormat('MMMM yyyy').format(month);
+    return LedgerReport(
+      title: widget.onlyMedicineIds == null ? 'Medicine given, day by day' : 'One medicine given, day by day',
+      place: widget.branchId.isEmpty ? '' : '${widget.branchId[0].toUpperCase()}${widget.branchId.substring(1)}',
+      period: monthText,
+      fileBase: 'GMWF_Medicine_given_by_day_${widget.branchId}_${DateFormat('yyyy_MM').format(month)}',
+      notes: [
+        'What this shows: in $monthText, how many patients got medicine on each day and how much was given, '
+        'then every patient with the medicines they got.',
+        'Whole month: ${_patientsText(patients)}, ${_fmtQty(units)} units of medicine given on ${sorted.length} days.',
+        '"Units" are tablets, bottles, injections and so on, as counted in the stock. Packaging (envelopes, '
+        'empty bottles, drip sets) is counted separately.',
+        'A patient shown as "Not on this PC" was served on another PC; their name is on that PC.',
+      ],
+      tables: [
+        LedgerTable(
+          title: 'Each day',
+          headers: const ['Date', 'Patients served', 'Medicine units given', 'Different medicines', 'Packaging items used'],
+          widths: const [2.0, 1.3, 1.5, 1.4, 1.5],
+          rows: [
+            for (final s in sorted) [DateFormat('EEE, dd-MM-yyyy').format(s.day), s.patients, s.units, s.medicines.length, s.packUnits],
+          ],
+          totals: ['Whole month', patients, units, '', pack],
+        ),
+        LedgerTable(
+          title: 'Each patient',
+          headers: const ['Date', 'Time', 'Patient', 'Adult / child', 'CNIC', 'Medicines given', 'Packaging', 'Given by'],
+          widths: const [1.5, 0.8, 1.6, 0.8, 1.5, 3.2, 1.6, 1.3],
+          rows: patientsRows,
+        ),
+      ],
     );
   }
 }

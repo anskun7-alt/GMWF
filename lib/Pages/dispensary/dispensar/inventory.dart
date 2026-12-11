@@ -24,6 +24,7 @@ import '../widgets/batch_tools_dialogs.dart';
 import '../widgets/expiry_month_picker.dart';
 import 'package:gmwf/services/stock/batch_merge.dart';
 import 'package:gmwf/services/stock/stock_add_approval.dart';
+import 'package:gmwf/services/stock/stock_request_list.dart';
 import 'package:gmwf/services/stock/medicine_name_gate.dart';
 import 'package:gmwf/services/branch_desk_settings.dart';
 import 'package:gmwf/services/stock/nebulization_kit.dart';
@@ -48,6 +49,8 @@ import 'package:gmwf/widgets/gmwf_menu_button.dart';
 import 'package:gmwf/services/stock/stock_movement.dart';
 import 'package:gmwf/services/stock/stock_log.dart';
 import 'package:gmwf/services/stock/stock_log_display.dart';
+import 'package:gmwf/services/stock/stock_change_story.dart';
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/stock/stock_pool.dart';
 import 'package:gmwf/services/stock/stock_reader.dart';
 import 'package:gmwf/services/stock/stock_sync.dart';
@@ -283,6 +286,21 @@ class _InventoryPageState extends State<InventoryPage>
   DateTime? _lastManualRefreshAt;
   bool _isSelectMode = false;
   final Set<String> _selectedBatchKeys = {};
+
+  /// "Each expiry month" view (supervisors, managers, HQ only). Off = one row per medicine
+  /// with a "See n batches" button (user, 2026-12-10); dispensing desks always see that.
+  bool _eachExpiryView = false;
+
+  bool get _mayPickListView => !MedicineNameGate.appliesToRole(LocalStorageService.getActiveUserRole());
+
+  /// One row per medicine. Picking one expiry month, "To check" and selecting rows to delete
+  /// work on single batches, so they show the per-expiry rows.
+  bool get _perMedicineView =>
+      !_mergeByFormula &&
+      !(_eachExpiryView && _mayPickListView) &&
+      _filterBatch == 'All Batches' &&
+      !_filterNeedsLookOnly &&
+      !_isSelectMode;
 
   bool get _allFilteredSelected =>
       _filteredBatches.isNotEmpty &&
@@ -946,9 +964,10 @@ class _InventoryPageState extends State<InventoryPage>
       _displayItems = [];
       return;
     }
-    final batches = _groupByBatch(_rawItems);
-    InventoryEntryChecks.markRows(batches, merged: _mergeByFormula);
-    _groupedBatches = batches;
+    final perExpiry = _groupByBatch(_rawItems);
+    InventoryEntryChecks.markRows(perExpiry, merged: _mergeByFormula);
+    _groupedBatches = perExpiry;
+    final batches = _perMedicineView ? InventoryEntryChecks.perMedicine(perExpiry) : perExpiry;
     final officialBarcodes = _filterMissingBarcodeOnly ? MasterProformaService.getOfficialBarcodes() : const <String>{};
 
     _typeOptions = _computeTypeOptions();
@@ -1347,9 +1366,11 @@ class _InventoryPageState extends State<InventoryPage>
 
   void _updateBatchKeys(List<Map<String, dynamic>> preFiltered) {
     final set = <String>{};
-    for (final b in preFiltered) {
-      final e = (b['expiryDate'] as String?) ?? '';
-      if (e.isNotEmpty) set.add(e);
+    for (final row in preFiltered) {
+      for (final b in (row['_rowsBehind'] as List?)?.cast<Map>() ?? [row]) {
+        final e = (b['expiryDate'] ?? '').toString();
+        if (e.isNotEmpty) set.add(e);
+      }
     }
     var list = set.toList();
     list.sort((a, b) {
@@ -2626,6 +2647,19 @@ class _InventoryPageState extends State<InventoryPage>
     final count = (b['_batchCount'] as int?) ?? 1;
     final records = (b['_mergedCount'] as int?) ?? 1;
     void open() => _showBatchesDialog(_sameMedicineRows(b));
+    if (b['_perMedicine'] == true) {
+      final toCheck = (b['_checkCount'] as int?) ?? 0;
+      return [
+        _rowTag('See $count batches', c.brand, c.brandSoft,
+            tip: 'This figure is $count batches added together. Click to see each batch: '
+                'its expiry, how much it holds and its history.',
+            onTap: open),
+        if (toCheck > 0)
+          _rowTag('$toCheck to check', c.warning, c.warningBg,
+              tip: '$toCheck of these batches need a look (entered twice, empty, or no expiry). Click to see them.',
+              onTap: open),
+      ];
+    }
     return [
       if (b['_twice'] == true)
         _rowTag('Entered $records×', c.warning, c.warningBg,
@@ -2650,6 +2684,8 @@ class _InventoryPageState extends State<InventoryPage>
 
   /// Every row of the same medicine (name + form + strength) in the same place as [b].
   List<Map<String, dynamic>> _sameMedicineRows(Map<String, dynamic> b) {
+    final behind = b['_rowsBehind'];
+    if (behind is List) return behind.cast<Map<String, dynamic>>();
     if (_mergeByFormula) return [b];
     final key = InventoryEntryChecks.medicineKey(b);
     return [
@@ -2752,6 +2788,16 @@ class _InventoryPageState extends State<InventoryPage>
       return ids.contains(id) || ids.any((x) => id.endsWith(x) || x.endsWith(id));
     }).toList()
       ..sort((a, b) => (_logTime(b) ?? DateTime(2000)).compareTo(_logTime(a) ?? DateTime(2000)));
+
+    // Approved requests on this PC: who asked and who approved a change (display only).
+    final requests = <Map>[];
+    for (final boxName in ['local_edit_requests', LocalStorageService.restockRequestsBox]) {
+      try {
+        if (Hive.isBoxOpen(boxName)) requests.addAll(Hive.box(boxName).values.whereType<Map>());
+      } catch (e, st) {
+        logQuiet(e, st, 'inventory#batch-requests');
+      }
+    }
 
     final title = _shownName(rows.first, name: (rows.first['name'] ?? 'Medicine').toString());
     final total = batches.fold<double>(0, (s, b) => s + (StockReader.qty(b) > 0 ? StockReader.qty(b) : 0));
@@ -2948,37 +2994,49 @@ class _InventoryPageState extends State<InventoryPage>
                     ]),
               ],
 
-              section('What happened', icon: Icons.history_rounded, hint: 'Newest first. Every change with who made it.'),
+              section('What happened', icon: Icons.history_rounded, hint: 'Newest first. What was done, who did it, who asked and who approved.'),
               if (moves.isEmpty && logs.isEmpty)
                 none('No changes kept on this PC for these batches (changes older than 3 weeks are summed up in the month table).')
               else ...[
-                line([(3, hd('WHEN')), (4, hd('WHAT')), (2, hd('QUANTITY')), (3, hd('BATCH')), (3, hd('BY / TOKEN'))], bg: c.surfaceSunken),
+                line([(3, hd('WHEN')), (5, hd('WHAT HAPPENED')), (2, hd('QUANTITY')), (3, hd('BATCH')), (4, hd('WHO'))], bg: c.surfaceSunken),
                 for (final m in moves.take(60))
                   () {
-                    final (label, icon, tone) = kindLabel(m);
+                    final (_, icon, tone) = kindLabel(m);
+                    final story = StockChangeStory.of(m, requests);
                     final b = batchById[m.medicineId];
                     return line([
-                      (3, txt(DateFormat('d MMM, h:mm a').format(m.at.toLocal()))),
+                      (3, txt(DateFormat('dd-MM-yyyy, h:mm a').format(m.at.toLocal()))),
                       (
-                        4,
-                        Row(children: [
-                          Icon(icon, size: 15, color: tone),
+                        5,
+                        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Padding(padding: const EdgeInsets.only(top: 2), child: Icon(icon, size: 15, color: tone)),
                           const SizedBox(width: 6),
-                          Expanded(child: txt(label)),
+                          Expanded(
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              txt(story.what),
+                              if (story.reason.isNotEmpty)
+                                Text('Reason: ${story.reason}', style: cell.copyWith(fontSize: 11, color: c.textMuted)),
+                            ]),
+                          ),
                         ])
                       ),
                       (2, txt('${m.delta >= 0 ? '+' : '−'}${f(m.delta.abs())}', cell.copyWith(fontWeight: FontWeight.w700, color: m.delta >= 0 ? c.success : c.danger))),
                       (3, txt(b == null ? '—' : expiryText(b), cell.copyWith(color: c.textSecondary))),
-                      (3, txt([if (m.by.isNotEmpty) m.by, if (m.ref.isNotEmpty) m.ref.split('|').first].join(' · ').replaceFirst(RegExp(r'^$'), '—'), cell.copyWith(color: c.textSecondary))),
+                      (
+                        4,
+                        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          for (final w in story.whoLines()) txt(w, cell.copyWith(color: c.textSecondary)),
+                        ])
+                      ),
                     ]);
                   }(),
                 for (final e in logs.take(30))
                   line([
                     (3, txt(() {
                       final t = _logTime(e);
-                      return t == null ? '—' : DateFormat('d MMM, h:mm a').format(t);
+                      return t == null ? '—' : DateFormat('dd-MM-yyyy, h:mm a').format(t);
                     }())),
-                    (4, txt(switch (_logGroup((e['action'] ?? '').toString())) {
+                    (5, txt(switch (_logGroup((e['action'] ?? '').toString())) {
                       'dispensed' => 'Given to patient',
                       _ => StockLogDisplay.shortLabel((e['action'] ?? '').toString()),
                     })),
@@ -2996,7 +3054,12 @@ class _InventoryPageState extends State<InventoryPage>
                       if (was.isNotEmpty && now.isNotEmpty && was != now) return '${_formatDate(was)} → ${_formatDate(now)}';
                       return now.isEmpty ? '—' : _formatDate(now);
                     }(), cell.copyWith(color: c.textSecondary))),
-                    (3, txt((e['performedByName'] ?? e['createdByName'] ?? '—').toString(), cell.copyWith(color: c.textSecondary))),
+                    (
+                      4,
+                      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        for (final w in _logWhoLines(e)) txt(w, cell.copyWith(color: c.textSecondary)),
+                      ])
+                    ),
                   ]),
               ],
               const SizedBox(height: 10),
@@ -3021,6 +3084,24 @@ class _InventoryPageState extends State<InventoryPage>
           pool: mergePool, batches: mergeable, branchId: _effectiveBranchId);
       if (done && mounted) _loadDataFromHive();
     }
+  }
+
+  /// "Who" lines for an inventory-log entry: who did it, and for a request who asked / approved.
+  static List<String> _logWhoLines(Map e) {
+    String s(Object? v) {
+      final t = (v ?? '').toString().trim();
+      return (t == 'null' || RegExp(r'^[A-Za-z0-9_\-]{20,}$').hasMatch(t)) ? '' : t;
+    }
+
+    final asked = s(e['requesterName']).isNotEmpty ? s(e['requesterName']) : s(e['requestedByName']);
+    final approved = [e['approvedByName'], e['reviewedByName'], e['approvedBy'], e['reviewedBy']].map(s).firstWhere((x) => x.isNotEmpty, orElse: () => '');
+    final by = [e['performedByName'], e['createdByName'], e['performedBy']].map(s).firstWhere((x) => x.isNotEmpty, orElse: () => '');
+    return [
+      if (asked.isNotEmpty) 'Asked by $asked',
+      if (approved.isNotEmpty) 'Approved by $approved',
+      if (by.isNotEmpty && by != approved && by != asked) 'By $by',
+      if (asked.isEmpty && approved.isEmpty && by.isEmpty) 'Not recorded',
+    ];
   }
 
   /// A batch with no expiry (user, 2026-12-07): add the month, merge it into a dated batch,
@@ -3203,6 +3284,7 @@ class _InventoryPageState extends State<InventoryPage>
               setState(() {
                 _isSelectMode = false;
                 _selectedBatchKeys.clear();
+                _processData();
               });
             },
             icon: const Icon(Icons.close_rounded, size: 16),
@@ -3493,6 +3575,7 @@ class _InventoryPageState extends State<InventoryPage>
                 : () => setState(() {
                       _isSelectMode = !_isSelectMode;
                       if (!_isSelectMode) _selectedBatchKeys.clear();
+                      _processData();
                     }),
             icon: Icon(_isSelectMode ? GIcons.close : GIcons.checklist, size: 16),
             label: Text(_isSelectMode ? 'Stop selecting' : 'Select to delete', style: labelStyle),
@@ -3736,6 +3819,7 @@ class _InventoryPageState extends State<InventoryPage>
           final k = (b['batchKey'] ?? '').toString();
           if (k.isNotEmpty) _selectedBatchKeys.add(k);
         }
+        _processData();
       });
       return;
     }
@@ -4708,57 +4792,33 @@ class _InventoryPageState extends State<InventoryPage>
     );
   }
 
+  /// How the list is grouped (supervisors, managers, HQ). Dispensing desks get no choice:
+  /// one row per medicine (user, 2026-12-10). "Same formula" joins different forms and
+  /// strengths, so with names hidden it would show one barcode for several medicines.
   Widget _buildMergeFormulaCheckButton({bool isCompact = false}) {
-    final c = context.comfort;
-    return Tooltip(
-      message: _mergeByFormula
-          ? 'Formulas merged: Showing combined quantities of same formula. Click to view normal separated batches.'
-          : 'Normal view: Batches separated. Click to check and merge quantities of the same formula.',
-      child: InkWell(
-        onTap: () {
-          setState(() {
-            _mergeByFormula = !_mergeByFormula;
-            if (_mergeByFormula) {
-              _filterBatch = 'All Batches';
-            }
-            _displayLimit = 50;
-            _processData();
-          });
-        },
-        borderRadius: BorderRadius.circular(9),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          height: 34,
-          padding: EdgeInsets.symmetric(horizontal: isCompact ? 8 : 9),
-          decoration: BoxDecoration(
-            color: _mergeByFormula ? c.brandSoft : c.surfaceSunken,
-            borderRadius: BorderRadius.circular(9),
-            border: Border.all(
-              color: _mergeByFormula ? c.brand : c.border,
-              width: _mergeByFormula ? 1.3 : 1.0,
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                _mergeByFormula ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded,
-                size: 15,
-                color: _mergeByFormula ? c.brand : c.textSecondary,
-              ),
-              const SizedBox(width: 5),
-              Text(
-                'Merge Formula',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: _mergeByFormula ? FontWeight.w700 : FontWeight.w600,
-                  color: _mergeByFormula ? c.brand : c.textPrimary,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+    if (!_mayPickListView) return const SizedBox.shrink();
+    final current = _mergeByFormula ? 'formula' : (_eachExpiryView ? 'expiry' : 'medicine');
+    return GmwfSelect<String>(
+      label: 'Show',
+      icon: GIcons.layers,
+      height: 34,
+      menuWidth: 300,
+      value: current,
+      items: const [
+        GmwfSelectItem('medicine', 'One row per medicine', subtitle: 'All batches added together'),
+        GmwfSelectItem('expiry', 'Each expiry month', subtitle: 'One row per batch month'),
+        GmwfSelectItem('formula', 'Same formula together', subtitle: 'All forms and strengths of a formula'),
+      ],
+      onChanged: (v) {
+        setState(() {
+          _mergeByFormula = v == 'formula';
+          _eachExpiryView = v == 'expiry';
+          if (_mergeByFormula) _filterBatch = 'All Batches';
+          _displayLimit = 50;
+          _page = 0;
+          _processData();
+        });
+      },
     );
   }
 
@@ -5326,6 +5386,10 @@ class _InventoryPageState extends State<InventoryPage>
         handleTap = () => _toggleSelectItem(batchKey);
       } else if (_isDoctorUser) {
         handleTap = () => _requestRestock(b);
+      } else if (b['_perMedicine'] == true) {
+        // One row per medicine: several batches added together. It opens the batches;
+        // editing it would write one expiry onto every batch.
+        handleTap = () => _showBatchesDialog(_sameMedicineRows(b));
       } else if (_mergeByFormula && ((b['_mergedCount'] as int?) ?? 1) > 1) {
         // A merged row is several batches (often different strengths and expiries): it
         // opens the list of them. Editing it would write one name, strength and expiry onto
@@ -5875,6 +5939,8 @@ class _InventoryPageState extends State<InventoryPage>
             handleCardTap = () => _toggleSelectItem(batchKey);
           } else if (_isDoctorUser) {
             handleCardTap = () { _requestRestock(b); };
+          } else if (b['_perMedicine'] == true) {
+            handleCardTap = () => _showBatchesDialog(_sameMedicineRows(b));
           } else if (_isDirectEditAllowed) {
             handleCardTap = () { _showEditSheet(b); };
           } else {
@@ -6008,59 +6074,85 @@ class _InventoryPageState extends State<InventoryPage>
 
 
 
-  Future<QuerySnapshot?> _fetchEditRequests(String status) async {
-    try {
-      return await FirebaseFirestore.instance
-          .collection('branches')
-          .doc(_effectiveBranchId)
-          .collection('edit_requests')
-          .where('status', isEqualTo: status)
-          .get(const GetOptions(source: Source.serverAndCache));
-    } catch (_) {
-      return null;
-    }
+  // Cloud copies of the request lists, fetched once per status and branch (Refresh fetches
+  // again). The lists never wait for them: this PC's own copies show at once.
+  final Map<String, Future<List<MapEntry<String, Map>>>> _cloudRequestFetches = {};
+
+  Future<List<MapEntry<String, Map>>> _fetchCloudRequests(String status) {
+    final key = '$_effectiveBranchId|$status';
+    return _cloudRequestFetches[key] ??= () async {
+      try {
+        final snap = await FirebaseFirestore.instance
+            .collection('branches')
+            .doc(_effectiveBranchId)
+            .collection('edit_requests')
+            .where('status', isEqualTo: status)
+            .get(const GetOptions(source: Source.serverAndCache))
+            .timeout(const Duration(seconds: 8));
+        return [for (final d in snap.docs) MapEntry(d.id, d.data())];
+      } catch (e, st) {
+        logQuiet(e, st, 'inventory#cloud-requests');
+        _cloudRequestFetches.remove(key); // try again next time the tab opens
+        return const <MapEntry<String, Map>>[];
+      }
+    }();
+  }
+
+  /// This PC's copies (made here or arrived over the LAN) of the stock requests.
+  static List<Map> _localStockRequests() => [
+        for (final boxName in ['local_edit_requests', LocalStorageService.restockRequestsBox])
+          if (Hive.isBoxOpen(boxName)) ...Hive.box(boxName).values.whereType<Map>(),
+      ];
+
+  /// One list for a tab: this PC's requests at once, the cloud's added when it answers,
+  /// rebuilt when a request arrives or is decided here.
+  Widget _stockRequestList(
+    String status,
+    Widget Function(List<MapEntry<String, Map<String, dynamic>>> docs, bool cloudDone) builder,
+  ) {
+    final box = Hive.isBoxOpen('local_edit_requests') ? Hive.box('local_edit_requests') : null;
+    Widget inner() => FutureBuilder<List<MapEntry<String, Map>>>(
+          future: _fetchCloudRequests(status),
+          builder: (context, snap) => builder(
+            StockRequestList.merge(
+              local: _localStockRequests(),
+              cloud: snap.data ?? const [],
+              status: status,
+              branch: _effectiveBranchId,
+              include: _isStockRequest,
+            ),
+            snap.connectionState == ConnectionState.done,
+          ),
+        );
+    if (box == null) return inner();
+    return ValueListenableBuilder<Box>(
+      valueListenable: DebouncedBoxListenable.shared(box),
+      builder: (_, _, _) => inner(),
+    );
   }
 
   // ── Pending Tab ───────────────────────────────────────────────────────────
-  Widget _pendingTab() => FutureBuilder<QuerySnapshot?>(
-        future: _fetchEditRequests('pending'),
-        builder: (context, snap) {
-          if (snap.connectionState == ConnectionState.waiting) {
+  Widget _pendingTab() => _stockRequestList('pending', (docs, cloudDone) {
+          if (docs.isEmpty && !cloudDone) {
             return const GmwfLoading(message: 'Loading pending stock requests…');
           }
-          var docs = snap.data?.docs ?? [];
-
-          docs = docs.where((d) => _isStockRequest(d.data() as Map<String, dynamic>)).toList();
 
           if (docs.isEmpty) {
             return _emptyState(
               Icons.pending_actions_rounded,
-              'No pending edit requests',
+              'No pending stock requests',
               illustration: GEmptyIllustrationKind.requests,
-              subtitle: 'All caught up. New stock edit requests will appear here for review.',
+              subtitle: 'All caught up. New stock, edit, merge and remove requests will appear here for review.',
             );
           }
-
-          docs.sort((a, b) {
-            final ta = _reqTs((a.data() as Map<String, dynamic>)['requestedAt']);
-            final tb = _reqTs((b.data() as Map<String, dynamic>)['requestedAt']);
-            if (ta == null && tb == null) return 0;
-            if (ta == null) return 1;
-            if (tb == null) return -1;
-            return tb.compareTo(ta);
-          });
 
           return ListView.separated(
             padding: const EdgeInsets.all(14),
             itemCount: docs.length,
             separatorBuilder: (_, _) => const SizedBox(height: 12),
-            itemBuilder: (ctx, i) => _requestCard(
-                docs[i].id,
-                docs[i].data() as Map<String, dynamic>,
-                'pending'),
+            itemBuilder: (ctx, i) => _requestCard(docs[i].key, docs[i].value, 'pending'),
           );
-        },
-      );
+        });
 
   // ── Log Tab (activity log of this branch, same on every PC) ───────────────
   String _logFilter = 'all';
@@ -6395,49 +6487,31 @@ class _InventoryPageState extends State<InventoryPage>
     );
   }
 
-  Widget _historyList(String status) => FutureBuilder<QuerySnapshot?>(
-        future: _fetchEditRequests(status),
-        builder: (context, snap) {
-          if (snap.connectionState == ConnectionState.waiting) {
+  Widget _historyList(String status) => _stockRequestList(status, (docs, cloudDone) {
+          if (docs.isEmpty && !cloudDone) {
             return const GmwfLoading(message: 'Loading stock requests…');
           }
-          var docs = snap.data?.docs ?? [];
-
-          docs = docs.where((d) => _isStockRequest(d.data() as Map<String, dynamic>)).toList();
 
           if (docs.isEmpty) {
             return _emptyState(
               status == 'approved'
                   ? Icons.check_circle_outline
                   : Icons.cancel_outlined,
-              'No $status edit requests',
+              'No $status stock requests',
               illustration: GEmptyIllustrationKind.requests,
               subtitle: status == 'approved'
-                  ? 'Approved stock edit requests will be archived here.'
-                  : 'Rejected stock edit requests will be listed here.',
+                  ? 'Approved stock requests will be kept here.'
+                  : 'Rejected stock requests will be listed here.',
             );
           }
-
-          docs.sort((a, b) {
-            final ta = _reqTs((a.data() as Map<String, dynamic>)['requestedAt']);
-            final tb = _reqTs((b.data() as Map<String, dynamic>)['requestedAt']);
-            if (ta == null && tb == null) return 0;
-            if (ta == null) return 1;
-            if (tb == null) return -1;
-            return tb.compareTo(ta);
-          });
 
           return ListView.separated(
             padding: const EdgeInsets.all(14),
             itemCount: docs.length,
             separatorBuilder: (_, _) => const SizedBox(height: 12),
-            itemBuilder: (ctx, i) => _requestCard(
-                docs[i].id,
-                docs[i].data() as Map<String, dynamic>,
-                status),
+            itemBuilder: (ctx, i) => _requestCard(docs[i].key, docs[i].value, status),
           );
-        },
-      );
+        });
 
   String _resolveCampLabel(Map<String, dynamic> data) {
     String? rawCamp = data['campName']?.toString() ??
@@ -6872,6 +6946,7 @@ class _InventoryPageState extends State<InventoryPage>
         reviewerUid: reviewerUid,
         reviewerName: reviewerName,
       );
+      _cloudRequestFetches.clear(); // the lists read the cloud again next time
 
       if (mounted) {
         AppToast.showSnackBar(context, SnackBar(

@@ -99,6 +99,78 @@ class InventoryEntryChecks {
     }
   }
 
+  /// One row per medicine (user, 2026-12-10: "display the names in stock merged only with an
+  /// option to see how many batches"). [rows] are the per-expiry rows after [markRows]. Rows
+  /// of the same medicine (name + form + strength) in the same place are joined into ONE row:
+  ///   quantity      all batches added together;
+  ///   expiryDate    the first expiry month that still has stock (else the first one);
+  ///   barcode       the medicine's barcode (one medicine = one barcode, so it stays right
+  ///                 when the dispenser sees barcodes instead of names);
+  ///   `_rowsBehind` the per-expiry rows it stands for (the batches window opens these);
+  ///   `_batchCount` how many batches; `_checkCount` how many of them need a look.
+  /// A medicine with one row is passed on unchanged. Display only: nothing stored changes,
+  /// and a joined row is never edited as one batch.
+  static List<Map<String, dynamic>> perMedicine(List<Map<String, dynamic>> rows) {
+    final groups = <String, List<Map<String, dynamic>>>{};
+    for (final r in rows) {
+      final scope = '${r['pool'] ?? ''}|${_squash(r['campId'])}';
+      groups.putIfAbsent('${medicineKey(r)}|$scope', () => []).add(r);
+    }
+    final out = <Map<String, dynamic>>[];
+    for (final e in groups.entries) {
+      final list = e.value;
+      if (list.length == 1) {
+        out.add(list.first);
+        continue;
+      }
+      list.sort((a, b) => _expirySort(a).compareTo(_expirySort(b)));
+      final first = list.first;
+      final stocked = list.where((r) => _qty(r) > 0).toList();
+      final shownExpiry = (stocked.isNotEmpty ? stocked.first : first)['expiryDate'];
+      final months = {for (final r in list) expiryMonthKey(r['expiryDate'])};
+      String firstText(String key) {
+        for (final r in list) {
+          final v = (r[key] ?? '').toString().trim();
+          if (v.isNotEmpty) return v;
+        }
+        return '';
+      }
+
+      num total = 0;
+      var records = 0;
+      final ids = <String>[];
+      final pools = <String>[];
+      for (final r in list) {
+        total += _qty(r);
+        records += (r['_mergedCount'] as int?) ?? 1;
+        ids.addAll(List<String>.from(r['_docIds'] as List? ?? const []));
+        pools.addAll(List<String>.from(r['_docPools'] as List? ?? const []));
+      }
+      out.add({
+        ...first,
+        'quantity': total is int ? total : total.round(),
+        'expiryDate': shownExpiry,
+        'hasMultipleExpiries': months.length > 1,
+        'barcode': firstText('barcode'),
+        'code': firstText('code'),
+        'itemCode': firstText('itemCode'),
+        if (firstText('packBarcode').isNotEmpty) 'packBarcode': firstText('packBarcode'),
+        'batchKey': 'med|${e.key}',
+        '_docIds': ids,
+        '_docPools': pools,
+        '_mergedCount': records,
+        '_perMedicine': true,
+        '_rowsBehind': list,
+        '_batchCount': list.length,
+        '_checkCount': list.where(needsLook).length,
+        '_twice': false,
+        '_emptyBatch': false,
+        '_noExpiry': false,
+      });
+    }
+    return out;
+  }
+
   /// A batch with no readable expiry month (empty, or text that is not a date). Every batch
   /// must get one (user, 2026-12-07): add it, merge the batch into a dated one, or ask to
   /// remove it.
