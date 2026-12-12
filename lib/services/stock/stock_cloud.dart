@@ -28,6 +28,7 @@ import 'stock_base_log.dart';
 import 'stock_ledger.dart';
 import 'stock_movement.dart';
 import 'stock_pool.dart';
+import 'stock_wipe_service.dart';
 
 class StockCloud {
   StockCloud._();
@@ -110,6 +111,10 @@ class StockCloud {
       try {
         await flushDeferred();
       } catch (e, st) { logQuiet(e, st, 'stock_cloud#1'); }
+      // Wipe records that could not be written at wipe time (2026-12-12).
+      try {
+        await StockWipeMarkers.flush();
+      } catch (e, st) { logQuiet(e, st, 'stock_cloud#wipemarker'); }
       final pending = StockLedger.pendingUpload(branch: branch);
       final byItem = <String, List<StockMovement>>{};
       for (final m in pending) {

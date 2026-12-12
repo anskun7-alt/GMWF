@@ -27,6 +27,9 @@ import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast, GToastKind, AppFeedback;
 
 import 'expiry_month_picker.dart';
+import 'stock_fate_picker.dart';
+import 'package:gmwf/services/stock/stock_delete_archive.dart';
+import 'package:gmwf/utils/dispose_after_close.dart';
 
 /// Reading the batches the dialogs work on, fresh from the stock book.
 class BatchTools {
@@ -663,23 +666,26 @@ Future<bool> showNoExpiryDialog(
         branchId: branchId,
       );
     case 'remove':
-      final reason = await askBatchReason(
+      final q = batch['quantity'];
+      final left = StockLedger.quantityOf(pool.key, id) > 0
+          ? StockLedger.quantityOf(pool.key, id)
+          : (q is num ? q.toDouble() : double.tryParse('${q ?? ''}') ?? 0);
+      final answer = await askDeleteReason(
         context,
-        title: 'Ask to remove this batch?',
-        message: 'A supervisor must approve. The batch stays in stock until then; its history is always kept.',
-        confirmLabel: 'Send request',
+        units: left < 0 ? 0 : left,
         quick: const ['Entered by mistake', 'Not in stock', 'Duplicate record'],
-        danger: true,
       );
-      if (reason == null || !context.mounted) return false;
+      if (answer == null || !context.mounted) return false;
       try {
-        await BatchMerge.sendRemoveRequest(pool: pool, batch: batch, reason: reason, branchId: branchId);
+        await BatchMerge.sendRemoveRequest(pool: pool, batch: batch, reason: answer.reason, branchId: branchId,
+            fate: answer.fate == null ? null : {'fate': answer.fate, 'note': answer.note});
       } catch (e) {
         if (context.mounted) AppFeedback.showError(context, 'Could not send: $e');
         return false;
       }
       if (context.mounted) {
-        AppFeedback.showSuccess(context, 'Remove request sent', subtitle: 'A supervisor must approve it.');
+        AppFeedback.showSuccess(context, 'Delete request sent',
+            subtitle: 'Nothing changes until another person approves it.');
       }
       return true;
   }
@@ -830,4 +836,84 @@ Future<void> showStockTagsHelp(BuildContext context) {
       );
     },
   );
+}
+
+/// Reason + what happened to the units left (user, 2026-12-12), for a delete request.
+/// 0 units = reason only. Null when cancelled.
+Future<({String reason, String? fate, String note})?> askDeleteReason(
+  BuildContext context, {
+  required double units,
+  List<String> quick = const [],
+}) async {
+  final ctrl = TextEditingController();
+  final noteCtrl = TextEditingController();
+  String? fate;
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(builder: (ctx, setS) {
+      final c = ctx.comfort;
+      final ready = ctrl.text.trim().isNotEmpty && StockDeleteArchive.checkFate(units, fate, noteCtrl.text) == null;
+      return GmwfDialog(
+        icon: GIcons.delete,
+        tone: c.danger,
+        title: 'Send a request to remove this batch?',
+        maxWidth: 500,
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          GmwfPrimaryButton(
+            label: 'Send delete request',
+            danger: true,
+            onPressed: ready ? () => Navigator.pop(ctx, true) : null,
+          ),
+        ],
+        body: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+          Text(
+            'This goes as a request. Nothing changes yet: the batch stays with its stock until another person '
+            'approves it. On approval it is removed from this place only; its record and history are kept, '
+            'with who asked, who approved and why.',
+            style: GText.body2(c.textSecondary),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const ValueKey('delete-reason'),
+            controller: ctrl,
+            autofocus: true,
+            maxLines: 2,
+            minLines: 1,
+            onChanged: (_) => setS(() {}),
+            decoration: const InputDecoration(isDense: true, labelText: 'Reason for removing (required)'),
+          ),
+          if (quick.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              for (final r in quick)
+                ActionChip(
+                  label: Text(r),
+                  visualDensity: VisualDensity.compact,
+                  side: BorderSide(color: c.border),
+                  backgroundColor: c.surfaceSunken,
+                  labelStyle: GText.caption(c.textPrimary),
+                  onPressed: () => setS(() => ctrl.text = r),
+                ),
+            ]),
+          ],
+          if (units > 0) ...[
+            const SizedBox(height: 12),
+            StockFatePicker(
+              units: units,
+              fate: fate,
+              noteCtrl: noteCtrl,
+              onFate: (f) => setS(() => fate = f),
+              onNoteChanged: () => setS(() {}),
+            ),
+          ],
+        ]),
+      );
+    }),
+  );
+  final reason = ctrl.text.trim();
+  final note = noteCtrl.text.trim();
+  disposeAfterClose([ctrl, noteCtrl]);
+  if (ok != true) return null;
+  return (reason: reason, fate: units > 0 ? fate : null, note: note);
 }

@@ -43,6 +43,7 @@ import 'package:gmwf/services/stock/expiry_format.dart';
 import 'package:gmwf/services/stock/expiry_rules.dart';
 import 'package:gmwf/services/stock/expiry_service.dart';
 import 'package:gmwf/services/stock/inventory_entry_checks.dart';
+import 'package:gmwf/services/stock/stock_empty_duplicates.dart';
 import 'package:gmwf/services/stock/stock_month_book.dart';
 import 'expiry_page.dart';
 import 'package:gmwf/services/stock/stock_authority.dart';
@@ -58,6 +59,8 @@ import 'package:gmwf/services/stock/stock_change_story.dart';
 import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/stock/stock_pool.dart';
 import 'package:gmwf/services/stock/stock_request_wipe_guard.dart';
+import 'package:gmwf/services/stock/stock_delete_archive.dart';
+import 'package:gmwf/pages/dispensary/widgets/deleted_batches_view.dart';
 import 'package:gmwf/services/stock/stock_reader.dart';
 import 'package:gmwf/services/stock/stock_sync.dart';
 import 'package:gmwf/services/stock/stock_wipe_service.dart';
@@ -903,6 +906,9 @@ class _InventoryPageState extends State<InventoryPage>
   }
 
   void _loadDataFromHive() {
+    // Empty extra batches (0 units beside a stocked batch of the same medicine) are retired
+    // first (user, 2026-12-12); the box change reloads this list once without them.
+    unawaited(StockEmptyDuplicates.retire());
     // Stock book: each ledger record is one real batch of one pool. No de-duplication,
     // branch guessing or camp rewriting is needed any more.
     final allMapDocs = <Map<String, dynamic>>[];
@@ -1092,7 +1098,7 @@ class _InventoryPageState extends State<InventoryPage>
     setState(() => _isExportingPdf = true);
     try {
       await InventoryPdfHelper.exportInventoryChecklistPdf(
-        items: _groupedBatches,
+        items: InventoryEntryChecks.perMedicine(_groupedBatches), // one row per medicine (user, 2026-12-12)
         branchName: _getBranchName(),
         context: context,
       );
@@ -1116,7 +1122,7 @@ class _InventoryPageState extends State<InventoryPage>
     setState(() => _isExportingExcel = true);
     try {
       final path = await InventoryPdfHelper.exportInventoryChecklistExcel(
-        items: _groupedBatches,
+        items: InventoryEntryChecks.perMedicine(_groupedBatches), // one row per medicine (user, 2026-12-12)
         branchName: _getBranchName(),
       );
       if (path != null && mounted) {
@@ -1431,6 +1437,7 @@ class _InventoryPageState extends State<InventoryPage>
           'pending',
           'log',
           'history',
+          'deleted',
         ];
 
   static const Map<String, (String, IconData)> _tabMeta = {
@@ -1443,6 +1450,7 @@ class _InventoryPageState extends State<InventoryPage>
     'pending': ('Pending', GIcons.waiting),
     'log': ('Log', GIcons.audit),
     'history': ('History', GIcons.history),
+    'deleted': ('Deleted', GIcons.delete),
   };
 
   List<Map<String, dynamic>> get _menuItems => [
@@ -1528,6 +1536,14 @@ class _InventoryPageState extends State<InventoryPage>
         return _pendingTab();
       case 'log':
         return _logTab();
+      case 'deleted':
+        return DeletedBatchesView(
+          key: ValueKey('del_$_effectiveBranchId'),
+          pools: _viewPools,
+          placeLabel: (p) => p.camp == null
+              ? LocalStorageService.getBranchName(p.branch)
+              : '${LocalStorageService.getBranchName(p.branch)} · ${CampSessionService.getCampLabel(p.camp!, p.branch)}',
+        );
       default:
         return _historyTab();
     }
@@ -6465,7 +6481,7 @@ class _InventoryPageState extends State<InventoryPage>
   Widget _historyTab() {
     final c = context.comfort;
     return DefaultTabController(
-      length: 2,
+      length: 3,
       child: Column(children: [
         Container(
           margin: const EdgeInsets.fromLTRB(14, 10, 14, 2),
@@ -6507,21 +6523,43 @@ class _InventoryPageState extends State<InventoryPage>
                   ],
                 ),
               ),
+              Tab(
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.delete_outline_rounded, size: 16),
+                    SizedBox(width: 6),
+                    Text('Deleted'),
+                  ],
+                ),
+              ),
             ],
           ),
         ),
         Expanded(
             child: TabBarView(children: [
           _historyList('approved'),
-          _historyList('rejected')
+          _historyList('rejected'),
+          _historyList('approved', deletesOnly: true),
         ])),
       ]),
     );
   }
 
-  Widget _historyList(String status) => _stockRequestList(status, (docs, cloudDone) {
+  /// [deletesOnly]: History › Deleted = approved delete requests (who asked, who approved,
+  /// why, what happened to the units), 2026-12-12.
+  Widget _historyList(String status, {bool deletesOnly = false}) => _stockRequestList(status, (allDocs, cloudDone) {
+          final docs = deletesOnly
+              ? allDocs.where((d) => (d.value['requestType'] ?? '').toString() == 'delete_medicine').toList()
+              : allDocs;
           if (docs.isEmpty && !cloudDone) {
             return const GmwfLoading(message: 'Loading stock requests…');
+          }
+          if (deletesOnly && docs.isEmpty) {
+            return _emptyState(Icons.delete_outline_rounded, 'No approved deletes',
+                illustration: GEmptyIllustrationKind.requests,
+                subtitle: 'Approved delete requests are kept here with who asked, who approved and why. '
+                    'The Deleted tab lists the deleted batches themselves.');
           }
 
           if (docs.isEmpty) {
@@ -6762,6 +6800,23 @@ class _InventoryPageState extends State<InventoryPage>
             _buildMedicineEditComparison(data)
           else if (items.isNotEmpty)
             _buildItemsList(items),
+          if (requestType == 'delete_medicine') ...[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: c.dangerBg,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: c.danger.withValues(alpha: 0.35)),
+              ),
+              child: Text(
+                '${status == 'pending' ? 'What approving does' : status == 'approved' ? 'What was done' : 'What was asked (rejected, nothing changed)'}:\n'
+                '${StockDeleteSummary.of(data)}',
+                style: TextStyle(fontSize: 12.5, color: c.textPrimary),
+              ),
+            ),
+          ],
           if (reason.isNotEmpty) ...[
             const SizedBox(height: 10),
             Container(
@@ -7188,10 +7243,14 @@ class _InventoryPageState extends State<InventoryPage>
     final why = (requestData['reason'] ?? '').toString();
     // Units still in a batch leave as "Batch deleted" first (reports show where they went);
     // only this pool's stock changes, the master proforma is never touched.
-    Future<void> hide(StockPool p, String id) async {
-      await StockRemoval.writeOffForDelete(p, id,
-          requestId: requestId.isEmpty ? 'del_$id' : requestId, reason: why, approvedBy: approvedBy);
-      await StockActions.deleteBatch(p, id);
+    Future<void> hide(StockPool p, String id, [Map? item]) async {
+      // Archive delete (2026-12-12): what happened to the units left is the requester's answer.
+      final fate = StockDeleteArchive.fateOf(requestData, item);
+      await StockDeleteArchive.deleteBatch(p, id,
+          requestId: requestId.isEmpty ? 'del_$id' : requestId, reason: why,
+          fate: fate?.fate, fateNote: fate?.note ?? '',
+          askedBy: (requestData['requestedByName'] ?? requestData['requesterName'] ?? '').toString(),
+          approvedBy: approvedBy);
     }
     // Stock book: hide the matching batches of the request's pool (kept for history).
     final pool = _requestPool(requestData);
@@ -7207,7 +7266,7 @@ class _InventoryPageState extends State<InventoryPage>
       // batches of a medicine when one batch (e.g. one with no expiry) was to be removed.
       final picked = RequestApprovalRules.deleteBatchIdOf(item);
       if (picked != null) {
-        await hide(pool, picked);
+        await hide(pool, picked, item);
         continue;
       }
       for (final rec in StockLedger.items(pool: pool.key)) {
@@ -7215,7 +7274,7 @@ class _InventoryPageState extends State<InventoryPage>
         final rType = (rec['type'] ?? '').toString();
         if (rName != name.toLowerCase() || rType != type) continue;
         final id = (rec['medicineId'] ?? rec['id'] ?? '').toString();
-        if (id.isNotEmpty) await hide(pool, id);
+        if (id.isNotEmpty) await hide(pool, id, item);
       }
     }
     _loadDataFromHive();

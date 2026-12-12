@@ -75,7 +75,8 @@ class _HybridAllInOneScreenState extends State<HybridAllInOneScreen> {
     // Another desk opened a patient (skip them) or won the same token (move on).
     DispenseQueue.listenForClaims();
     DispenseQueue.claimsChanged.addListener(_scheduleAdvance);
-    for (final name in [LocalStorageService.entriesBox, LocalStorageService.dispensaryBox]) {
+    // A prescription saved on its own (not yet copied onto the token) must also wake the pane.
+    for (final name in [LocalStorageService.entriesBox, LocalStorageService.dispensaryBox, LocalStorageService.prescriptionsBox]) {
       LocalStorageService.ensureBoxOpen(name).then((box) {
         if (!mounted) return;
         _boxes.add(DebouncedBoxListenable.shared(box)..addListener(_scheduleAdvance));

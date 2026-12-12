@@ -28,6 +28,7 @@ import '../services/stock/expiry_format.dart';
 import '../services/stock/expiry_service.dart';
 import '../services/stock/batch_merge.dart';
 import '../services/stock/stock_request_wipe_guard.dart';
+import '../services/stock/stock_delete_archive.dart';
 import '../services/stock/stock_removal.dart';
 import '../services/stock/stock_add_approval.dart';
 import '../services/family_fix.dart';
@@ -1470,6 +1471,8 @@ class _StableRequestTabState extends State<_StableRequestTab>
           if ((requestType == BatchMerge.requestType || StockAddApproval.isOurs(data) || StockRemoval.isOurs(data) || requestType == FamilyFix.requestType) &&
               (data['summary'] ?? '').toString().trim().isNotEmpty)
             _noteBlock('What approving does:', data['summary'].toString(), c.brand),
+          if (requestType == 'delete_medicine')
+            _noteBlock('What approving does:', StockDeleteSummary.of(data), c.danger),
           if (docReason.isNotEmpty) _noteBlock('Approval Reason:', docReason, c.brand),
           const SizedBox(height: Gsp.sp4),
           if (!r.canDecide)
@@ -2946,7 +2949,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
           : _safeItemList(data['items']);
       if (itemsToUse.isNotEmpty) {
         await _handleDeleteMedicine(itemsToUse, branch: branch, campId: reqCampId, requestId: docId,
-            reason: (data['reason'] ?? '').toString());
+            reason: (data['reason'] ?? '').toString(), request: data, approvedBy: reviewerName);
       }
     }
     else if (requestType == BatchMerge.requestType) {
@@ -3646,7 +3649,8 @@ class _StableRequestTabState extends State<_StableRequestTab>
 
   Future<void> _handleDeleteMedicine(
       List<Map<String, dynamic>> items,
-      {required String branch, String? campId, String requestId = '', String reason = ''}) async {
+      {required String branch, String? campId, String requestId = '', String reason = '',
+      Map? request, String? approvedBy}) async {
     if (items.isEmpty) return;
 
     for (final item in items) {
@@ -3672,10 +3676,14 @@ class _StableRequestTabState extends State<_StableRequestTab>
       if (delPool != null) {
         // Units still in the batch leave as "Batch deleted" first, so reports show where they
         // went. Only this pool's stock changes; the master proforma is never touched.
-        await StockRemoval.writeOffForDelete(delPool, id,
+        // Archive delete (2026-12-12): what happened to the units left is the requester's answer.
+        final fate = StockDeleteArchive.fateOf(request, item);
+        await StockDeleteArchive.deleteBatch(delPool, id,
             requestId: requestId.isEmpty ? 'del_$id' : requestId,
-            reason: (item['reason'] ?? reason).toString());
-        await StockActions.deleteBatch(delPool, id);
+            reason: (item['reason'] ?? reason).toString(),
+            fate: fate?.fate, fateNote: fate?.note ?? '',
+            askedBy: (request?['requestedByName'] ?? request?['requesterName'] ?? '').toString(),
+            approvedBy: approvedBy);
         unawaited(StockLog.record({
           'id': 'log_del_${delPool.key.replaceAll('/', '_')}_$id',
           'action': 'remove_medicine',

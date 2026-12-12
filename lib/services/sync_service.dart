@@ -53,6 +53,7 @@ import 'package:gmwf/services/stock/days_given.dart';
 import 'package:gmwf/services/stock/stock_ledger.dart';
 import 'package:gmwf/services/stock/stock_repair.dart';
 import 'package:gmwf/services/stock/proforma_relabel_fix.dart';
+import 'package:gmwf/services/stock/stock_empty_duplicates.dart';
 import 'package:gmwf/services/patient_repair.dart';
 import 'package:gmwf/services/token_sync_repair.dart';
 import 'package:gmwf/services/token_duplicate_merge.dart';
@@ -434,6 +435,8 @@ class SyncService {
         await StockSync.start(branchId: branchId);
         // Master-proforma renames (Panadol 500 mg, Antacid (Similone), no "Standard" dose).
         await ProformaRelabelFix.apply();
+        // Empty extra batch of a medicine that has stock in another batch: retired (user, 2026-12-12).
+        await StockEmptyDuplicates.retire();
         if (StockSync.isLanClient) StockSync.onLinkUp(branchId);
         await StockSync.weeklyCheckIfDue();
         // Month close (stock audit plan part 13): last month's figures saved once.

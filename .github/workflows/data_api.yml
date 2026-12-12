@@ -1,7 +1,7 @@
 # GMWF Data API on Hostinger: test, deploy, off-site backup. Nothing is done by hand on the server.
 # Guide: docs/HOSTINGER_SETUP_GUIDE.md
 #
-#  push to a version branch (1.6.7.5 …) that changes hosting/data_api/**
+#  push to a version branch (1.6.7.6 …) that changes hosting/data_api/**
 #     → test against a real MariaDB (tables create themselves, backup restores)
 #     → only if the tests pass: write config.php from the secrets, upload over FTPS,
 #       call /health (which creates / updates the tables), fail loudly if it is not ok.

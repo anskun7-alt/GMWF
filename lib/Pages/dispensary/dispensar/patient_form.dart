@@ -45,6 +45,9 @@ import '../widgets/medicine_icon_badge.dart';
 import '../../../widgets/whatsapp_send_confirm.dart';
 import '../widgets/desk_theme.dart';
 import '../doctor/patient_info.dart';
+import 'package:gmwf/services/vitals/sugar_rules.dart';
+import 'package:gmwf/services/vitals/injection_admin.dart';
+import '../widgets/vitals_strip.dart';
 
 class PatientForm extends StatefulWidget {
   final String branchId;
@@ -919,6 +922,13 @@ class _PatientFormState extends State<PatientForm> {
   static bool isSyringeStockItem(String type, String name, String category) =>
       PatientFormHelper.isSyringeStockItem(type, name, category);
 
+  /// Every line of this prescription, so a "same syringe" link to a line in another list
+  /// (inventory / custom) is still found.
+  List _allRxLinesFor(List items) {
+    final all = _getPrescriptionsList();
+    return all.isEmpty ? items : all;
+  }
+
   int _getAutoSyringeCount(List<dynamic> allPrescriptions) {
     int totalInj = 0;
     for (final med in allPrescriptions) {
@@ -936,7 +946,8 @@ class _PatientFormState extends State<PatientForm> {
         totalInj += qty > 0 ? qty : 1;
       }
     }
-    return totalInj;
+    // Two injections drawn into one syringe (doctor's "In one syringe with …"): one syringe and one needle.
+    return (totalInj - InjectionAdmin.sharedSyringes(allPrescriptions)).clamp(0, 999);
   }
 
   int _getEffectiveSyringeCount(List<dynamic> allPrescriptions) {
@@ -1262,7 +1273,8 @@ class _PatientFormState extends State<PatientForm> {
         totalInj += qty > 0 ? qty : 1;
       }
     }
-    return totalInj;
+    // Two injections drawn into one syringe (doctor's "In one syringe with …"): one syringe and one needle.
+    return (totalInj - InjectionAdmin.sharedSyringes(allPrescriptions)).clamp(0, 999);
   }
 
   int _getEffectiveNeedleCount(List<dynamic> allPrescriptions) {
@@ -2426,315 +2438,138 @@ class _PatientFormState extends State<PatientForm> {
     );
   }
 
-  Widget _buildSyringeSelectionCard(List<dynamic> allPrescriptions, RoleThemeData t, {required bool isMobile}) {
-    // Smaller on small screens (phones and screens under 1440 px; user 2026-12-03).
-    final small = isMobile || MediaQuery.sizeOf(context).width < 1440;
-    final autoCount = _getAutoSyringeCount(allPrescriptions).clamp(0, 3);
-    if (autoCount == 0) return const SizedBox.shrink();
-    final effectiveCount = (_selectedSyringeCount ?? autoCount).clamp(0, 3);
+  /// Syringes and needles for the injections, in one slim card (user, 2026-12-12: "compact
+  /// these … match the above vibes"): one row each with a small stepper; out of stock is a
+  /// red word on the row; syringe sizes in stock as small chips. Same counts and stock as before.
+  Widget _buildInjectionSuppliesCard(List<dynamic> allPrescriptions, RoleThemeData t, {required bool isMobile}) {
+    final c = context.comfort;
+    final syrAuto = _getAutoSyringeCount(allPrescriptions).clamp(0, 3);
+    final ndlAuto = _getAutoNeedleCount(allPrescriptions).clamp(0, 3);
+    if (syrAuto == 0 && ndlAuto == 0) return const SizedBox.shrink();
+    final syrCount = (_selectedSyringeCount ?? syrAuto).clamp(0, 3);
+    final ndlCount = (_selectedNeedleCount ?? ndlAuto).clamp(0, 3);
+    final shared = InjectionAdmin.sharedSyringes(allPrescriptions);
     final availableSyringes = _syringeItemsForBuild();
     if (_selectedSyringeHiveKey == null && availableSyringes.isNotEmpty) {
       _selectedSyringeHiveKey = availableSyringes.first['hiveKey'];
     }
 
-    return Container(
-      margin: EdgeInsets.only(top: small ? 12 : 16),
-      padding: EdgeInsets.all(small ? 12 : 16),
-      decoration: BoxDecoration(
-        color: t.accent.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: t.accent.withValues(alpha: 0.25)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: EdgeInsets.all(small ? 6 : 8),
-                decoration: BoxDecoration(
-                  color: t.accent.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(Icons.vaccines_rounded, color: t.accent, size: small ? 22 : 26),
-              ),
-              SizedBox(width: small ? 10 : 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Syringes To Dispense',
-                      style: TextStyle(
-                        color: t.textPrimary,
-                        fontWeight: FontWeight.bold,
-                        fontSize: small ? 14 : 16,
-                      ),
-                    ),
-                    Text(
-                      'Auto-calculated: $autoCount syringe${autoCount > 1 ? 's' : ''} (Max 3)',
-                      style: TextStyle(
-                        color: t.textSecondary,
-                        fontSize: small ? 11 : 12,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Row(
-                children: [
-                  IconButton(
-                    onPressed: effectiveCount > 0
-                        ? () => setState(() => _selectedSyringeCount = (effectiveCount - 1).clamp(0, 3))
-                        : null,
-                    icon: const Icon(Icons.remove_circle_outline),
-                    color: t.accent,
-                    iconSize: small ? 20 : 28,
-                    visualDensity: small ? VisualDensity.compact : null,
-                  ),
-                  Container(
-                    padding: EdgeInsets.symmetric(horizontal: small ? 10 : 14, vertical: small ? 3 : 6),
-                    decoration: BoxDecoration(
-                      color: context.comfort.surface,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: t.accent.withValues(alpha: 0.4)),
-                    ),
-                    child: Text(
-                      '$effectiveCount',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w900,
-                        fontSize: small ? 15 : 18,
-                        color: t.textPrimary,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: effectiveCount < 3
-                        ? () => setState(() => _selectedSyringeCount = (effectiveCount + 1).clamp(0, 3))
-                        : null,
-                    icon: const Icon(Icons.add_circle_outline),
-                    color: t.accent,
-                    iconSize: small ? 20 : 28,
-                    visualDensity: small ? VisualDensity.compact : null,
-                  ),
-                ],
-              ),
-            ],
+    Widget stepper(int value, ValueChanged<int> set) {
+      Widget btn(IconData icon, int to, bool on) => InkWell(
+            onTap: on ? () => setState(() => set(to)) : null,
+            borderRadius: BorderRadius.circular(6),
+            child: SizedBox(
+              width: 28,
+              height: 28,
+              child: Icon(icon, size: 16, color: on ? c.brand : c.textMuted),
+            ),
+          );
+      return Container(
+        decoration: BoxDecoration(
+          color: c.surface,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: c.border),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          btn(Icons.remove_rounded, value - 1, value > 0),
+          SizedBox(
+            width: 26,
+            child: Text('$value',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: t.textPrimary)),
           ),
+          btn(Icons.add_rounded, value + 1, value < 3),
+        ]),
+      );
+    }
 
-          // Available CC Options Selector
-          if (availableSyringes.isEmpty) ...[
-            const SizedBox(height: 10),
+    Widget row({
+      required IconData icon,
+      required String title,
+      required String note,
+      String? problem,
+      required int value,
+      required ValueChanged<int> set,
+    }) =>
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Row(children: [
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: context.comfort.dangerBg,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: context.comfort.danger.withValues(alpha: 0.45)),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.warning_amber_rounded, size: 16, color: context.comfort.danger),
-                  const SizedBox(width: 6),
-                  Text(
-                    'No Syringes in Stock in local inventory',
-                    style: TextStyle(fontSize: 11.5, color: context.comfort.danger, fontWeight: FontWeight.w600),
-                  ),
-                ],
-              ),
+              width: 28,
+              height: 28,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(color: c.brandSoft, borderRadius: BorderRadius.circular(7)),
+              child: Icon(icon, size: 16, color: c.brand),
             ),
-          ] else ...[
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Text(
-                  'Select Syringe Capacity (CC):',
-                  style: TextStyle(
-                    color: t.textPrimary,
-                    fontWeight: FontWeight.bold,
-                    fontSize: small ? 12 : 13,
-                  ),
+            const SizedBox(width: 10),
+            Text(title, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, color: t.textPrimary)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                problem ?? note,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: problem != null ? FontWeight.w700 : FontWeight.w500,
+                  color: problem != null ? c.danger : t.textSecondary,
                 ),
-                const SizedBox(width: 6),
-                Text(
-                  '(In-stock options)',
-                  style: TextStyle(
-                    color: t.textTertiary,
-                    fontSize: small ? 10 : 11,
-                  ),
-                ),
-              ],
+              ),
             ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: availableSyringes.map((syr) {
-                final isSelected = _selectedSyringeHiveKey == syr['hiveKey'];
-                final label = _formatSyringeLabel(syr);
-                final stockQty = (syr['quantity'] is num) ? syr['quantity'].toInt() : int.tryParse(syr['quantity']?.toString() ?? '') ?? 0;
-                return InkWell(
-                  onTap: () => setState(() => _selectedSyringeHiveKey = syr['hiveKey']),
-                  borderRadius: BorderRadius.circular(10),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 150),
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: isSelected
-                          ? t.accent
-                          : context.comfort.surface,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: isSelected
-                            ? t.accent
-                            : context.comfort.border,
-                        width: isSelected ? 1.6 : 1.0,
-                      ),
-                      boxShadow: isSelected
-                          ? [
-                              BoxShadow(
-                                color: t.accent.withValues(alpha: 0.25),
-                                blurRadius: 6,
-                                offset: const Offset(0, 2),
-                              )
-                            ]
-                          : [],
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.colorize_rounded,
-                          size: 14,
-                          color: isSelected ? context.comfort.onBrand : t.accent,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          label,
-                          style: TextStyle(
-                            fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-                            fontSize: small ? 12 : 13,
-                            color: isSelected ? context.comfort.onBrand : t.textPrimary,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-                          decoration: BoxDecoration(
-                            color: isSelected
-                                ? context.comfort.onBrand.withValues(alpha: 0.25)
-                                : context.comfort.surfaceSunken,
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            'Stock: $stockQty',
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                              color: isSelected ? context.comfort.onBrand : context.comfort.textSecondary,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              }).toList(),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
+            stepper(value, set),
+          ]),
+        );
 
-  Widget _buildNeedleSelectionCard(List<dynamic> allPrescriptions, RoleThemeData t, {required bool isMobile}) {
-    // Smaller on small screens (phones and screens under 1440 px; user 2026-12-03).
-    final small = isMobile || MediaQuery.sizeOf(context).width < 1440;
-    final autoCount = _getAutoNeedleCount(allPrescriptions).clamp(0, 3);
-    if (autoCount == 0) return const SizedBox.shrink();
-    final effectiveCount = (_selectedNeedleCount ?? autoCount).clamp(0, 3);
+    String note(int auto, String word) =>
+        '$auto for the injections${shared > 0 ? ' · $shared shared (one syringe for two)' : ''}';
 
     return Container(
-      margin: EdgeInsets.only(top: small ? 8 : 12),
-      padding: EdgeInsets.all(small ? 12 : 16),
+      margin: EdgeInsets.only(top: isMobile ? 10 : 12),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       decoration: BoxDecoration(
-        color: context.comfort.successBg,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: context.comfort.success.withValues(alpha: 0.4)),
+        color: c.surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: c.border),
       ),
-      child: Row(
-        children: [
-          Container(
-            padding: EdgeInsets.all(small ? 6 : 8),
-            decoration: BoxDecoration(
-              color: context.comfort.success.withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(Icons.pin_outlined, color: context.comfort.success, size: small ? 22 : 26),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (syrAuto > 0)
+          row(
+            icon: Icons.vaccines_rounded,
+            title: 'Syringes',
+            note: note(syrAuto, 'syringe'),
+            problem: availableSyringes.isEmpty ? 'None in stock on this PC' : null,
+            value: syrCount,
+            set: (v) => _selectedSyringeCount = v.clamp(0, 3),
           ),
-          SizedBox(width: small ? 10 : 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Needles To Dispense',
-                  style: TextStyle(
-                    color: t.textPrimary,
-                    fontWeight: FontWeight.bold,
-                    fontSize: small ? 14 : 16,
-                  ),
-                ),
-                Text(
-                  'Auto-calculated: $autoCount needle${autoCount > 1 ? 's' : ''} (Max 3)',
-                  style: TextStyle(
-                    color: t.textSecondary,
-                    fontSize: small ? 11 : 12,
-                  ),
-                ),
-              ],
-            ),
+        if (syrAuto > 0 && availableSyringes.length > 1)
+          Padding(
+            padding: const EdgeInsetsDirectional.only(start: 38, bottom: 6),
+            child: Wrap(spacing: 6, runSpacing: 6, children: [
+              for (final syr in availableSyringes)
+                Builder(builder: (_) {
+                  final on = _selectedSyringeHiveKey == syr['hiveKey'];
+                  final stockQty = (syr['quantity'] is num)
+                      ? (syr['quantity'] as num).toInt()
+                      : int.tryParse(syr['quantity']?.toString() ?? '') ?? 0;
+                  return ChoiceChip(
+                    visualDensity: VisualDensity.compact,
+                    selected: on,
+                    label: Text('${_formatSyringeLabel(syr)} · $stockQty left', style: const TextStyle(fontSize: 11.5)),
+                    onSelected: (_) => setState(() => _selectedSyringeHiveKey = syr['hiveKey']),
+                  );
+                }),
+            ]),
           ),
-          Row(
-            children: [
-              IconButton(
-                onPressed: effectiveCount > 0
-                    ? () => setState(() => _selectedNeedleCount = (effectiveCount - 1).clamp(0, 3))
-                    : null,
-                icon: const Icon(Icons.remove_circle_outline),
-                color: context.comfort.success,
-                iconSize: small ? 20 : 28,
-                visualDensity: small ? VisualDensity.compact : null,
-              ),
-              Container(
-                padding: EdgeInsets.symmetric(horizontal: small ? 10 : 14, vertical: small ? 3 : 6),
-                decoration: BoxDecoration(
-                  color: context.comfort.surface,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: context.comfort.success.withValues(alpha: 0.4)),
-                ),
-                child: Text(
-                  '$effectiveCount',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w900,
-                    fontSize: small ? 15 : 18,
-                    color: t.textPrimary,
-                  ),
-                ),
-              ),
-              IconButton(
-                onPressed: effectiveCount < 3
-                    ? () => setState(() => _selectedNeedleCount = (effectiveCount + 1).clamp(0, 3))
-                    : null,
-                icon: const Icon(Icons.add_circle_outline),
-                color: context.comfort.success,
-                iconSize: small ? 20 : 28,
-                visualDensity: small ? VisualDensity.compact : null,
-              ),
-            ],
+        if (syrAuto > 0 && ndlAuto > 0) Divider(height: 1, color: c.border),
+        if (ndlAuto > 0)
+          row(
+            icon: Icons.pin_outlined,
+            title: 'Needles',
+            note: note(ndlAuto, 'needle'),
+            value: ndlCount,
+            set: (v) => _selectedNeedleCount = v.clamp(0, 3),
           ),
-        ],
-      ),
+      ]),
     );
   }
 
@@ -2960,6 +2795,15 @@ class _PatientFormState extends State<PatientForm> {
       }
     }
     return 'N/A';
+  }
+
+  /// The token's patient is saved as a child but is 18 or older.
+  bool _savedChildButAdult() {
+    final a = int.tryParse(_resolveAge().replaceAll(RegExp(r'[^0-9]'), ''));
+    if (a == null || a < 18 || a > 120) return false;
+    final pid = (_data['patientId'] ?? widget.queueEntry['patientId'] ?? '').toString();
+    final adult = _data['isAdult'] ?? widget.queueEntry['isAdult'];
+    return pid.contains('_child_') || adult == false;
   }
 
   String _resolveAge() {
@@ -3234,8 +3078,16 @@ class _PatientFormState extends State<PatientForm> {
     final docSugarRaw = cleanVal(docVitals['sugar'] ?? (hasDocUpdate ? vitals['sugar'] : null));
     final recSugarRaw = cleanVal(recVitals['sugar'] ?? (!hasDocUpdate ? vitals['sugar'] : null));
     final rawSugar = docSugarRaw.isNotEmpty ? docSugarRaw : recSugarRaw;
-    final subSugar = (hasDocUpdate && recSugarRaw.isNotEmpty && recSugarRaw != docSugarRaw) ? 'Rec: $recSugarRaw' : null;
-    final sugarEval = PatientInfo.evaluateSugar(rawSugar, isDark);
+    final sugarTag = [
+      if (SugarRules.normalize(vitals['sugarType'] ?? recVitals['sugarType']) != null)
+        SugarRules.short((vitals['sugarType'] ?? recVitals['sugarType']).toString()),
+      if (vitals['diabetic'] == true) 'Diabetic',
+    ].join(' · ');
+    final subSugar = (hasDocUpdate && recSugarRaw.isNotEmpty && recSugarRaw != docSugarRaw)
+        ? 'Rec: $recSugarRaw'
+        : (sugarTag.isEmpty ? null : sugarTag);
+    final sugarTypeRaw = vitals['sugarType'] ?? recVitals['sugarType'];
+    final sugarEval = PatientInfo.evaluateSugar(rawSugar, isDark, type: sugarTypeRaw);
 
     // Temp
     final docTempRaw = cleanVal(docVitals['temp'] ?? (hasDocUpdate ? vitals['temp'] : null));
@@ -3244,233 +3096,25 @@ class _PatientFormState extends State<PatientForm> {
     final subTemp = (hasDocUpdate && recTempRaw.isNotEmpty && recTempRaw != docTempRaw) ? 'Rec: $recTempRaw' : null;
     final tempEval = PatientInfo.evaluateTemp(rawTemp, isDark);
 
-    final statCards = <Widget>[
-      Expanded(
-        flex: 13,
-        child: _vitalStatCard(
-          label: 'BP',
-          eval: bpEval,
-          icon: Icons.favorite_rounded,
-          unit: 'mmHg',
-          subValue: subBp,
-          isDark: isDark,
-          isMobile: isMobile,
-        ),
+    return VitalsStrip(items: [
+      VitalsStripItem(label: 'BP', icon: Icons.favorite_rounded, eval: bpEval, unit: 'mmHg', sub: subBp),
+      VitalsStripItem(
+        label: 'Temp',
+        icon: Icons.thermostat_rounded,
+        eval: tempEval,
+        // In the unit the receptionist entered (°C / °F).
+        unit: tempEval.displayValue.endsWith('°F') ? '°F' : '°C',
+        sub: subTemp,
       ),
-      const SizedBox(width: 6),
-      Expanded(
-        flex: 9,
-        child: _vitalStatCard(
-          label: 'TEMP',
-          eval: tempEval,
-          icon: Icons.thermostat_rounded,
-          // In the unit the receptionist entered (°C / °F).
-          unit: tempEval.displayValue.endsWith('°F') ? '°F' : '°C',
-          subValue: subTemp,
-          isDark: isDark,
-          isMobile: isMobile,
-        ),
+      VitalsStripItem(
+        label: 'Sugar',
+        icon: Icons.water_drop_rounded,
+        eval: sugarEval,
+        unit: SugarRules.unitFor(sugarTypeRaw?.toString()),
+        sub: subSugar,
       ),
-      const SizedBox(width: 6),
-      Expanded(
-        flex: 9,
-        child: _vitalStatCard(
-          label: 'SUGAR',
-          eval: sugarEval,
-          icon: Icons.water_drop_rounded,
-          unit: 'mg/dL',
-          subValue: subSugar,
-          isDark: isDark,
-          isMobile: isMobile,
-        ),
-      ),
-      const SizedBox(width: 6),
-      Expanded(
-        flex: 9,
-        child: _vitalStatCard(
-          label: 'WEIGHT',
-          eval: weightEval,
-          icon: Icons.monitor_weight_rounded,
-          unit: 'kg',
-          subValue: subWeight,
-          isDark: isDark,
-          isMobile: isMobile,
-        ),
-      ),
-    ];
-
-    return Container(
-      margin: const EdgeInsets.only(top: 8),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: statCards,
-      ),
-    );
-  }
-
-  Widget _vitalStatCard({
-    required String label,
-    required VitalEvaluation eval,
-    required IconData icon,
-    required String unit,
-    String? subValue,
-    required bool isDark,
-    required bool isMobile,
-  }) {
-    final c = context.comfort;
-    final isCrit = eval.status == VitalStatus.critical;
-    final isWarn = eval.status == VitalStatus.warning;
-    final isNormal = eval.status == VitalStatus.normal;
-
-    final Color bgColor;
-    final Color borderColor;
-    final Color valueColor;
-    final String? statusTag;
-    final Color tagColor;
-
-    if (isCrit) {
-      bgColor = c.dangerBg;
-      borderColor = c.danger.withValues(alpha: isDark ? 0.45 : 0.35);
-      valueColor = c.danger;
-      statusTag = eval.statusTag;
-      tagColor = c.danger;
-    } else if (isWarn) {
-      bgColor = c.warningBg;
-      borderColor = c.warning.withValues(alpha: isDark ? 0.45 : 0.35);
-      valueColor = c.warning;
-      statusTag = eval.statusTag;
-      tagColor = c.warning;
-    } else if (isNormal) {
-      bgColor = c.brandSoft.withValues(alpha: isDark ? 0.25 : 0.55);
-      borderColor = c.brand.withValues(alpha: isDark ? 0.35 : 0.25);
-      valueColor = c.textPrimary;
-      statusTag = null;
-      tagColor = c.brand;
-    } else {
-      bgColor = c.surfaceSunken;
-      borderColor = c.border;
-      valueColor = c.textMuted;
-      statusTag = null;
-      tagColor = Colors.transparent;
-    }
-
-    final iconColor = (isCrit || isWarn)
-        ? tagColor
-        : (isNormal ? c.brand : c.textMuted);
-
-    String mainVal = eval.displayValue;
-    String resolvedUnit = unit;
-    if (resolvedUnit.isNotEmpty && mainVal.endsWith(resolvedUnit)) {
-      mainVal = mainVal.substring(0, mainVal.length - resolvedUnit.length).trim();
-    } else if (resolvedUnit.isEmpty && (mainVal.endsWith('°C') || mainVal.endsWith('°F'))) {
-      resolvedUnit = mainVal.substring(mainVal.length - 2);
-      mainVal = mainVal.substring(0, mainVal.length - 2).trim();
-    }
-
-    return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: isMobile ? 8 : 10,
-        vertical: isMobile ? 8 : 10,
-      ),
-      decoration: BoxDecoration(
-        color: bgColor,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: borderColor,
-          width: (isCrit || isWarn) ? 1.2 : 1.0,
-        ),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icon, size: 12, color: iconColor),
-              const SizedBox(width: 4),
-              Expanded(
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: isMobile ? 9.5 : 10,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.4,
-                    color: (isCrit || isWarn) ? tagColor : c.textSecondary,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              if (statusTag != null)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                  decoration: BoxDecoration(
-                    color: tagColor.withValues(alpha: isDark ? 0.25 : 0.14),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(
-                    statusTag,
-                    style: TextStyle(
-                      fontSize: 8.5,
-                      fontWeight: FontWeight.w800,
-                      color: tagColor,
-                      letterSpacing: 0.4,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 5),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
-                Text(
-                  eval.status == VitalStatus.neutral ? '—' : mainVal,
-                  style: TextStyle(
-                    fontSize: isMobile ? 14 : 16,
-                    fontWeight: FontWeight.w800,
-                    color: valueColor,
-                    letterSpacing: -0.2,
-                  ),
-                  maxLines: 1,
-                ),
-                if (eval.status != VitalStatus.neutral && resolvedUnit.isNotEmpty) ...[
-                  const SizedBox(width: 4),
-                  Text(
-                    resolvedUnit,
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w500,
-                      color: (isCrit || isWarn)
-                          ? tagColor.withValues(alpha: 0.85)
-                          : c.textSecondary,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          if (subValue != null && subValue.isNotEmpty) ...[
-            const SizedBox(height: 2),
-            Text(
-              subValue,
-              style: TextStyle(
-                fontSize: 9.5,
-                fontWeight: FontWeight.w500,
-                color: c.textSecondary,
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ],
-        ],
-      ),
-    );
+      VitalsStripItem(label: 'Weight', icon: Icons.monitor_weight_rounded, eval: weightEval, unit: 'kg', sub: subWeight),
+    ]);
   }
 
   Widget _buildContent(RoleThemeData t, {required bool isMobile}) {
@@ -3542,7 +3186,9 @@ class _PatientFormState extends State<PatientForm> {
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: c.border),
       ),
-      child: Row(
+      // Patient and vitals in one card (user, 2026-12-12): name line on top, slim vitals strip under it.
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Tooltip(
@@ -3638,38 +3284,36 @@ class _PatientFormState extends State<PatientForm> {
                     ),
                   ),
                 ],
+                // Saved as a child but 18 or older (user, 2026-12-12): wrong data, fixed at reception.
+                if (_savedChildButAdult()) ...[
+                  const SizedBox(height: 6),
+                  Row(children: [
+                    Icon(Icons.report_problem_rounded, size: 15, color: c.warning),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Saved as a child but is ${_resolveAge()}: wrong record. Ask reception to fix the family (Fix family).',
+                        style: TextStyle(color: c.warning, fontSize: 12, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ]),
+                ],
               ],
             ),
           ),
-          if (serial.isNotEmpty) ...[
-            const SizedBox(width: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              decoration: BoxDecoration(
-                color: c.surfaceSunken,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: c.border),
-              ),
-              child: Text(
-                serial,
-                style: TextStyle(
-                  color: c.textSecondary,
-                  fontWeight: FontWeight.w600,
-                  fontSize: isMobile ? 11 : 11.5,
-                ),
-              ),
-            ),
-          ],
         ],
       ),
+      if (hasAnyVitals || isVitalsOnly) ...[
+        const SizedBox(height: 10),
+        _buildVitalsCard(vitals, t, isMobile: isMobile, isVitalsOnly: isVitalsOnly),
+      ],
+      ]),
     );
 
     Widget medicineBody = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         patientInfoCard,
-        if (hasAnyVitals || isVitalsOnly)
-          _buildVitalsCard(vitals, t, isMobile: isMobile, isVitalsOnly: isVitalsOnly),
         _buildCompactDurationAndDiagnosis(labTests, diagnosis, t, isDark),
         if (isVitalsOnly && prescriptions.isEmpty)
           Container(
@@ -3728,8 +3372,7 @@ class _PatientFormState extends State<PatientForm> {
           _buildCompactMedicinesList(customInjectables, t, isDark),
         ],
         if (inventoryInjectables.isNotEmpty || customInjectables.isNotEmpty) ...[
-          _buildSyringeSelectionCard(prescriptions, t, isMobile: isMobile),
-          _buildNeedleSelectionCard(prescriptions, t, isMobile: isMobile),
+          _buildInjectionSuppliesCard(prescriptions, t, isMobile: isMobile),
         ],
       ],
     );
@@ -3902,8 +3545,7 @@ class _PatientFormState extends State<PatientForm> {
                   _buildCompactMedicinesList(customInjectables, t, isDark),
                 ],
                 if (inventoryInjectables.isNotEmpty || customInjectables.isNotEmpty) ...[
-                  _buildSyringeSelectionCard(prescriptions, t, isMobile: true),
-                  _buildNeedleSelectionCard(prescriptions, t, isMobile: true),
+                  _buildInjectionSuppliesCard(prescriptions, t, isMobile: true),
                 ],
                 if (prescriptions.isEmpty && !isVitalsOnly)
                   Container(
@@ -4011,7 +3653,8 @@ class _PatientFormState extends State<PatientForm> {
     final docSugarRaw = cleanVal(docVitals['sugar'] ?? (hasDocUpdate ? vitals['sugar'] : null));
     final recSugarRaw = cleanVal(recVitals['sugar'] ?? (!hasDocUpdate ? vitals['sugar'] : null));
     final rawSugar = docSugarRaw.isNotEmpty ? docSugarRaw : recSugarRaw;
-    final sugarEval = PatientInfo.evaluateSugar(rawSugar, isDark);
+    final sugarTypeRaw = vitals['sugarType'] ?? recVitals['sugarType'];
+    final sugarEval = PatientInfo.evaluateSugar(rawSugar, isDark, type: sugarTypeRaw);
 
     Color statusColor(VitalEvaluation eval, Color normalFallback) {
       if (eval.status == VitalStatus.critical) return c.danger;
@@ -4577,6 +4220,19 @@ class _PatientFormState extends State<PatientForm> {
                   ].join(' ');
 
             final qtyLabel = isSyrup ? '$totalQty Btl' : 'QTY $totalQty';
+            final rxAll = _allRxLinesFor(items);
+            final syringeNo = item is Map ? InjectionAdmin.syringeGroups(rxAll)[item] : null;
+            final adminCore = item is Map ? InjectionAdmin.lineIn(item, rxAll) : '';
+            // Says so when the doctor gave no route / site (a mixed pair takes it from the first one).
+            final noRoute = item is Map &&
+                adminCore.isNotEmpty &&
+                InjectionAdmin.kindOf(item) == AdminKind.injection &&
+                InjectionAdmin.routeText(InjectionAdmin.effectiveOf(item, rxAll)).isEmpty;
+            final adminLine = [
+              if (syringeNo != null) 'Syringe $syringeNo',
+              if (adminCore.isNotEmpty) adminCore,
+              if (noRoute) 'route and site not set by the doctor',
+            ].join(' · ');
 
             final tooltipLines = _buildMedTooltipLines(
               displayName: displayName,
@@ -4612,7 +4268,11 @@ class _PatientFormState extends State<PatientForm> {
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(color: c.border),
                 ),
-                child: Row(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     // 1. Medicine Type Icon Badge
@@ -4707,6 +4367,29 @@ class _PatientFormState extends State<PatientForm> {
                         ),
                       ),
                     ),
+                  ],
+                ),
+                    // How to give (set by the doctor; shown wherever it was saved).
+                    if (adminLine.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsetsDirectional.only(start: 30, top: 4),
+                        child: Row(children: [
+                          Icon(Icons.vaccines_rounded, size: 13, color: c.warning),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              adminLine,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: widget.isCompactPreview ? 11.5 : 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: t.textPrimary,
+                              ),
+                            ),
+                          ),
+                        ]),
+                      ),
                   ],
                 ),
               ),

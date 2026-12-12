@@ -27,6 +27,7 @@ import 'package:hive/hive.dart';
 import '../realtime/realtime_events.dart';
 import '../realtime/realtime_manager.dart';
 import 'family_name_rules.dart';
+import 'family_spouse.dart';
 import 'local_storage_service.dart';
 import 'patient_manage.dart';
 import 'patient_merge.dart';
@@ -47,6 +48,7 @@ class FamilyFixMember {
     this.dob,
     this.age,
     this.phone = '',
+    this.bloodGroup = '',
     this.originalName = '',
     List<String>? aliasKeys,
   }) : aliasKeys = aliasKeys ?? <String>[];
@@ -62,6 +64,9 @@ class FamilyFixMember {
   DateTime? dob;
   int? age;
   String phone;
+
+  /// Blood group ('' = not set; then the stored one is kept).
+  String bloodGroup;
 
   /// The name as stored before the fix (for the approver's before → after).
   String originalName;
@@ -79,6 +84,7 @@ class FamilyFixMember {
         if (dob != null) 'dob': DateTime(dob!.year, dob!.month, dob!.day).toIso8601String(),
         if (age != null) 'age': age,
         'phone': phone.trim(),
+        if (bloodGroup.isNotEmpty) 'bloodGroup': bloodGroup,
         'originalName': originalName,
         if (aliasKeys.isNotEmpty) 'aliasKeys': aliasKeys,
       };
@@ -92,6 +98,7 @@ class FamilyFixMember {
         dob: DateTime.tryParse((m['dob'] ?? '').toString()),
         age: m['age'] is num ? (m['age'] as num).toInt() : int.tryParse((m['age'] ?? '').toString()),
         phone: (m['phone'] ?? '').toString(),
+        bloodGroup: (m['bloodGroup'] ?? '').toString(),
         originalName: (m['originalName'] ?? '').toString(),
         aliasKeys: m['aliasKeys'] is List ? [for (final k in m['aliasKeys'] as List) k.toString()] : null,
       );
@@ -183,8 +190,27 @@ class FamilyFix {
   }
 
   /// Why [members] cannot be sent, or null when they can.
-  static String? check(String cnic, List<FamilyFixMember> members, {required String reason}) {
+  static String? check(
+    String cnic,
+    List<FamilyFixMember> members, {
+    required String reason,
+    String newCnic = '',
+    String familyPhone = '',
+    bool requireHolderAge = false,
+    bool newCnicTaken = false,
+  }) {
     if (_digits(cnic).length != 13) return 'The family CNIC must have 13 digits.';
+    if (newCnic.trim().isNotEmpty) {
+      final n = _digits(newCnic);
+      if (n.length != 13) return 'The corrected CNIC must have 13 digits.';
+      if (n == _digits(cnic)) return 'The corrected CNIC is the same as the old one.';
+      if (newCnicTaken) {
+        return 'Another family is already saved on ${PatientRecordRules.dashedCnic(n)}. '
+            'Fix that family first, or use Patients › Merge.';
+      }
+    }
+    final phoneErr = phoneProblem(familyPhone);
+    if (phoneErr != null) return phoneErr;
     if (reason.trim().isEmpty) return 'Write the reason first.';
     final kept = members.where((m) => m.action != FamilyFixAction.remove).toList();
     if (members.isEmpty) return 'Nothing to change.';
@@ -204,8 +230,53 @@ class FamilyFix {
       if (m.isHolder && age != null && age > 0 && age < 18) {
         return '${m.name.trim()} is $age: the CNIC holder must be 18 or older.';
       }
+      if (m.isHolder && requireHolderAge && (age == null || age <= 0)) {
+        return 'Write the age or date of birth of ${m.name.trim()} (the CNIC holder must be 18 or older).';
+      }
     }
     return null;
+  }
+
+  /// Why a family phone cannot be used, or null ('' = no family phone).
+  static String? phoneProblem(String phone) {
+    final d = _digits(phone);
+    if (d.isEmpty) return null;
+    final local = d.startsWith('92') && d.length == 12 ? '0${d.substring(2)}' : d;
+    if (local.length != 11 || !local.startsWith('03')) {
+      return 'The family phone must be a mobile number like 0300-1234567.';
+    }
+    return null;
+  }
+
+  /// The family phone as stored (0300-1234567), '' when none.
+  static String cleanPhone(String phone) {
+    final d = _digits(phone);
+    if (d.isEmpty) return '';
+    final local = d.startsWith('92') && d.length == 12 ? '0${d.substring(2)}' : d;
+    return local.length == 11 ? '${local.substring(0, 4)}-${local.substring(4)}' : phone.trim();
+  }
+
+  /// Blood groups offered in the window.
+  static const List<String> bloodGroups = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
+
+  /// The lines for the family-wide changes (CNIC, phone, spouses).
+  static List<String> extraLines({
+    String oldCnic = '',
+    String newCnic = '',
+    String familyPhone = '',
+    List<Map<String, dynamic>> spouseAdd = const [],
+    List<Map<String, dynamic>> spouseRemove = const [],
+  }) {
+    String who(Map s) => (s['name'] ?? '').toString().trim().isEmpty ? '' : '${s['name']} · ';
+    return [
+      if (_digits(newCnic).length == 13)
+        'Correct the family CNIC: ${PatientRecordRules.dashedCnic(_digits(oldCnic))} → '
+            '${PatientRecordRules.dashedCnic(_digits(newCnic))} (everyone moves with it)',
+      if (cleanPhone(familyPhone).isNotEmpty) 'Family phone ${cleanPhone(familyPhone)} for everyone in the family',
+      for (final s in spouseAdd)
+        "Link spouse ${who(s)}CNIC ${PatientRecordRules.dashedCnic(_digits(s['cnic']))}: both families' children show under either CNIC",
+      for (final s in spouseRemove) 'Unlink spouse ${who(s)}CNIC ${PatientRecordRules.dashedCnic(_digits(s['cnic']))}',
+    ];
   }
 
   static int _ageFrom(DateTime dob, {DateTime? today}) {
@@ -243,9 +314,13 @@ class FamilyFix {
     required List<FamilyFixMember> members,
     required String reason,
     Map<String, Map<String, dynamic>> originals = const {},
+    String newCnic = '',
+    String familyPhone = '',
+    List<Map<String, dynamic>> spouseAdd = const [],
+    List<Map<String, dynamic>> spouseRemove = const [],
   }) async {
     final why = reason.trim();
-    final refuse = check(cnic, members, reason: why);
+    final refuse = check(cnic, members, reason: why, newCnic: newCnic, familyPhone: familyPhone);
     if (refuse != null) throw StateError(refuse);
     final user = LocalStorageService.getActiveUserData();
     final uid = (user['uid'] ?? user['id'] ?? '').toString().trim();
@@ -266,8 +341,15 @@ class FamilyFix {
       'cnic': dashed,
       'patientName': holder.isEmpty ? 'Family $dashed' : holder.first.name.trim(),
       'members': [for (final m in members) m.toMap()],
+      if (_digits(newCnic).length == 13) 'newCnic': PatientRecordRules.dashedCnic(_digits(newCnic)),
+      if (cleanPhone(familyPhone).isNotEmpty) 'familyPhone': cleanPhone(familyPhone),
+      if (spouseAdd.isNotEmpty) 'spouseAdd': spouseAdd,
+      if (spouseRemove.isNotEmpty) 'spouseRemove': spouseRemove,
       'originalMembers': {for (final e in originals.entries) e.key: LocalStorageService.sanitize(e.value)},
-      'summary': summaryLines(members).join('\n'),
+      'summary': [
+        ...extraLines(oldCnic: cnic, newCnic: newCnic, familyPhone: familyPhone, spouseAdd: spouseAdd, spouseRemove: spouseRemove),
+        ...summaryLines(members),
+      ].join('\n'),
       'reason': why,
       'requestedBy': uid.isEmpty ? me : uid,
       'requestedByName': me,
@@ -308,13 +390,27 @@ class FamilyFix {
   /// when it cannot (the request then stays pending). Returns one line per person.
   static Future<List<String>> apply(Map request, {String? approvedBy}) async {
     final reqId = (request['requestId'] ?? request['id'] ?? '').toString();
-    final cnic = _digits(request['familyCnic'] ?? request['patientId']);
+    final oldCnic = _digits(request['familyCnic'] ?? request['patientId']);
     final members = membersFrom(request);
-    if (cnic.length != 13 || members.isEmpty) throw StateError('This family fix names no family.');
-    final refuse = check(cnic, members, reason: (request['reason'] ?? 'approved').toString());
-    if (refuse != null) throw StateError(refuse);
+    if (oldCnic.length != 13 || members.isEmpty) throw StateError('This family fix names no family.');
+    final newCnic = _digits(request['newCnic']);
+    final familyPhone = cleanPhone((request['familyPhone'] ?? '').toString());
+    List<Map<String, dynamic>> listOf(Object? v) =>
+        v is List ? [for (final e in v) if (e is Map) e.map((k, x) => MapEntry(k.toString(), x))] : const [];
+    final spouseAdd = listOf(request['spouseAdd']);
+    final spouseRemove = listOf(request['spouseRemove']);
 
     final pBox = await LocalStorageService.ensureBoxOpen(LocalStorageService.patientsBox);
+    final movedTo = newCnic.length == 13 ? newCnic : '';
+    final newTaken = movedTo.isNotEmpty && membersOf(pBox.toMap().entries, movedTo).isNotEmpty;
+    final refuse = check(oldCnic, members,
+        reason: (request['reason'] ?? 'approved').toString(),
+        newCnic: movedTo,
+        familyPhone: familyPhone,
+        newCnicTaken: newTaken);
+    if (refuse != null) throw StateError(refuse);
+    // The family's CNIC from now on (the corrected one when the request fixes it).
+    final cnic = movedTo.isNotEmpty ? movedTo : oldCnic;
     final merged = await LocalStorageService.ensureBoxOpen(PatientMerge.mergedBox);
     final who = approvedBy ?? LocalStorageService.getActiveUsername();
     final at = DateTime.now().toUtc().toIso8601String();
@@ -414,7 +510,10 @@ class FamilyFix {
         if (m.gender.isNotEmpty) ...{'gender': m.gender, 'patientGender': m.gender},
         if (m.dob != null) ...{'dob': m.dob!.toIso8601String(), 'dateOfBirth': m.dob!.toIso8601String()},
         if (age != null && age > 0) ...{'age': age, 'patientAge': age},
-        if (m.phone.trim().isNotEmpty) 'phone': m.phone.trim(),
+        if (familyPhone.isNotEmpty) ...{'phone': familyPhone, 'familyPhone': familyPhone}
+        else if (m.phone.trim().isNotEmpty) 'phone': m.phone.trim(),
+        if (m.bloodGroup.isNotEmpty) 'bloodGroup': m.bloodGroup,
+        if (m.isHolder) FamilySpouse.field: _holderSpouses(s, spouseAdd, spouseRemove, who: who, at: at, reqId: reqId),
         if (branchOf.isNotEmpty && (s?['branchId'] ?? '').toString().isEmpty) 'branchId': branchOf,
         'isDeleted': false,
         'mergedInto': '',
@@ -455,6 +554,52 @@ class FamilyFix {
       done.add('$name: ${m.isHolder ? 'CNIC holder' : 'child'} ($savedId)');
     }
 
+    // 3. The spouse's own holder record on this PC gets the other side of each link (also
+    //    when the family's CNIC was corrected: the old CNIC's link is closed, the new one made).
+    final dashedNow = PatientRecordRules.dashedCnic(cnic);
+    var holderNow = '';
+    for (final m in ordered) {
+      if (m.isHolder) holderNow = m.name.trim();
+    }
+    final spouseUpdates = <String, List<Map<String, dynamic>>>{};
+    for (final sp in spouseAdd) {
+      spouseUpdates[_digits(sp['cnic'])] = [
+        {'cnic': dashedNow, 'name': holderNow, 'at': at, 'by': who, 'request': reqId},
+      ];
+    }
+    for (final sp in spouseRemove) {
+      spouseUpdates[_digits(sp['cnic'])] = [
+        {'cnic': dashedNow, 'name': holderNow, 'at': at, 'by': who, 'request': reqId, 'removed': true},
+      ];
+    }
+    if (movedTo.isNotEmpty) {
+      for (final sp in FamilySpouse.spousesOf(oldCnic, index: FamilySpouse.buildIndex(pBox.toMap().entries))) {
+        final d = _digits(sp.cnic);
+        if (spouseUpdates.containsKey(d)) continue;
+        spouseUpdates[d] = [
+          {'cnic': PatientRecordRules.dashedCnic(oldCnic), 'at': at, 'by': who, 'request': reqId, 'removed': true},
+          {'cnic': dashedNow, 'name': holderNow, 'at': at, 'by': who, 'request': reqId},
+        ];
+      }
+    }
+    for (final u in spouseUpdates.entries) {
+      if (u.key.length != 13) continue;
+      final holders = membersOf(pBox.toMap().entries, u.key).entries.where((e) => !FamilyNameRules.isChild(e.value));
+      if (holders.isEmpty) continue; // not on this PC: found backwards from this family's record
+      final key = holders.first.key;
+      var rec = _plain(pBox.get(key));
+      rec.remove(aliasField);
+      for (final entry in u.value) {
+        rec = FamilySpouse.withEntry(rec, entry);
+      }
+      rec['updatedAt'] = at;
+      await LocalStorageService.updatePatientWithCnicMigration(
+        oldPatientId: (rec['patientId'] ?? key).toString(),
+        updatedPatient: rec,
+      );
+      done.add('${FamilyNameRules.nameOf(rec)}: spouse link updated');
+    }
+
     try {
       await LocalStorageService.recordPatientAuditLog(
         branchId: branchOf,
@@ -473,6 +618,37 @@ class FamilyFix {
       } catch (e, st) { logQuiet(e, st, 'family_fix#3'); }
     }
     return done;
+  }
+
+  /// The holder's spouse list after the request: what was stored, plus links added / removed.
+  static List<Map<String, dynamic>> _holderSpouses(
+    Map<String, dynamic>? stored,
+    List<Map<String, dynamic>> add,
+    List<Map<String, dynamic>> remove, {
+    required String who,
+    required String at,
+    required String reqId,
+  }) {
+    var rec = <String, dynamic>{...?stored};
+    void put(Map s, bool removed) {
+      if (_digits(s['cnic']).length != 13) return;
+      rec = FamilySpouse.withEntry(rec, {
+        'cnic': PatientRecordRules.dashedCnic(_digits(s['cnic'])),
+        'name': (s['name'] ?? '').toString().trim(),
+        'at': at,
+        'by': who,
+        'request': reqId,
+        if (removed) 'removed': true,
+      });
+    }
+
+    for (final s in add) {
+      put(s, false);
+    }
+    for (final s in remove) {
+      put(s, true);
+    }
+    return FamilySpouse.entriesOn(rec);
   }
 
   /// For tests: whether a box holds a record under [key].

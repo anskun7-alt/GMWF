@@ -1,5 +1,9 @@
 // lib/pages/dispensary/doctor/patient_queue.dart
 
+import 'package:gmwf/services/vitals/injection_admin.dart';
+import 'package:gmwf/services/branch_desk_settings.dart';
+import 'package:gmwf/pages/dispensary/widgets/syringe_link.dart';
+import 'package:gmwf/pages/dispensary/widgets/injection_admin_dialog.dart';
 import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/utils/dispose_after_close.dart';
 import 'package:gmwf/services/master_proforma_service.dart';
@@ -3030,11 +3034,17 @@ class _PatientQueueState extends State<PatientQueue> {
                         int rank(Map<String, dynamic> m) =>
                             (_isInventoryMed(m) ? 0 : 3) +
                             (_isInjectionOrDrip(m) ? 1 : (PatientFormHelper.isQuantityOnly(m) ? 2 : 0));
-                        final order = List<int>.generate(currentMeds.length, (i) => i)
+                        final sortedOrder = List<int>.generate(currentMeds.length, (i) => i)
                           ..sort((a, b) {
                             final r = rank(currentMeds[a]).compareTo(rank(currentMeds[b]));
                             return r != 0 ? r : a.compareTo(b);
                           });
+                        // Same as the doctor panel: a sub-injection sits right under its main one.
+                        final order = SyringeLink.withSubInjections(sortedOrder, currentMeds);
+                        final shownMeds = [for (final i in order) currentMeds[i]];
+                        final twice = InjectionAdmin.duplicateLines(currentMeds).toSet();
+                        final careOnHere = BranchDeskSettings.careDetailsOn(branchId,
+                            camp: patientCamp ?? '', session: (patient['session'] ?? '').toString());
                         final gc = context.comfort;
                         return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -3051,8 +3061,12 @@ class _PatientQueueState extends State<PatientQueue> {
                           final qtyOnly = isInj || PatientFormHelper.isQuantityOnly(med);
                           final timing = qtyOnly ? '' : (med['timing'] ?? '').toString().trim();
                           final meal = qtyOnly ? '' : (med['meal'] ?? med['instructions'] ?? '').toString().trim();
+                          final showAdmin = InjectionAdmin.takesAdmin(med) && (careOnHere || InjectionAdmin.has(med));
+                          final adminText = InjectionAdmin.lineIn(med, currentMeds);
+                          final syringeNo = InjectionAdmin.syringeGroups(currentMeds)[med];
+                          final isSubInj = InjectionAdmin.partnerOf(med, currentMeds) != null;
 
-                          return Column(
+                          return SyringeLink.line(context, SyringeLink.spans(shownMeds, pos, currentMeds), sub: isSubInj, Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               if (showGroupHeader)
@@ -3134,6 +3148,51 @@ class _PatientQueueState extends State<PatientQueue> {
                                                 [if (timing.isNotEmpty) timing, if (meal.isNotEmpty) meal].join(' · '),
                                                 style: TextStyle(fontSize: 11, color: muted),
                                               ),
+                                            // Same "how to give" as the doctor panel.
+                                            if (showAdmin)
+                                              InkWell(
+                                                onTap: () async {
+                                                  final r = await showInjectionAdminDialog(
+                                                    context,
+                                                    line: med,
+                                                    otherLines: [for (final o in currentMeds) if (!identical(o, med)) o],
+                                                  );
+                                                  if (r == null) return;
+                                                  setDialogState(() {
+                                                    if (r.isEmpty) {
+                                                      med.remove(InjectionAdmin.field);
+                                                    } else {
+                                                      med[InjectionAdmin.field] = r;
+                                                    }
+                                                  });
+                                                },
+                                                child: Padding(
+                                                  padding: const EdgeInsets.only(top: 2),
+                                                  child: Text(
+                                                    adminText.isEmpty ? 'How to give ›' : '$adminText ›',
+                                                    maxLines: 2,
+                                                    overflow: TextOverflow.ellipsis,
+                                                    style: TextStyle(
+                                                      fontSize: 11,
+                                                      fontWeight: FontWeight.w700,
+                                                      color: adminText.isEmpty ? context.comfort.warning : context.comfort.brand,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                            if (syringeNo != null)
+                                              Padding(
+                                                padding: const EdgeInsets.only(top: 3),
+                                                child: SyringeLink.tag(context, syringeNo, SyringeLink.tagText(med, currentMeds),
+                                                    onUnlink: () => setDialogState(() => SyringeLink.unlink(currentMeds, med))),
+                                              ),
+                                            if (twice.contains(InjectionAdmin.labelOf(med)))
+                                              Padding(
+                                                padding: const EdgeInsets.only(top: 3),
+                                                child: Text('Listed twice · remove one line',
+                                                    style: TextStyle(
+                                                        fontSize: 10.5, fontWeight: FontWeight.w800, color: context.comfort.danger)),
+                                              ),
                                           ],
                                         ),
                                       ),
@@ -3157,7 +3216,7 @@ class _PatientQueueState extends State<PatientQueue> {
                               ),
                               Divider(height: 1, color: borderColor.withValues(alpha: 0.6)),
                             ],
-                          );
+                          ));
                         }),
                         );
                       }),
@@ -3363,6 +3422,15 @@ class _PatientQueueState extends State<PatientQueue> {
                 icon: Icon(Icons.save, color: context.comfort.onBrand),
                 label: const Text('Update'),
                 onPressed: () async {
+                  // One line per medicine, as on the doctor panel.
+                  final twice = InjectionAdmin.duplicateLines(currentMeds);
+                  if (twice.isNotEmpty) {
+                    AppToast.show(
+                      message: '${twice.join(', ')} is listed twice. Remove one line (or change it) before saving.',
+                      kind: GToastKind.warning,
+                    );
+                    return;
+                  }
                   Navigator.pop(dialogContext);
                   await _savePrescriptionUpdate(
                     serial:        serial,

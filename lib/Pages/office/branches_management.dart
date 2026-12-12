@@ -1552,6 +1552,102 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
     ]);
   }
 
+  /// Sessions a camp (or the branch) of [branchId] runs, for the care-details grid.
+  List<String> _dispensarySessions(String branchId, String? camp) {
+    final s = CampSessionService.getAllowedSessions(branchId, department: 'dispensary', facilityId: camp);
+    return s.isEmpty ? const ['morning', 'evening'] : s;
+  }
+
+  static String _sessionLabel(String s) => s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
+
+  /// Switches care details for one camp + session and says what the desks will do.
+  Future<void> _setCareDetails(String branchId, bool on, {String? camp, required String session, required String place}) async {
+    await BranchDeskSettings.setCareDetails(branchId, on, camp: camp, session: session);
+    if (!mounted) return;
+    setState(() {});
+    _rev.value++;
+    AppToast.show(
+      message: on
+          ? '$place · ${_sessionLabel(session)}: sugar test type and injection details are now asked.'
+          : '$place · ${_sessionLabel(session)}: sugar test type and injection details are off.',
+      kind: GToastKind.success,
+    );
+  }
+
+  /// One switch per camp and session (user, 2026-12-12): sugar test type at reception and
+  /// how-to-give details of injections / drips (doctor fills, dispenser sees). Default on
+  /// only at Karachi › Haji Camp › evening.
+  Widget _careDetailsBox(String branchId, String branchName) {
+    final c = context.comfort;
+    final camps = [for (final p in StockPool.allFor(branchId)) if (p.camp != null) p.camp!];
+    final places = <(String?, String)>[
+      if (camps.isEmpty) (null, branchName) else for (final camp in camps) (camp, CampSessionService.getCampLabel(camp, branchId)),
+    ];
+    final canChange = _canSetMedicineRules;
+    final rule = BranchDeskSettings.explicitCareDetails(BranchDeskSettings.recordOf(branchId));
+
+    Widget placeRow(String? camp, String label) {
+      final sessions = _dispensarySessions(branchId, camp);
+      return Container(
+        margin: const EdgeInsets.only(top: Gsp.sp2),
+        padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),
+        decoration: BoxDecoration(borderRadius: OfficeErp.radius, border: Border.all(color: c.border)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            Icon(camp == null ? GIcons.branch : GIcons.location, size: 14, color: c.textSecondary),
+            const SizedBox(width: Gsp.sp1),
+            Expanded(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.body2Bold(c.textPrimary))),
+          ]),
+          const SizedBox(height: Gsp.sp1),
+          Wrap(spacing: Gsp.sp4, runSpacing: Gsp.sp1, children: [
+            for (final s in sessions)
+              Builder(builder: (_) {
+                final on = BranchDeskSettings.careDetailsValue(rule, branchId, camp, s);
+                final isDefault = rule == null ||
+                    ![BranchDeskSettings.placeKey(camp, s), BranchDeskSettings.campKey(camp), '@$s', BranchDeskSettings.allCamps]
+                        .any(rule.containsKey);
+                return Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(GIcons.time, size: 14, color: c.textMuted),
+                  const SizedBox(width: Gsp.sp1),
+                  Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                    Text(_sessionLabel(s), style: GText.body2(c.textPrimary)),
+                    Text(
+                      '${on ? 'On' : 'Off'}${isDefault ? ' (default)' : ''}',
+                      style: GText.caption(on ? c.success : c.textMuted),
+                    ),
+                  ]),
+                  const SizedBox(width: Gsp.sp1),
+                  Switch(
+                    value: on,
+                    onChanged: canChange ? (v) => _setCareDetails(branchId, v, camp: camp, session: s, place: label) : null,
+                  ),
+                ]);
+              }),
+          ]),
+        ]),
+      );
+    }
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text(
+        'On: reception picks the sugar test (Fasting / Random / 2 hours after a meal), the doctor sets how each '
+        'injection or drip is given (IM / IV, site, mixed with), and the dispenser sees it. '
+        'Off: the desks work as today.',
+        style: GText.caption(c.textSecondary),
+      ),
+      for (final (camp, label) in places) placeRow(camp, label),
+      if (!canChange)
+        Padding(
+          padding: const EdgeInsets.only(top: Gsp.sp2),
+          child: Row(children: [
+            Icon(GIcons.lock, size: 14, color: c.textMuted),
+            const SizedBox(width: Gsp.sp2),
+            Expanded(child: Text('Only HQ and the Chairman can change these.', style: GText.caption(c.textMuted))),
+          ]),
+        ),
+    ]);
+  }
+
   /// Opens "Proforma per branch" for every branch (by type, by medicine, requests…).
   void _openAllBranchMedicines() => _openBranchMedicines(null);
 
@@ -2379,6 +2475,15 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
               ]),
             ],
           ]),
+        ),
+
+        // ── Patient care details (per camp and session) ───────────────────────
+        BranchSectionCard(
+          icon: GIcons.sugar,
+          title: 'Sugar test and injection details',
+          subtitle: 'Per camp and session: what reception, the doctor and the dispenser fill in',
+          tone: c.info,
+          child: _careDetailsBox(branchId, branchName),
         ),
 
         // ── Camps ─────────────────────────────────────────────────────────────

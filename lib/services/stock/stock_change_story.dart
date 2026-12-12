@@ -177,6 +177,7 @@ class StockChangeStory {
       case StockMoveKind.dispense:
         return 'Given to a patient';
       case StockMoveKind.returned:
+        if (ref.startsWith('restored|')) return 'Old units brought back from a deleted batch (approved)';
         return 'Returned to the shelf';
       case StockMoveKind.count:
         if (ref.trim().toLowerCase().startsWith('expired:')) return 'Expired: written off the shelf';

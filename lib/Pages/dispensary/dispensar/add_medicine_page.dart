@@ -59,6 +59,7 @@ import 'package:gmwf/widgets/app_back_button.dart';
 import 'package:gmwf/widgets/blurred_dialog_observer.dart';
 import 'package:gmwf/widgets/erp/office_erp.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
+import 'package:gmwf/pages/dispensary/widgets/deleted_stock_prompt.dart';
 
 class AddMedicinePage extends StatefulWidget {
   final String branchId;
@@ -1337,9 +1338,15 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
             if (mounted) setState(() => _isSaving = false);
             return null;
           }
+          // A medicine deleted here before: old units back, or start anew (2026-12-12).
+          final asked = !mounted ? null : await DeletedStockPrompt.ask(context, pool, lines);
+          if (asked == null) {
+            if (mounted) setState(() => _isSaving = false);
+            return null;
+          }
           await StockAddApproval.sendRequest(
             pool: pool,
-            lines: lines,
+            lines: asked,
             branchId: activeBranch,
             month: _bookMonth,
             source: 'Add Medicine',

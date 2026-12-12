@@ -9,10 +9,12 @@ import '../../../services/local_storage_service.dart';
 import '../../../services/token_patient_rules.dart';
 import '../../../services/staff_patient_link_service.dart';
 import '../../../services/vitals_temp_unit.dart';
+import '../../../services/vitals/sugar_rules.dart';
 import '../../../realtime/realtime_manager.dart';
 import '../../../realtime/realtime_events.dart';
 import 'package:gmwf/design/design_system.dart';
 import 'doctor_right_panel.dart' show DoctorDeskDialog;
+import '../widgets/vitals_strip.dart';
 
 enum VitalStatus {
   normal,      // Safe: Green
@@ -222,7 +224,31 @@ class PatientInfo extends StatelessWidget {
     }
   }
 
-  static VitalEvaluation evaluateSugar(dynamic rawSugar, bool isDark, {GComfortColors? colors}) {
+  /// Sugar tile. With a test [type] (SugarRules: fbs / rbs / pp2 / hba1c, set at reception
+  /// where the care-details switch is on) the colour follows that test's ranges; without
+  /// one (older tokens) the random-test ranges, as before.
+  static VitalEvaluation evaluateSugar(dynamic rawSugar, bool isDark, {GComfortColors? colors, Object? type}) {
+    final t = SugarRules.normalize(type);
+    if (t != null) {
+      final c = _vitalColors(isDark, colors);
+      final s = (rawSugar ?? '').toString().trim();
+      final level = SugarRules.levelOf(s, t);
+      if (level == SugarLevel.unknown) {
+        return VitalEvaluation(displayValue: s.isEmpty ? 'N/A' : s, status: VitalStatus.neutral, color: c.textSecondary);
+      }
+      final unit = SugarRules.unitFor(t);
+      final display = s.contains('mg') || s.contains('%') ? s : '$s $unit';
+      return switch (level) {
+        SugarLevel.high => VitalEvaluation(displayValue: display, status: VitalStatus.critical, color: c.danger),
+        SugarLevel.low => VitalEvaluation(displayValue: display, status: VitalStatus.critical, color: c.danger, isLow: true),
+        SugarLevel.watch => VitalEvaluation(displayValue: display, status: VitalStatus.warning, color: c.warning),
+        _ => VitalEvaluation(displayValue: display, status: VitalStatus.normal, color: c.success),
+      };
+    }
+    return _evaluateSugarUntyped(rawSugar, isDark, colors: colors);
+  }
+
+  static VitalEvaluation _evaluateSugarUntyped(dynamic rawSugar, bool isDark, {GComfortColors? colors}) {
     final c = _vitalColors(isDark, colors);
     if (rawSugar == null) {
       return VitalEvaluation(
@@ -353,180 +379,6 @@ class PatientInfo extends StatelessWidget {
       displayValue: isMissing ? 'N/A' : s,
       status: VitalStatus.neutral,
       color: c.textPrimary,
-    );
-  }
-
-  Widget _buildVitalCell({
-    required Map<String, dynamic> vital,
-    required GComfortColors c,
-    required bool compact,
-  }) {
-    final label = vital['label'] as String;
-    final eval  = vital['eval'] as VitalEvaluation;
-    final icon  = vital['icon'] as IconData;
-    final sub   = vital['sub'] as String?;
-    final unit  = (vital['unit'] ?? '').toString();
-
-    final isWarn = eval.status == VitalStatus.warning;
-    final isCrit = eval.status == VitalStatus.critical;
-
-    final Color bgColor;
-    final Color borderColor;
-    final Color valueColor;
-    final String? statusTag;
-    final Color tagColor;
-
-    if (isCrit) {
-      bgColor = c.dangerBg;
-      borderColor = c.danger.withValues(alpha: 0.45);
-      valueColor = c.danger;
-      statusTag = eval.statusTag;
-      tagColor = c.danger;
-    } else if (isWarn) {
-      bgColor = c.warningBg;
-      borderColor = c.warning.withValues(alpha: 0.45);
-      valueColor = c.warning;
-      statusTag = eval.statusTag;
-      tagColor = c.warning;
-    } else if (eval.status == VitalStatus.normal) {
-      final Color accent = label == 'Sugar'
-          ? c.info
-          : (label == 'Blood'
-              ? c.danger
-              : (label == 'Weight' ? c.success : c.brand));
-      bgColor = Color.alphaBlend(accent.withValues(alpha: 0.08), c.surface);
-      borderColor = accent.withValues(alpha: 0.3);
-      valueColor = c.textPrimary;
-      statusTag = null;
-      tagColor = accent;
-    } else {
-      bgColor = c.surfaceSunken;
-      borderColor = c.border;
-      valueColor = c.textMuted;
-      statusTag = null;
-      tagColor = Colors.transparent;
-    }
-
-    final iconColor = isCrit || isWarn
-        ? tagColor
-        : (eval.status == VitalStatus.normal
-            ? tagColor
-            : (c.textSecondary));
-
-    // Strip unit from displayValue if we render unit separately for clean hierarchy
-    String mainVal = eval.displayValue;
-    if (unit.isNotEmpty && mainVal.endsWith(unit)) {
-      mainVal = mainVal.substring(0, mainVal.length - unit.length).trim();
-    }
-
-    return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: compact ? 8 : 10,
-        vertical: compact ? 7 : 8,
-      ),
-      decoration: BoxDecoration(
-        color: bgColor,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: eval.status == VitalStatus.neutral
-              ? borderColor.withValues(alpha: 0.55)
-              : borderColor,
-          width: (isCrit || isWarn) ? 1.2 : 1.0,
-        ),
-      ),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icon, size: compact ? 11 : 12, color: iconColor),
-              const SizedBox(width: 4),
-              Expanded(
-                child: Text(
-                  label.toUpperCase(),
-                  style: TextStyle(
-                    fontSize: compact ? 9.5 : 10,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.4,
-                    color: isCrit || isWarn
-                        ? tagColor
-                        : (c.textSecondary),
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              if (statusTag != null)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                  decoration: BoxDecoration(
-                    color: tagColor.withValues(alpha: 0.18),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(
-                    statusTag,
-                    style: TextStyle(
-                      fontSize: 8.5,
-                      fontWeight: FontWeight.w800,
-                      color: tagColor,
-                      letterSpacing: 0.4,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 5),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: AlignmentDirectional.centerStart,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
-                Text(
-                  eval.status == VitalStatus.neutral ? '—' : mainVal,
-                  style: TextStyle(
-                    fontSize: compact ? 14 : 16,
-                    fontWeight: FontWeight.w800,
-                    color: valueColor,
-                    letterSpacing: -0.2,
-                  ),
-                  maxLines: 1,
-                ),
-                if (eval.status != VitalStatus.neutral &&
-                    (unit.isNotEmpty || label == 'BP')) ...[
-                  const SizedBox(width: 4),
-                  Text(
-                    unit.isNotEmpty ? unit : 'mmHg',
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w500,
-                      color: isCrit || isWarn
-                          ? tagColor.withValues(alpha: 0.85)
-                          : c.textMuted,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          if (sub != null && sub.isNotEmpty) ...[
-            const SizedBox(height: 2),
-            Text(
-              sub,
-              style: TextStyle(
-                fontSize: 8.5,
-                fontWeight: FontWeight.w600,
-                color: c.textSecondary,
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ],
-        ],
-      ),
     );
   }
 
@@ -918,7 +770,12 @@ class PatientInfo extends StatelessWidget {
 
       final bpEval     = evaluateBp(vitals['bp'], isDark, colors: c);
       final tempEval   = evaluateTemp(vitals['temp'], isDark, colors: c);
-      final sugarEval  = evaluateSugar(vitals['sugar'], isDark, colors: c);
+      final sugarEval  = evaluateSugar(vitals['sugar'], isDark, colors: c, type: vitals['sugarType'] ?? recVitals['sugarType']);
+      final sugarType  = SugarRules.normalize(vitals['sugarType'] ?? recVitals['sugarType']);
+      final sugarTag   = [
+        if (sugarType != null) SugarRules.short(sugarType),
+        if (vitals['diabetic'] == true) 'Diabetic',
+      ].join(' · ');
       final weightEval = evaluateWeight(vitals['weight'], isDark, colors: c);
       final rawBgVal   = vitals['bloodGroup'] ?? patient['bloodGroup'];
       final effBgVal   = (rawBgVal == null || rawBgVal.toString().trim().isEmpty || rawBgVal.toString().trim().toUpperCase() == 'N/A')
@@ -950,8 +807,10 @@ class PatientInfo extends StatelessWidget {
           'flex': 10,
           'eval': sugarEval,
           'icon': Icons.water_drop_rounded,
-          'unit': 'mg/dL',
-          'sub': hasDocUpdate && recSugar != null && recSugar.toString() != vitals['sugar']?.toString() ? 'Rec: $recSugar' : null,
+          'unit': SugarRules.unitFor(sugarType),
+          'sub': hasDocUpdate && recSugar != null && recSugar.toString() != vitals['sugar']?.toString()
+              ? 'Rec: $recSugar'
+              : (sugarTag.isEmpty ? null : sugarTag),
         },
         {
           'label': 'Weight',
@@ -1262,40 +1121,20 @@ class PatientInfo extends StatelessWidget {
 
             const SizedBox(height: 10),
 
-            // ── 5 Individual Vitals Cards ─────────────────────────────────
-            isNarrow
-                ? Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: clinicalVitals.map((v) {
-                      return SizedBox(
-                        width: (constraints.maxWidth - 44) / 3,
-                        child: _buildVitalCell(
-                          vital: v,
-                          c: c,
-                          compact: true,
-                        ),
-                      );
-                    }).toList(),
-                  )
-                : IntrinsicHeight(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (int i = 0; i < clinicalVitals.length; i++) ...[
-                          if (i > 0) const SizedBox(width: 6),
-                          Expanded(
-                            flex: (clinicalVitals[i]['flex'] as int?) ?? 10,
-                            child: _buildVitalCell(
-                              vital: clinicalVitals[i],
-                              c: c,
-                              compact: compact,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
+            // Vitals: one slim strip (user, 2026-12-12; the same strip as the dispenser).
+            VitalsStrip(
+              dense: compact,
+              items: [
+                for (final v in clinicalVitals)
+                  VitalsStripItem(
+                    label: v['label'] as String,
+                    icon: v['icon'] as IconData,
+                    eval: v['eval'] as VitalEvaluation,
+                    unit: (v['unit'] ?? '').toString(),
+                    sub: v['sub'] as String?,
                   ),
+              ],
+            ),
 
             // ── Lab Result Banner (when available) ────────────────────────
             if (labSummaryText.isNotEmpty) ...[

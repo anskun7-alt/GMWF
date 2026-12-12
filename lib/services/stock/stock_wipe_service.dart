@@ -14,6 +14,7 @@ import 'dart:math';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
+import 'package:hive/hive.dart';
 
 import '../../realtime/realtime_manager.dart';
 import '../camp_session_service.dart';
@@ -271,6 +272,9 @@ class StockWipeService {
           onProgress?.call('✅ Permanently deleted $cloudDocsDeleted Firestore cloud document(s) & updated wipe marker.');
         }
       } catch (e) {
+        // The wipe record must reach the cloud, or PCs that read the cloud never get this wipe
+        // (Gujrat 1 Dec had none online, 2026-12-12). Kept on this PC and sent again later.
+        await keepMarkerForLater(pool, wipeId: wipeId, wipedAtMs: wipedAtMs);
         final msg = 'Firestore cloud delete failed: $e';
         errors.add(msg);
         debugPrint('[StockWipe] ❌ $msg');
@@ -317,6 +321,22 @@ class StockWipeService {
       cloudDocsDeleted: cloudDocsDeleted,
       errors: errors,
     );
+  }
+
+  /// Keeps a wipe record that could not be written, to send later (StockWipeMarkers.flush).
+  static Future<void> keepMarkerForLater(StockPool pool, {required String wipeId, required int wipedAtMs}) async {
+    try {
+      if (!Hive.isBoxOpen('app_settings')) return;
+      final box = Hive.box('app_settings');
+      final all = Map<String, dynamic>.from((box.get(StockWipeMarkers.pendingKey) as Map?) ?? const {});
+      all[pool.key] = {
+        'pool': pool.key,
+        'wipeId': wipeId,
+        'wipedAtMs': wipedAtMs,
+        'wipedBy': LocalStorageService.getActiveUsername(),
+      };
+      await box.put(StockWipeMarkers.pendingKey, all);
+    } catch (e, st) { logQuiet(e, st, 'stock_wipe_service#keep'); }
   }
 
   /// Returns every known stock pool across all branches and camps (local Hive + Firestore
@@ -562,5 +582,69 @@ class StockWipeService {
       errors?.add('LAN broadcast error: $e');
       onProgress?.call('⚠️ LAN broadcast note: $e');
     }
+  }
+}
+
+/// A wipe record (cloud `inventory_meta/wipe_<collection>`) that could not be written is kept
+/// on this PC and sent again on the next stock upload pass (2026-12-12). Only the record is
+/// re-sent: the cloud stock documents are never deleted again later (new stock may be there).
+class StockWipeMarkers {
+  StockWipeMarkers._();
+
+  static const String pendingKey = 'stock_wipe_markers_pending';
+
+  static Map<String, dynamic> pending() {
+    try {
+      if (!Hive.isBoxOpen('app_settings')) return const {};
+      final v = Hive.box('app_settings').get(StockWipeMarkers.pendingKey);
+      return v is Map ? Map<String, dynamic>.from(v) : const {};
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  /// Sends every kept wipe record; removes each one the cloud took. Never throws.
+  static Future<void> flush() async {
+    final all = pending();
+    if (all.isEmpty) return;
+    for (final e in all.entries) {
+      final v = e.value is Map ? Map<String, dynamic>.from(e.value as Map) : null;
+      final pool = v == null ? null : StockPool.fromKey((v['pool'] ?? '').toString());
+      if (pool == null) {
+        await _remove(e.key);
+        continue;
+      }
+      try {
+        await CloudDb.runWith(const CloudWriteContext(force: true), () async {
+          await CloudDb.instance.doc(StockCloud.wipeMetaPath(pool)).set({
+            'pool': pool.key,
+            'branch': pool.branch,
+            'cloudBranch': pool.cloudBranch,
+            'collection': pool.collection,
+            'wipeId': v!['wipeId'],
+            'wipedAtMs': v['wipedAtMs'],
+            'wipedAt': FieldValue.serverTimestamp(),
+            'wipedBy': v['wipedBy'] ?? '',
+            'sentLater': true,
+          });
+        });
+        await _remove(e.key);
+        try {
+          SyncLog.write('stock wipe record sent later pool=${pool.key} wipeId=${v!['wipeId']}');
+        } catch (e, st) { logQuiet(e, st, 'stock_wipe_service#marker1'); }
+      } catch (e, st) {
+        logQuiet(e, st, 'stock_wipe_service#marker2');
+        return; // try again next pass
+      }
+    }
+  }
+
+  static Future<void> _remove(String key) async {
+    try {
+      final box = Hive.box('app_settings');
+      final all = Map<String, dynamic>.from((box.get(StockWipeMarkers.pendingKey) as Map?) ?? const {});
+      all.remove(key);
+      await box.put(StockWipeMarkers.pendingKey, all);
+    } catch (e, st) { logQuiet(e, st, 'stock_wipe_service#marker3'); }
   }
 }

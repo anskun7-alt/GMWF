@@ -1,5 +1,6 @@
 // lib/pages/dispensary/receptionist/token_screen.dart
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/cloud/cloud_db.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf/services/cloud/lan_firestore_gate.dart';
@@ -19,6 +20,7 @@ import 'package:gmwf/services/patient_record_rules.dart';
 import 'package:gmwf/services/family_name_rules.dart';
 import 'package:gmwf/services/branch_desk_settings.dart';
 import 'package:gmwf/services/vitals_temp_unit.dart';
+import 'package:gmwf/services/vitals/sugar_rules.dart';
 import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:gmwf/services/camp_session_service.dart';
 import 'package:gmwf/services/network_health_service.dart';
@@ -32,6 +34,7 @@ import 'package:gmwf/services/cloud_messaging_service.dart';
 import 'package:gmwf/design/design_system.dart';
 import 'package:gmwf/utils/branch_labels.dart';
 import 'package:gmwf/services/family_fix.dart';
+import 'package:gmwf/services/family_spouse.dart';
 import 'package:gmwf/pages/dispensary/widgets/family_fix_dialog.dart';
 
 class TokenScreen extends StatefulWidget {
@@ -1148,7 +1151,226 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
       if (aChild != bChild) return aChild ? 1 : -1;
       return _getPatientDisplayName(a).toLowerCase().compareTo(_getPatientDisplayName(b).toLowerCase());
     });
-    return result;
+    // A linked husband / wife's family shows too (user, 2026-12-12): shown, never saved.
+    try {
+      return FamilySpouse.withSpouseFamilies(result);
+    } catch (e, st) {
+      logQuiet(e, st, 'token_screen#spouse');
+      return result;
+    }
+  }
+
+  // ── Reception family list (redesigned 2026-12-12) ──────────────────────────
+
+  /// One row's state for the list: label, colour and icon of today's token / limit.
+  ({String label, Color tone, IconData icon, bool blocked}) _rowStatus(Map<String, dynamic> p, GComfortColors c) {
+    final vitals = _getPatientTodayToken(p, isVitalsOnly: true);
+    final regular = _getPatientTodayToken(p, isVitalsOnly: false);
+    String no(Map? t) => '#${LocalStorageService.formatCanonicalSerialForDisplay(t?['serial']?.toString())}';
+    final both = _isVitalsTokenAllowed ? (vitals != null && regular != null) : regular != null;
+    if (both) {
+      return (
+        label: regular != null ? 'Token ${no(regular)} · ${(regular['status'] ?? 'waiting').toString()}' : 'Tokens done',
+        tone: c.danger,
+        icon: Icons.confirmation_number_rounded,
+        blocked: true,
+      );
+    }
+    if (regular != null) return (label: 'Token ${no(regular)}', tone: c.brand, icon: Icons.confirmation_number_rounded, blocked: false);
+    if (vitals != null && _isVitalsTokenAllowed) {
+      return (label: 'Vitals ${no(vitals)}', tone: c.info, icon: Icons.monitor_heart_rounded, blocked: false);
+    }
+    final restriction = LocalStorageService.isPatientBlockedByMedicine(widget.branchId, _getRestrictionId(p), p);
+    if (restriction != null) {
+      return (
+        label: 'Has medicine · ${restriction['remainingDays']} days left',
+        tone: c.warning,
+        icon: Icons.medication_rounded,
+        blocked: false,
+      );
+    }
+    return (label: 'Can get a token', tone: c.success, icon: Icons.check_circle_rounded, blocked: false);
+  }
+
+  Widget _familyListView(BuildContext context, bool isMobile) {
+    final c = context.comfort;
+    final own = _patientsList.where((p) => p[FamilySpouse.sharedViaField] == null).toList();
+    final spouseGroups = <String, List<Map<String, dynamic>>>{};
+    for (final p in _patientsList.where((p) => p[FamilySpouse.sharedViaField] != null)) {
+      (spouseGroups[p[FamilySpouse.sharedViaField].toString()] ??= []).add(p);
+    }
+    final first = own.isNotEmpty ? own.first : _patientsList.first;
+    final cnicInfo = _getDisplayCnicInfo(first);
+    final phones = <String>{
+      for (final p in _patientsList.where((p) => p[FamilySpouse.sharedViaField] == null)) _getPatientDisplayPhone(p),
+    }..removeWhere((x) => x.trim().isEmpty || x.trim() == '-');
+
+    Widget header() => Padding(
+          padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
+          child: Wrap(spacing: 10, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            Text(
+              _patientsList.length == 1 ? '1 person found' : '${_patientsList.length} people found',
+              style: TextStyle(color: c.textPrimary, fontSize: 13.5, fontWeight: FontWeight.w800),
+            ),
+            _listFact(c, Icons.badge_outlined, cnicInfo.cnic),
+            if (phones.isNotEmpty) _listFact(c, Icons.phone_outlined, phones.first),
+            if (spouseGroups.isNotEmpty) _listFact(c, Icons.link_rounded, 'Spouse linked', tone: c.brand),
+          ]),
+        );
+
+    Widget group(String? title, List<Map<String, dynamic>> people) {
+      final adults = people.where((p) => !LocalStorageService.isChildPatientRecord(p)).toList();
+      final kids = people.where(LocalStorageService.isChildPatientRecord).toList();
+      return Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        decoration: BoxDecoration(
+          color: c.surface,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: title == null ? c.border : c.brand.withValues(alpha: 0.35)),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (title != null)
+            Container(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+              decoration: BoxDecoration(
+                color: c.brandSoft,
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(11)),
+              ),
+              child: Row(children: [
+                Icon(Icons.link_rounded, size: 15, color: c.brand),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text("Spouse's family · $title",
+                      style: TextStyle(color: c.brand, fontSize: 12, fontWeight: FontWeight.w800)),
+                ),
+              ]),
+            ),
+          for (var i = 0; i < adults.length; i++) ...[
+            if (i > 0) Divider(height: 1, color: c.border),
+            _familyRow(c, adults[i], isMobile, child: false),
+          ],
+          for (var i = 0; i < kids.length; i++) ...[
+            if (adults.isNotEmpty || i > 0) Divider(height: 1, indent: 44, color: c.border),
+            _familyRow(c, kids[i], isMobile, child: true, last: i == kids.length - 1, treeLine: adults.isNotEmpty),
+          ],
+        ]),
+      );
+    }
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const SizedBox(height: 8),
+      header(),
+      if (own.isNotEmpty) group(null, own),
+      for (final g in spouseGroups.entries) group(g.key, g.value),
+      const SizedBox(height: 8),
+    ]);
+  }
+
+  Widget _listFact(GComfortColors c, IconData icon, String text, {Color? tone}) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: c.surfaceSunken,
+          borderRadius: BorderRadius.circular(7),
+          border: Border.all(color: c.border),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icon, size: 13, color: tone ?? c.textSecondary),
+          const SizedBox(width: 4),
+          Text(text, style: TextStyle(color: tone ?? c.textSecondary, fontSize: 11.5, fontWeight: FontWeight.w600)),
+        ]),
+      );
+
+  Widget _familyRow(GComfortColors c, Map<String, dynamic> p, bool isMobile,
+      {required bool child, bool last = false, bool treeLine = false}) {
+    final name = _getPatientDisplayName(p);
+    final tone = child ? c.info : c.brand;
+    final status = _rowStatus(p, c);
+    final rawAge = p['age'] ?? p['patientAge'];
+    final age = rawAge is num ? rawAge.toInt() : int.tryParse(rawAge?.toString() ?? '');
+    final gender = (p['gender'] ?? p['patientGender'] ?? '').toString().trim();
+    final blood = (p['bloodGroup'] ?? '').toString().trim().toUpperCase();
+    final guardian = child ? _resolveChildGuardianName(p) : null;
+    final facts = [
+      if (gender.isNotEmpty && gender.toLowerCase() != 'unknown' && gender.toLowerCase() != 'null') gender,
+      if (age != null && age > 0) '$age yrs',
+      if (blood.isNotEmpty && blood != 'N/A') 'Blood $blood',
+      if (child && guardian != null && guardian.isNotEmpty) 'Guardian: $guardian',
+    ];
+    final parts = name.trim().split(RegExp(r'\s+')).where((s) => s.isNotEmpty).toList();
+    final initials = parts.isEmpty
+        ? '?'
+        : (parts.first.characters.first + (parts.length > 1 ? parts.last.characters.first : '')).toUpperCase();
+
+    return InkWell(
+      onTap: () async => await _selectPatient(p),
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: isMobile ? 10 : 12, vertical: isMobile ? 8 : 10),
+        child: Row(children: [
+          // Tree line from the CNIC holder down to each child.
+          if (child && treeLine)
+            SizedBox(
+              width: 22,
+              height: 40,
+              child: CustomPaint(painter: _TreeLinePainter(color: c.borderStrong, last: last)),
+            ),
+          CircleAvatar(
+            radius: child ? 16 : 19,
+            backgroundColor: tone.withValues(alpha: 0.12),
+            child: Text(initials, style: TextStyle(color: tone, fontSize: child ? 11.5 : 13, fontWeight: FontWeight.w800)),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Flexible(
+                  child: Text(name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: c.textPrimary, fontSize: child ? 14 : 15, fontWeight: FontWeight.w700)),
+                ),
+                const SizedBox(width: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                  decoration: BoxDecoration(
+                    color: tone.withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(5),
+                  ),
+                  child: Text(child ? 'Child' : 'CNIC holder',
+                      style: TextStyle(color: tone, fontSize: 10, fontWeight: FontWeight.w700)),
+                ),
+              ]),
+              if (facts.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(facts.join(' · '),
+                      maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: c.textSecondary, fontSize: 12)),
+                ),
+              if (child && age != null && age >= 18 && age <= 120)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text('Saved as a child but $age: fix with Fix family',
+                      style: TextStyle(color: c.warning, fontSize: 11.5, fontWeight: FontWeight.w700)),
+                ),
+              const SizedBox(height: 4),
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(status.icon, size: 13, color: status.tone),
+                const SizedBox(width: 4),
+                Flexible(
+                  child: Text(status.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: status.tone, fontSize: 11.5, fontWeight: FontWeight.w700)),
+                ),
+              ]),
+            ]),
+          ),
+          const SizedBox(width: 8),
+          Text(status.blocked ? 'View' : 'Select',
+              style: TextStyle(color: status.blocked ? c.textSecondary : c.brand, fontSize: 12.5, fontWeight: FontWeight.w800)),
+          Icon(Icons.chevron_right_rounded, size: 20, color: status.blocked ? c.textSecondary : c.brand),
+        ]),
+      ),
+    );
   }
 
   /// Rebuilds a wiped patient record (blank name/CNIC/phone) from tokens and prescriptions,
@@ -1575,6 +1797,10 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
     required String temp,
     String tempUnit = VitalsTempUnit.celsius,
     required String sugar,
+    /// Sugar test type (SugarRules: fbs / rbs / pp2 / hba1c); null where not asked.
+    String? sugarType,
+    /// Known diabetic; null where not asked (the care-details switch is off).
+    bool? diabetic,
     required String weight,
     int suggestedDays = 1,
     bool isVitalsOnly = false,
@@ -1700,6 +1926,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
       }
 
       final hasVitals = bp.isNotEmpty || temp.isNotEmpty || weight.isNotEmpty || sugar.isNotEmpty;
+      final sugarTypeNorm = sugar.isNotEmpty ? SugarRules.normalize(sugarType) : null;
       final Map<String, dynamic>? vitals = hasVitals
           ? <String, dynamic>{
               'bp': bp.isNotEmpty ? bp : 'N/A',
@@ -1707,6 +1934,9 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
               'tempUnit': tempUnit,
               'weight': weight.isNotEmpty ? weight : 'N/A',
               'sugar': sugar.isNotEmpty ? sugar : 'N/A',
+              if (sugarTypeNorm != null) 'sugarType': sugarTypeNorm,
+              if (sugarTypeNorm != null) 'sugarUnit': SugarRules.unitFor(sugarTypeNorm),
+              if (diabetic == true) 'diabetic': true,
               'age':        tokenAge,
               'gender':     patient['gender']     ?? 'Unknown',
               'bloodGroup': patient['bloodGroup'] ?? 'N/A',
@@ -1716,6 +1946,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                 'tempUnit': tempUnit,
                 'weight': weight.isNotEmpty ? weight : 'N/A',
                 'sugar': sugar.isNotEmpty ? sugar : 'N/A',
+                if (sugarTypeNorm != null) 'sugarType': sugarTypeNorm,
                 'addedBy': widget.receptionistName,
                 'addedById': widget.receptionistId,
                 'addedAt': now.toIso8601String(),
@@ -1732,10 +1963,13 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                   'tempUnit': tempUnit,
                   'weight': weight.isNotEmpty ? weight : 'N/A',
                   if (sugar.isNotEmpty) 'sugar': sugar,
+                  if (sugarTypeNorm != null) 'sugarType': sugarTypeNorm,
                 }
               ],
             }
           : null;
+      // "Known diabetic" is pre-ticked at the next visit (this PC).
+      if (diabetic != null) unawaited(DiabeticMemory.remember(effectivePid, diabetic));
 
       String? resolvedGuardianName = patient['guardianName']?.toString().trim();
       if ((resolvedGuardianName == null || resolvedGuardianName.isEmpty) &&
@@ -2582,6 +2816,15 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
     if (dialogPatient == null) return;
     final hasVitalsToday = _hasVitalsTokenToday(dialogPatient);
     final hasRegularToday = _hasRegularTokenToday(dialogPatient);
+    // Sugar test type is asked only where the branch switch is on for this camp + session
+    // (default: Karachi › Haji Camp › evening). Same camp / session the token will get.
+    final shiftNow = CampSessionService.resolveShiftAndDateKey(CampSessionService.getAuthoritativeTime(), widget.branchId);
+    final campNow = _capturedDispensaryId ?? CampSessionService.getActiveCamp(widget.branchId);
+    final careOn = BranchDeskSettings.careDetailsOn(widget.branchId, camp: campNow, session: shiftNow.session);
+    if (careOn) await DiabeticMemory.ensureOpen();
+    if (!mounted) return;
+    final knownDiabetic = careOn &&
+        DiabeticMemory.isKnown(LocalStorageService.resolveIndividualPatientId(dialogPatient), dialogPatient);
 
     // Hybrid: open inside the token pane's own Navigator (receptionist_screen
     // `_tokenPane`), so the other panes stay visible (user, 2026-12-09).
@@ -2591,7 +2834,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
       final route = DialogRoute<void>(
         context: context,
         barrierDismissible: true,
-        barrierColor: Colors.black54,
+        barrierColor: widget.isCompactHybrid ? Colors.transparent : Colors.black54,
         barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
         themes: InheritedTheme.capture(from: context, to: navigator.context),
         builder: (_) => _VitalsInputDialog(
@@ -2601,11 +2844,15 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
           hasRegularToday: hasRegularToday,
           allowVitalsToken: _isVitalsTokenAllowed,
           userId: widget.receptionistId,
+          careDetails: careOn,
+          knownDiabetic: knownDiabetic,
           onSubmitted: ({
             required String bp,
             required String temp,
             required String tempUnit,
             required String sugar,
+            required String? sugarType,
+            required bool? diabetic,
             required String weight,
             required int suggestedDays,
             required bool isVitalsOnly,
@@ -2615,6 +2862,8 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
               temp: temp,
               tempUnit: tempUnit,
               sugar: sugar,
+              sugarType: sugarType,
+              diabetic: diabetic,
               weight: weight,
               suggestedDays: suggestedDays,
               isVitalsOnly: isVitalsOnly,
@@ -3185,272 +3434,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
 
                 if (_patientData == null && _patientsList.isNotEmpty) ...[
                   const SizedBox(height: 8),
-                  ..._patientsList.map((p) {
-                    final cnicInfo = _getDisplayCnicInfo(p);
-                    final isChildRec = LocalStorageService.isChildPatientRecord(p);
-                    final guardianName = isChildRec ? _resolveChildGuardianName(p) : null;
-                    final rawAge = p['age'];
-                    final ageVal = rawAge is num ? rawAge.toInt() : int.tryParse(rawAge?.toString() ?? '');
-                    final genderVal = p['gender']?.toString().trim() ?? '';
-                    final hasDemo = (ageVal != null && ageVal > 0) ||
-                        (genderVal.isNotEmpty && genderVal.toLowerCase() != 'unknown' && genderVal.toLowerCase() != 'null');
-                    final vitalsToken = _getPatientTodayToken(p, isVitalsOnly: true);
-                    final regularToken = _getPatientTodayToken(p, isVitalsOnly: false);
-                    final rId = _getRestrictionId(p);
-                    final restriction = LocalStorageService.isPatientBlockedByMedicine(widget.branchId, rId, p);
-
-                    final hasBoth = _isVitalsTokenAllowed ? (vitalsToken != null && regularToken != null) : (regularToken != null);
-                    final hasAny = _isVitalsTokenAllowed ? (vitalsToken != null || regularToken != null) : (regularToken != null);
-                    final isRestricted = restriction != null;
-
-                    Color cardBg;
-                    Color cardBorder;
-                    if (hasBoth) {
-                      cardBg = c.dangerBg;
-                      cardBorder = c.danger.withValues(alpha: 0.35);
-                    } else if (isRestricted && regularToken == null) {
-                      cardBg = c.warningBg;
-                      cardBorder = c.warning.withValues(alpha: 0.35);
-                    } else {
-                      cardBg = c.surfaceSunken;
-                      cardBorder = c.border;
-                    }
-
-                    return Card(
-                      elevation: 0,
-                      color: cardBg,
-                      margin: const EdgeInsets.symmetric(vertical: 4),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          side: BorderSide(color: cardBorder, width: hasBoth || isRestricted ? 1.4 : 1)),
-                      child: ListTile(
-                        dense: isMobile,
-                        contentPadding: EdgeInsets.symmetric(
-                            horizontal: isMobile ? 10 : 14,
-                            vertical:   isMobile ? 4  : 6),
-                        title: Row(
-                          children: [
-                            Expanded(
-                              child: Wrap(
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                spacing: 6,
-                                runSpacing: 4,
-                                children: [
-                                  Text(
-                                    _getPatientDisplayName(p),
-                                    style: TextStyle(
-                                        color: hasBoth ? c.danger : c.textPrimary,
-                                        fontWeight: FontWeight.w700,
-                                        fontSize: isMobile ? 15 : 15.5),
-                                  ),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-                                    decoration: BoxDecoration(
-                                      color: isChildRec ? c.infoBg : c.brandSoft,
-                                      borderRadius: BorderRadius.circular(5),
-                                      border: Border.all(
-                                        color: (isChildRec ? c.info : c.brand).withValues(alpha: 0.35),
-                                      ),
-                                    ),
-                                    child: Text(
-                                      isChildRec ? 'Child' : 'Adult',
-                                      style: TextStyle(
-                                        color: isChildRec ? c.info : c.brand,
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            if (hasBoth)
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                decoration: BoxDecoration(
-                                  color: c.danger,
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: Text(
-                                  _isVitalsTokenAllowed
-                                      ? '🎟️ Dual Tokens Done'
-                                      : (regularToken != null && regularToken['serial'] != null
-                                          ? '🎟️ #${LocalStorageService.formatCanonicalSerialForDisplay(regularToken['serial']?.toString())}'
-                                          : '🎟️ Token Issued'),
-                                  style: TextStyle(
-                                      color: c.onBrand,
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.bold),
-                                ),
-                              )
-                            else if (hasAny)
-                              Wrap(spacing: 4, runSpacing: 4, children: [
-                                if (vitalsToken != null && _isVitalsTokenAllowed)
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                    decoration: BoxDecoration(
-                                      color: c.info,
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: Text(
-                                      '🩺 Vitals: #${LocalStorageService.formatCanonicalSerialForDisplay(vitalsToken['serial']?.toString())}',
-                                      style: TextStyle(color: c.onBrand, fontSize: 10.5, fontWeight: FontWeight.bold),
-                                    ),
-                                  ),
-                                if (regularToken != null)
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                    decoration: BoxDecoration(
-                                      color: c.brand,
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: Text(
-                                      '🎟️ Regular: #${LocalStorageService.formatCanonicalSerialForDisplay(regularToken['serial']?.toString())}',
-                                      style: TextStyle(color: c.onBrand, fontSize: 10.5, fontWeight: FontWeight.bold),
-                                    ),
-                                  ),
-                              ])
-                            else if (isRestricted)
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                decoration: BoxDecoration(
-                                  color: c.warning,
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: Text(
-                                  '💊 ${restriction['remainingDays']}d Left',
-                                  style: TextStyle(
-                                      color: c.onBrand,
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.bold),
-                                ),
-                              )
-                            else
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                decoration: BoxDecoration(
-                                  color: c.successBg,
-                                  borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(color: c.success.withValues(alpha: 0.3)),
-                                ),
-                                child: Text(
-                                  'Available',
-                                  style: TextStyle(
-                                      color: c.success,
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700),
-                                ),
-                              ),
-                          ],
-                        ),
-                        subtitle: Padding(
-                          padding: const EdgeInsets.only(top: 4),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              if (isChildRec && guardianName != null && guardianName.isNotEmpty)
-                                Text('Guardian: $guardianName',
-                                    style: TextStyle(color: c.textSecondary, fontSize: 12, fontWeight: FontWeight.w600)),
-                              if (hasDemo || (p['bloodGroup'] != null && p['bloodGroup'].toString().trim().isNotEmpty && p['bloodGroup'].toString().trim().toUpperCase() != 'N/A'))
-                                Text(
-                                  [
-                                    if (genderVal.isNotEmpty && genderVal.toLowerCase() != 'unknown' && genderVal.toLowerCase() != 'null')
-                                      genderVal,
-                                    if (ageVal != null && ageVal > 0) '$ageVal yrs',
-                                    if (p['bloodGroup'] != null && p['bloodGroup'].toString().trim().isNotEmpty && p['bloodGroup'].toString().trim().toUpperCase() != 'N/A')
-                                      'Blood: ${p['bloodGroup'].toString().trim().toUpperCase()}',
-                                  ].join(' · '),
-                                  style: TextStyle(color: c.textMuted, fontSize: 11.5),
-                                ),
-                              Text('${cnicInfo.label}: ${cnicInfo.cnic}',
-                                  style: TextStyle(color: c.textSecondary, fontSize: 12)),
-                              Text('Phone: ${_getPatientDisplayPhone(p)}',
-                                  style: TextStyle(color: c.textSecondary, fontSize: 12)),
-                              if (vitalsToken != null && _isVitalsTokenAllowed)
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 2),
-                                  child: Row(children: [
-                                    Container(
-                                      width: 8, height: 8,
-                                      decoration: BoxDecoration(color: c.info, shape: BoxShape.circle),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Expanded(
-                                      child: Text(
-                                        'Vitals Inspection: #${LocalStorageService.formatCanonicalSerialForDisplay(vitalsToken['serial']?.toString())} (${(vitalsToken['status'] ?? 'waiting').toString().toUpperCase()})',
-                                        style: TextStyle(
-                                            color: c.info,
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w600),
-                                      ),
-                                    ),
-                                  ]),
-                                ),
-                              if (regularToken != null)
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 2),
-                                  child: Row(children: [
-                                    Container(
-                                      width: 8, height: 8,
-                                      decoration: BoxDecoration(color: c.brand, shape: BoxShape.circle),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Expanded(
-                                      child: Text(
-                                        'Regular Visit: #${LocalStorageService.formatCanonicalSerialForDisplay(regularToken['serial']?.toString())} (${(regularToken['status'] ?? 'waiting').toString().toUpperCase()})',
-                                        style: TextStyle(
-                                            color: c.brand,
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w600),
-                                      ),
-                                    ),
-                                  ]),
-                                ),
-                              if (!hasBoth && _isVitalsTokenAllowed) ...[
-                                if (vitalsToken == null && regularToken != null)
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 2),
-                                    child: Text(
-                                      '🩺 Vitals Inspection: 🟢 Available Today',
-                                      style: TextStyle(
-                                          color: c.info,
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w600),
-                                    ),
-                                  ),
-                                if (regularToken == null && vitalsToken != null)
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 2),
-                                    child: Text(
-                                      '🎟️ Regular Token: 🟢 Available Today',
-                                      style: TextStyle(
-                                          color: c.brand,
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w600),
-                                    ),
-                                  ),
-                              ],
-                            ],
-                          ),
-                        ),
-                        trailing: ElevatedButton(
-                          style: ElevatedButton.styleFrom(
-                              backgroundColor: hasBoth
-                                  ? c.danger
-                                  : (isRestricted && regularToken == null ? c.warning : c.brand),
-                              foregroundColor: c.onBrand,
-                              elevation: 0,
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 16, vertical: 10),
-                              minimumSize: const Size(80, 36),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
-                          onPressed: () async => await _selectPatient(p),
-                          child: Text(hasBoth ? 'View' : 'Select',
-                              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
-                        ),
-                      ),
-                    );
-                  }),
+                  _familyListView(context, isMobile),
                   const SizedBox(height: 16),
                 ] else if (_patientData != null) ...[
                   const SizedBox(height: 8),
@@ -3578,7 +3562,10 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                                     visualDensity: VisualDensity.compact,
                                   ),
                                   onPressed: () async {
-                                    final sent = await showFamilyFixDialog(context, cnic: fam, branchId: widget.branchId);
+                                    final sent = await showFamilyFixDialog(context,
+                                        cnic: fam,
+                                        branchId: widget.branchId,
+                                        seed: [_patientData!, ..._patientsList]);
                                     if (sent && mounted) setState(() {});
                                   },
                                   icon: Icon(issues.isEmpty ? Icons.family_restroom_rounded : Icons.report_problem_rounded, size: 18),
@@ -4013,6 +4000,32 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
   }
 }
 
+/// For layout tests only: the Enter Vitals window as the token screen builds it.
+@visibleForTesting
+Widget vitalsDialogForTest({
+  required Map<String, dynamic> patient,
+  bool inPane = false,
+  bool careDetails = false,
+}) =>
+    _VitalsInputDialog(
+      patientData: patient,
+      hasVitalsToday: false,
+      hasRegularToday: false,
+      inPane: inPane,
+      careDetails: careDetails,
+      onSubmitted: ({
+        required String bp,
+        required String temp,
+        required String tempUnit,
+        required String sugar,
+        required String? sugarType,
+        required bool? diabetic,
+        required String weight,
+        required int suggestedDays,
+        required bool isVitalsOnly,
+      }) {},
+    );
+
 class _VitalsInputDialog extends StatefulWidget {
   final Map<String, dynamic>? patientData;
   final bool hasVitalsToday;
@@ -4020,13 +4033,19 @@ class _VitalsInputDialog extends StatefulWidget {
   final bool allowVitalsToken;
   /// The receptionist: their °C / °F choice is remembered for them.
   final String? userId;
-  /// Shown inside the Hybrid token pane (smaller margins).
+  /// Shown inside the Hybrid Reception pane: fills the pane, patient in the header.
   final bool inPane;
+  /// Branch switch for this camp + session: ask the sugar test type and "Known diabetic".
+  final bool careDetails;
+  /// Pre-tick "Known diabetic" (remembered from an earlier visit on this PC).
+  final bool knownDiabetic;
   final void Function({
     required String bp,
     required String temp,
     required String tempUnit,
     required String sugar,
+    required String? sugarType,
+    required bool? diabetic,
     required String weight,
     required int suggestedDays,
     required bool isVitalsOnly,
@@ -4039,6 +4058,8 @@ class _VitalsInputDialog extends StatefulWidget {
     this.allowVitalsToken = true,
     this.userId,
     this.inPane = false,
+    this.careDetails = false,
+    this.knownDiabetic = false,
     required this.onSubmitted,
   });
 
@@ -4064,6 +4085,24 @@ class _VitalsInputDialogState extends State<_VitalsInputDialog> {
   String? _vitalsError; // shown inside the dialog (a SnackBar would appear behind it)
   /// 'C' / 'F'; starts at this receptionist's last choice (user, 2026-12-09).
   late String _tempUnit;
+  /// Sugar test type (SugarRules), shown only when [widget.careDetails]; default Random.
+  String _sugarType = SugarRules.rbs;
+  late bool _diabetic = widget.knownDiabetic;
+
+  /// Typing R / F / P (or H for HbA1c) in the sugar box picks the test instead of a letter.
+  TextInputFormatter get _sugarKeys => TextInputFormatter.withFunction((oldV, newV) {
+        final letters = newV.text.replaceAll(RegExp(r'[0-9.]'), '');
+        if (letters.isEmpty) return newV;
+        if (widget.careDetails) {
+          final t = SugarRules.typeForKey(letters[letters.length - 1]);
+          if (t != null && t != _sugarType) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) setState(() => _sugarType = t);
+            });
+          }
+        }
+        return oldV;
+      });
 
   void _setTempUnit(String unit) {
     if (unit == _tempUnit) return;
@@ -4162,6 +4201,138 @@ class _VitalsInputDialogState extends State<_VitalsInputDialog> {
     );
   }
 
+  /// Hybrid pane header: "Enter vitals" small, the patient's name + Adult / Child below
+  /// (the separate patient card is left out there to save height).
+  Widget _paneTitle(String name, bool isChild, String? guardian, Color textColor, Color labelColor) {
+    final c = context.comfort;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('Enter vitals', style: TextStyle(fontSize: 11.5, color: labelColor, fontWeight: FontWeight.w600)),
+        Row(children: [
+          Flexible(
+            child: Text(
+              name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: textColor),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+            decoration: BoxDecoration(
+              color: isChild ? c.infoBg : c.brandSoft,
+              borderRadius: BorderRadius.circular(5),
+              border: Border.all(color: (isChild ? c.info : c.brand).withValues(alpha: 0.35)),
+            ),
+            child: Text(
+              isChild ? 'Child' : 'Adult',
+              style: TextStyle(color: isChild ? c.info : c.brand, fontSize: 10, fontWeight: FontWeight.w700),
+            ),
+          ),
+          if (guardian != null) ...[
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                'Guardian: $guardian',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 11.5, color: labelColor),
+              ),
+            ),
+          ],
+        ]),
+      ],
+    );
+  }
+
+  /// Sugar box with the test type beside it (like °C / °F beside temperature), a live
+  /// "High for fasting" line and one "Known diabetic" chip. Only where the switch is on.
+  Widget _sugarWithTest(Color textColor, bool isDark) {
+    final c = context.comfort;
+    final isA1c = _sugarType == SugarRules.hba1c;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        Expanded(
+          child: TextField(
+            controller: sugarCtrl,
+            focusNode: sugarFocus,
+            textInputAction: TextInputAction.next,
+            onSubmitted: (_) => weightFocus.requestFocus(),
+            keyboardType: TextInputType.numberWithOptions(decimal: isA1c),
+            inputFormatters: [
+              _sugarKeys,
+              FilteringTextInputFormatter.allow(RegExp(isA1c ? r'[0-9.]' : r'[0-9]')),
+              LengthLimitingTextInputFormatter(isA1c ? 4 : 3),
+            ],
+            onChanged: (_) => setState(() {}),
+            style: TextStyle(color: textColor, fontSize: 14, fontWeight: FontWeight.w600),
+            decoration: _vitalsDecoration(
+              'Blood Sugar (${SugarRules.unitFor(_sugarType)})',
+              Icons.bloodtype,
+              isDark,
+              hint: 'Type R / F / P to pick the test',
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        GmwfSelect<String>(
+          label: 'Test',
+          showLabel: false,
+          height: 46,
+          menuWidth: 230,
+          icon: Icons.science_outlined,
+          value: _sugarType,
+          items: [
+            for (final t in SugarRules.types)
+              GmwfSelectItem(t, SugarRules.short(t), subtitle: SugarRules.plain(t)),
+          ],
+          onChanged: (t) {
+            setState(() => _sugarType = t);
+            sugarFocus.requestFocus();
+          },
+        ),
+      ]),
+      const SizedBox(height: 4),
+      Row(children: [
+        Builder(builder: (_) {
+          final text = sugarCtrl.text.trim();
+          final level = SugarRules.levelOf(text, _sugarType);
+          final color = switch (level) {
+            SugarLevel.high || SugarLevel.low => c.danger,
+            SugarLevel.watch => c.warning,
+            SugarLevel.normal => c.success,
+            SugarLevel.unknown => c.textMuted,
+          };
+          return Expanded(
+            child: Row(children: [
+              Icon(level == SugarLevel.unknown ? Icons.info_outline_rounded : Icons.circle, size: 10, color: color),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  level == SugarLevel.unknown ? SugarRules.plain(_sugarType) : SugarRules.hint(text, _sugarType),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11.5, color: color, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ]),
+          );
+        }),
+        FilterChip(
+          visualDensity: VisualDensity.compact,
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          selected: _diabetic,
+          showCheckmark: true,
+          label: Text('Known diabetic', style: TextStyle(fontSize: 11.5, color: textColor)),
+          onSelected: (v) => setState(() => _diabetic = v),
+        ),
+      ]),
+    ]);
+  }
+
   /// Enter outside a text field: the main issue button (regular token, else vitals token).
   void _submitPrimary() {
     if (!widget.hasRegularToday) {
@@ -4201,6 +4372,13 @@ class _VitalsInputDialogState extends State<_VitalsInputDialog> {
       }
     }
 
+    if (widget.careDetails && sugar.isNotEmpty && !SugarRules.isPlausible(sugar, _sugarType)) {
+      setState(() => _vitalsError = _sugarType == SugarRules.hba1c
+          ? 'HbA1c is a percentage (for example 6.5). Please check the figure.'
+          : 'Sugar $sugar mg/dL looks wrong (20–900). Please check the figure.');
+      return;
+    }
+
     final bpString = (systolic.isNotEmpty && diastolic.isNotEmpty)
         ? '$systolic/$diastolic'
         : (systolic.isNotEmpty ? systolic : '');
@@ -4220,6 +4398,8 @@ class _VitalsInputDialogState extends State<_VitalsInputDialog> {
       temp: temp,
       tempUnit: _tempUnit,
       sugar: sugar,
+      sugarType: widget.careDetails ? _sugarType : null,
+      diabetic: widget.careDetails ? _diabetic : null,
       weight: weight,
       suggestedDays: suggestedDays,
       isVitalsOnly: isVitalsOnly,
@@ -4235,6 +4415,7 @@ class _VitalsInputDialogState extends State<_VitalsInputDialog> {
     final sectionBorder = c.border;
     final textColor = c.textPrimary;
     final labelColor = c.textSecondary;
+    final pane = widget.inPane;
 
     final canonicalName = LocalStorageService.resolveCanonicalPatientName(widget.patientData);
     final patientName = canonicalName.isNotEmpty ? canonicalName : 'Name not recorded';
@@ -4255,22 +4436,30 @@ class _VitalsInputDialogState extends State<_VitalsInputDialog> {
         const SingleActivator(LogicalKeyboardKey.enter): _onEnter,
         const SingleActivator(LogicalKeyboardKey.numpadEnter): _onEnter,
       },
+      // Hybrid desk (user, 2026-12-12): inside the Reception pane the vitals form IS the pane:
+      // no grey backdrop, no card inside the pane, patient in the header, close button there.
       child: Dialog(
       backgroundColor: dialogBg,
-      insetPadding: widget.inPane
-          ? const EdgeInsets.all(8)
+      elevation: pane ? 0 : null,
+      shape: pane ? const RoundedRectangleBorder() : null,
+      insetPadding: pane
+          ? EdgeInsets.zero
           : const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
         // 560 wide so Cancel + both issue buttons fit on one line on a desk.
-        constraints: const BoxConstraints(maxWidth: 560, maxHeight: 860),
+        constraints: pane
+            ? const BoxConstraints.expand()
+            : const BoxConstraints(maxWidth: 560, maxHeight: 860),
         child: Column(
-          mainAxisSize: MainAxisSize.min,
+          mainAxisSize: pane ? MainAxisSize.max : MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             // Header
             Container(
-              padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 20, 14),
+              padding: pane
+                  ? const EdgeInsetsDirectional.fromSTEB(14, 8, 6, 8)
+                  : const EdgeInsetsDirectional.fromSTEB(20, 16, 20, 14),
               decoration: BoxDecoration(
                 border: Border(bottom: BorderSide(color: sectionBorder)),
               ),
@@ -4287,24 +4476,39 @@ class _VitalsInputDialogState extends State<_VitalsInputDialog> {
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: Text(
-                    'Enter Vitals',
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: textColor,
-                    ),
-                  ),
+                  child: pane
+                      ? _paneTitle(patientName, isChildPatient, guardianLabel, textColor, labelColor)
+                      : Text(
+                          'Enter Vitals',
+                          style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: textColor,
+                          ),
+                        ),
                 ),
+                if (pane)
+                  TextButton.icon(
+                    onPressed: () {
+                      if (Navigator.of(context).canPop()) Navigator.of(context).pop();
+                    },
+                    icon: const Icon(Icons.close_rounded, size: 18),
+                    label: const Text('Close'),
+                    style: TextButton.styleFrom(foregroundColor: labelColor),
+                  ),
               ]),
             ),
             // Body
             Flexible(
+              fit: pane ? FlexFit.tight : FlexFit.loose,
               child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+                padding: pane
+                    ? const EdgeInsets.fromLTRB(14, 12, 14, 12)
+                    : const EdgeInsets.fromLTRB(20, 16, 20, 16),
                 child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (!pane) ...[
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
@@ -4374,6 +4578,7 @@ class _VitalsInputDialogState extends State<_VitalsInputDialog> {
                 ),
               ),
               const SizedBox(height: 16),
+              ],
               Text(
                 'Blood Pressure (mmHg) *',
                 style: TextStyle(
@@ -4430,7 +4635,7 @@ class _VitalsInputDialogState extends State<_VitalsInputDialog> {
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
+              SizedBox(height: pane ? 8 : 12),
               // °C / °F beside the box; the choice is this receptionist's default
               // from now on, and the doctor sees the value in this unit.
               Row(
@@ -4465,8 +4670,8 @@ class _VitalsInputDialogState extends State<_VitalsInputDialog> {
                     icon: Icons.straighten_rounded,
                     value: _tempUnit,
                     items: const [
-                      GmwfSelectItem(VitalsTempUnit.celsius, '°C  Celsius'),
-                      GmwfSelectItem(VitalsTempUnit.fahrenheit, '°F  Fahrenheit'),
+                      GmwfSelectItem(VitalsTempUnit.celsius, '°C', subtitle: 'Celsius'),
+                      GmwfSelectItem(VitalsTempUnit.fahrenheit, '°F', subtitle: 'Fahrenheit'),
                     ],
                     onChanged: (u) {
                       _setTempUnit(u);
@@ -4475,84 +4680,100 @@ class _VitalsInputDialogState extends State<_VitalsInputDialog> {
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: sugarCtrl,
-                focusNode: sugarFocus,
-                maxLength: 3,
-                textInputAction: TextInputAction.next,
-                onSubmitted: (_) => weightFocus.requestFocus(),
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                style: TextStyle(color: textColor, fontSize: 14, fontWeight: FontWeight.w600),
-                decoration: _vitalsDecoration('Blood Sugar (mg/dL)', Icons.bloodtype, isDark),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: weightCtrl,
-                focusNode: weightFocus,
-                maxLength: 3,
-                textInputAction: TextInputAction.done,
-                onSubmitted: (_) => _submitPrimary(),
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                style: TextStyle(color: textColor, fontSize: 14, fontWeight: FontWeight.w600),
-                decoration: _vitalsDecoration('Weight (kg) (Optional)', Icons.monitor_weight, isDark),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                'Days Suggestion (asked by patient):',
-                style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.bold,
-                    color: labelColor),
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [1, 2, 3].map((d) {
-                  final isSelected = suggestedDays == d;
-                  final itemBg = isSelected ? context.comfort.brand : sectionBg;
-                  final itemBorder = isSelected ? context.comfort.brand : sectionBorder;
-
-                  return Expanded(
-                    child: Padding(
-                      padding: EdgeInsetsDirectional.only(end: d < 3 ? 8 : 0),
-                      child: InkWell(
-                        onTap: () => setState(() => suggestedDays = d),
-                        borderRadius: BorderRadius.circular(10),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 10),
-                          decoration: BoxDecoration(
-                            color: itemBg,
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(
-                              color: itemBorder,
-                              width: 1.5,
-                            ),
-                          ),
-                          child: Center(
-                            child: Text(
-                              '$d Day${d > 1 ? 's' : ''}',
-                              style: TextStyle(
-                                color: isSelected ? c.onBrand : textColor,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 13,
+              SizedBox(height: pane ? 8 : 12),
+              if (!widget.careDetails)
+                TextField(
+                  controller: sugarCtrl,
+                  focusNode: sugarFocus,
+                  maxLength: 3,
+                  textInputAction: TextInputAction.next,
+                  onSubmitted: (_) => weightFocus.requestFocus(),
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  style: TextStyle(color: textColor, fontSize: 14, fontWeight: FontWeight.w600),
+                  decoration: _vitalsDecoration('Blood Sugar (mg/dL)', Icons.bloodtype, isDark),
+                )
+              else
+                _sugarWithTest(textColor, isDark),
+              SizedBox(height: pane ? 8 : 12),
+              // Weight and the days asked for share one line when there is room.
+              LayoutBuilder(builder: (context, box) {
+                final weightField = TextField(
+                  controller: weightCtrl,
+                  focusNode: weightFocus,
+                  maxLength: 3,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: (_) => _submitPrimary(),
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  style: TextStyle(color: textColor, fontSize: 14, fontWeight: FontWeight.w600),
+                  decoration: _vitalsDecoration('Weight (kg) (Optional)', Icons.monitor_weight, isDark),
+                );
+                final days = Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Days the patient asks for',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: labelColor),
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [1, 2, 3].map((d) {
+                        final isSelected = suggestedDays == d;
+                        return Expanded(
+                          child: Padding(
+                            padding: EdgeInsetsDirectional.only(end: d < 3 ? 8 : 0),
+                            child: InkWell(
+                              onTap: () => setState(() => suggestedDays = d),
+                              borderRadius: BorderRadius.circular(10),
+                              child: Container(
+                                height: 40,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: isSelected ? c.brand : sectionBg,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(color: isSelected ? c.brand : sectionBorder, width: 1.5),
+                                ),
+                                child: Text(
+                                  '$d Day${d > 1 ? 's' : ''}',
+                                  style: TextStyle(
+                                    color: isSelected ? c.onBrand : textColor,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 13,
+                                  ),
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                      ),
+                        );
+                      }).toList(),
                     ),
+                  ],
+                );
+                if (box.maxWidth < 460) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [weightField, SizedBox(height: pane ? 8 : 12), days],
                   );
-                }).toList(),
-              ),
+                }
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Expanded(child: weightField),
+                    const SizedBox(width: 12),
+                    Expanded(child: days),
+                  ],
+                );
+              }),
             ],
           ),
               ),
             ),
             // Footer
             Container(
-              padding: const EdgeInsets.all(16),
+              padding: EdgeInsets.all(pane ? 12 : 16),
               decoration: BoxDecoration(
                 color: sectionBg,
                 border: Border(top: BorderSide(color: sectionBorder)),
@@ -4701,4 +4922,25 @@ class _VitalsInputDialogState extends State<_VitalsInputDialog> {
     ),
     );
   }
+}
+/// The line joining a CNIC holder to each child in the reception list.
+class _TreeLinePainter extends CustomPainter {
+  _TreeLinePainter({required this.color, required this.last});
+  final Color color;
+  final bool last;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 1.4
+      ..style = PaintingStyle.stroke;
+    final x = size.width * 0.35;
+    final mid = size.height / 2;
+    canvas.drawLine(Offset(x, -10), Offset(x, last ? mid : size.height + 10), paint);
+    canvas.drawLine(Offset(x, mid), Offset(size.width, mid), paint);
+  }
+
+  @override
+  bool shouldRepaint(_TreeLinePainter old) => old.color != color || old.last != last;
 }

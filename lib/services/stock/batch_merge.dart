@@ -27,6 +27,7 @@ import '../local_storage_service.dart';
 import '../sync_service.dart';
 import 'expiry_format.dart';
 import 'stock_actions.dart';
+import 'stock_delete_archive.dart';
 import 'stock_log.dart';
 import 'stock_pool.dart';
 
@@ -241,6 +242,8 @@ class BatchMerge {
     required Map batch,
     required String reason,
     String? branchId,
+    // What happened to the units left ({fate, note}), 2026-12-12; null = none left / not said.
+    Map<String, dynamic>? fate,
   }) async {
     final why = reason.trim();
     if (why.isEmpty) throw 'Write the reason first.';
@@ -254,12 +257,14 @@ class BatchMerge {
       ..._item(batch, pool, 'goes')..remove('mergeRole'),
       'reason': why,
       'campName': campLabel,
+      if (fate != null) StockDeleteArchive.fateField: fate,
     };
     final requestId = 'req_del_${me.uid}_${DateTime.now().millisecondsSinceEpoch}';
     final reqMap = <String, dynamic>{
       'id': requestId,
       'requestId': requestId,
       'requestType': 'delete_medicine',
+      if (fate != null) StockDeleteArchive.fateField: fate,
       'requestedBy': me.uid,
       'requestedByName': me.name,
       'requesterName': me.name,

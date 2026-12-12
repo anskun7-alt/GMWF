@@ -34,6 +34,10 @@ import 'package:gmwf/utils/branch_labels.dart';
 import 'package:gmwf/pages/dispensary/dispensar/patient_form_helper.dart';
 import '../widgets/medicine_icon_badge.dart';
 import '../widgets/doctor_medicine_fields.dart';
+import '../widgets/injection_admin_dialog.dart';
+import '../widgets/syringe_link.dart';
+import 'package:gmwf/services/branch_desk_settings.dart';
+import 'package:gmwf/services/vitals/injection_admin.dart';
 
 class DoctorRightPanel extends StatefulWidget {
   final String branchId;
@@ -164,9 +168,82 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
   // ── Rule: if any injection is prescribed, only 1 day is allowed ───────────
   bool get _hasInjection => widget.prescriptions.any(_isInjectionOrDrip);
 
+  // ── How to give (injections / drips), only where the care-details switch is on ──
+  // (plan docs/VITALS_SUGAR_AND_INJECTION_DETAILS_PLAN_2026-12-11.md §3, §7, §8, §10)
+
+  /// The switch for the patient's own camp + session (the token's, not the clock's).
+  bool get _careOn {
+    final p = widget.selectedPatientData;
+    if (p == null) return false;
+    final camp = (p['campId'] ?? p['dispensaryId'] ?? '').toString();
+    final session = (p['session'] ?? '').toString();
+    return BranchDeskSettings.careDetailsOn(widget.branchId, camp: camp, session: session);
+  }
+
+  int? get _patientAgeYears {
+    final p = widget.selectedPatientData;
+    final v = p?['age'] ?? p?['patientAge'] ?? (p?['vitals'] is Map ? (p!['vitals'] as Map)['age'] : null);
+    final n = v is num ? v.toInt() : int.tryParse((v ?? '').toString().replaceAll(RegExp(r'[^0-9]'), ''));
+    return (n == null || n <= 0 || n > 120) ? null : n;
+  }
+
+  bool get _patientIsChild {
+    final age = _patientAgeYears;
+    final p = widget.selectedPatientData;
+    return (age != null && age < 12) || p?['isAdult'] == false && (age == null || age < 12);
+  }
+
+  /// Lines already given a pre-fill try (so a cleared choice is not filled again).
+  final Expando<bool> _adminPrefillTried = Expando<bool>('adminPrefill');
+
+  /// Why a line's details were pre-filled ("Your usual (3 of last 5)"), shown as a tooltip.
+  final Expando<String> _adminPrefillWhy = Expando<String>('adminPrefillWhy');
+
+  /// Pre-fills an injection / drip with the doctor's usual way, once per line.
+  void _maybePrefillAdmin(Map<String, dynamic> m) {
+    if (_adminPrefillTried[m] == true) return;
+    _adminPrefillTried[m] = true;
+    if (InjectionAdmin.has(m)) return;
+    final key = DoctorChoiceMemory.medicineKey(m, child: _patientIsChild);
+    final u = DoctorChoiceMemory.usual(widget.doctorId, key);
+    if (u == null) return;
+    m[InjectionAdmin.field] = u.admin;
+    _adminPrefillWhy[m] = u.own ? 'Your usual (${u.times} of last ${u.of})' : 'Usual on this desk (${u.times} times)';
+  }
+
+  Future<void> _editAdmin(Map<String, dynamic> m) async {
+    final result = await showInjectionAdminDialog(
+      context,
+      line: m,
+      otherLines: [for (final o in widget.prescriptions) if (!identical(o, m)) o],
+      ageYears: _patientAgeYears,
+    );
+    if (result == null || !mounted) return;
+    setState(() {
+      if (result.isEmpty) {
+        m.remove(InjectionAdmin.field);
+      } else {
+        m[InjectionAdmin.field] = result;
+      }
+      _adminPrefillWhy[m] = null;
+    });
+    if (result.isNotEmpty) {
+      final warned = InjectionAdmin.warnings(m, result, ageYears: _patientAgeYears).isNotEmpty;
+      unawaited(DoctorChoiceMemory.learn(
+        widget.doctorId,
+        DoctorChoiceMemory.medicineKey(m, child: _patientIsChild),
+        result,
+        warned: warned,
+      ));
+    }
+  }
+
   @override
   void initState() {
     super.initState();
+    DoctorChoiceMemory.ensureOpen().then((_) {
+      if (mounted) setState(() {});
+    });
     _loadInventory();
     // HQ shows / hides a medicine for this branch: the list follows at once.
     ProformaBranchAccess.revision.addListener(_debouncedStockBoxReload);
@@ -2145,6 +2222,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                   widget.prescriptions[idx] = newMed;
                 } else {
                   final fIdx = widget.prescriptions.indexWhere((m) {
+                    if (InjectionAdmin.sameMedicine(m, newMed)) return true;
                     if (m['inventoryId'] != null && newMed['inventoryId'] != null) {
                       return m['inventoryId'].toString() == newMed['inventoryId'].toString();
                     }
@@ -2169,6 +2247,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                 }
               } else {
                 final matchIdx = widget.prescriptions.indexWhere((m) {
+                  if (InjectionAdmin.sameMedicine(m, newMed)) return true;
                   final invIdStr = inv?['id']?.toString().trim();
                   final mInvIdStr = m['inventoryId']?.toString().trim();
                   if (invIdStr != null && invIdStr.isNotEmpty && invIdStr != 'unknown' &&
@@ -2633,6 +2712,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
 
     const baseDoses = ['1+1+1', '1+0+1', '1+0+0', '0+0+1', '0+1+0', '1+1+0'];
     const baseWhens = ['After meal', 'Before meal', 'Empty stomach', 'During meal', 'Before sleep', 'Any time'];
+    final careOn = _careOn;
 
     Widget pillDropdown({
       required String value,
@@ -2682,6 +2762,13 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
         final r = medGroupRank(meds[a]).compareTo(medGroupRank(meds[b]));
         return r != 0 ? r : a.compareTo(b);
       });
+    // An injection drawn into another one's syringe sits right under it, as a sub-injection
+    // (user, 2026-12-12).
+    final reordered = SyringeLink.withSubInjections(List<int>.of(groupOrder), meds);
+    groupOrder
+      ..clear()
+      ..addAll(reordered);
+    final twiceNames = InjectionAdmin.duplicateLines(meds).toSet();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2747,8 +2834,67 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
           final qty = (m['quantity'] is num)
               ? (m['quantity'] as num).toInt()
               : (int.tryParse(m['quantity']?.toString() ?? '1') ?? 1);
+          // How to give: injections / drips where the switch is on (or already set).
+          final takesAdmin = InjectionAdmin.takesAdmin(m);
+          if (takesAdmin && careOn) _maybePrefillAdmin(m);
+          final showAdmin = takesAdmin && (careOn || InjectionAdmin.has(m));
+          // Mixed into another injection's syringe: route / site come from that one.
+          final adminLines = widget.prescriptions;
+          final admin = InjectionAdmin.effectiveOf(m, adminLines);
+          final adminPartner = InjectionAdmin.partnerOf(m, adminLines);
+          final adminMixedIn = InjectionAdmin.mixedInto(m, adminLines);
+          final syringeNo = InjectionAdmin.syringeGroups(adminLines)[m];
+          // The injection the other one is drawn into, with no route yet: the route set here is for both.
+          final routeForBoth = adminMixedIn.isNotEmpty && InjectionAdmin.routeText(admin).isEmpty;
+          final adminRoute = adminPartner == null
+              ? InjectionAdmin.routeText(admin)
+              : ['One syringe', InjectionAdmin.routeText(admin)].where((s) => s.isNotEmpty).join(' · ');
+          final adminExtra = [
+            InjectionAdmin.extraText(admin),
+            for (final o in adminMixedIn) '+ $o',
+          ].where((s) => s.isNotEmpty).join(' · ');
+          final adminWhy = _adminPrefillWhy[m];
+          // The "check the safe-mix list" note is shown in the window, not as an amber border.
+          final adminWarn = admin.isNotEmpty &&
+              InjectionAdmin.warnings(m, admin, ageYears: _patientAgeYears)
+                  .any((w) => !w.startsWith('Two medicines'));
+          Widget adminPill(String text, String empty) => Tooltip(
+                message: adminWhy ?? (adminWarn ? 'Check: tap to see the warning' : 'How to give: tap to set'),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(7),
+                  onTap: () => _editAdmin(m),
+                  child: Container(
+                    height: 30,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    decoration: BoxDecoration(
+                      color: tc.surfaceSunken,
+                      borderRadius: BorderRadius.circular(7),
+                      border: Border.all(color: (adminWarn || routeForBoth) ? tc.warning : borderColor),
+                    ),
+                    child: Row(children: [
+                      if (adminWhy != null) ...[
+                        Icon(Icons.circle, size: 6, color: tc.info),
+                        const SizedBox(width: 4),
+                      ],
+                      Expanded(
+                        child: Text(
+                          text.isEmpty ? empty : text,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: text.isEmpty ? muted : tc.textPrimary,
+                          ),
+                        ),
+                      ),
+                      Icon(Icons.keyboard_arrow_down_rounded, size: 15, color: muted),
+                    ]),
+                  ),
+                ),
+              );
 
-          return Column(
+          final rowWidget = Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (showGroupHeader)
@@ -2833,12 +2979,40 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                   const SizedBox(height: 1),
                                   Text(
                                     compact
-                                        ? (isInj ? '$type · Qty $qty' : '$type · $timing · $meal')
+                                        ? (isInj
+                                            ? [type, if (showAdmin) adminRoute, if (showAdmin) adminExtra, 'Qty $qty']
+                                                .where((s) => s.isNotEmpty)
+                                                .join(' · ')
+                                            : '$type · $timing · $meal')
                                         : type,
                                     style: TextStyle(fontSize: 10.5, color: muted),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                   ),
+                                  if (twiceNames.contains(InjectionAdmin.labelOf(m)))
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 3),
+                                      child: Text('Listed twice · remove one line',
+                                          style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: tc.danger)),
+                                    ),
+                                  // Two injections in one syringe: the same "Syringe n" tag on both rows.
+                                  if (syringeNo != null)
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 3),
+                                      child: SyringeLink.tag(context, syringeNo, SyringeLink.tagText(m, adminLines),
+                                          onUnlink: () => setState(() => SyringeLink.unlink(widget.prescriptions, m))),
+                                    ),
+                                  if (compact && showAdmin)
+                                    GestureDetector(
+                                      onTap: () => _editAdmin(m),
+                                      child: Padding(
+                                        padding: const EdgeInsets.only(top: 2),
+                                        child: Text(
+                                          admin.isEmpty ? 'How to give ›' : 'Change how to give ›',
+                                          style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: tc.brand),
+                                        ),
+                                      ),
+                                    ),
                                 ],
                               ),
                             ),
@@ -2849,10 +3023,12 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
 
                     if (!compact) ...[
                       const SizedBox(width: 8),
-                      // Dose Dropdown (disabled for injections)
+                      // Dose Dropdown (disabled for injections; "how to give" where the switch is on)
                       Expanded(
                         flex: 22,
-                        child: isInj
+                        child: showAdmin
+                            ? adminPill(adminRoute, routeForBoth ? 'Route for both' : 'How to give')
+                            : isInj
                             ? Text(
                                 '—',
                                 style: TextStyle(
@@ -2880,10 +3056,12 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                               ),
                       ),
                       const SizedBox(width: 8),
-                      // When Dropdown (disabled for injections)
+                      // When Dropdown (disabled for injections; mix / rate where the switch is on)
                       Expanded(
                         flex: 24,
-                        child: isInj
+                        child: showAdmin
+                            ? adminPill(adminExtra, InjectionAdmin.kindOf(m) == AdminKind.drip ? 'Rate' : 'Mix with')
+                            : isInj
                             ? Text(
                                 '—',
                                 style: TextStyle(
@@ -2951,6 +3129,8 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
               Divider(height: 1, color: borderColor.withValues(alpha: 0.6)),
             ],
           );
+          return SyringeLink.line(context, SyringeLink.spans(groupOrder.map((x) => meds[x]).toList(), pos, adminLines), rowWidget,
+              sub: adminPartner != null);
         }),
 
         // ── Bottom Summary Footer (Full Card Width) ──
@@ -3227,6 +3407,9 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
         'quantity': perDayQty,
         if (!isInj) 'timing': resolvedTiming.timing,
         if (!isInj) 'meal': mealInstruction,
+        // How to give, saved with the template ("Diclo + Dexa IM hip" in one click).
+        if (tplMed[InjectionAdmin.field] is Map && (tplMed[InjectionAdmin.field] as Map).isNotEmpty)
+          InjectionAdmin.field: Map<String, dynamic>.from(tplMed[InjectionAdmin.field] as Map),
         'dosage': tplMed['dosage'] ?? '',
         'type': medType,
         'inventoryId': inventoryId,
@@ -4355,6 +4538,15 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
 
   // ── Main save ──────────────────────────────────────────────────────────────
   Future<void> _savePrescriptionHiveFirst() async {
+    // The same medicine listed twice (user, 2026-12-12): one line per medicine.
+    final twice = InjectionAdmin.duplicateLines(widget.prescriptions);
+    if (twice.isNotEmpty) {
+      AppToast.show(
+        message: '${twice.join(', ')} is listed twice. Remove one line (or change it) before saving.',
+        kind: GToastKind.warning,
+      );
+      return;
+    }
     final complaint = widget.complaintController.text.trim();
     final diagnosis = widget.diagnosisController.text.trim();
 
@@ -4579,6 +4771,8 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
           // Bought outside (out of stock when prescribed): the dispenser takes no stock for it.
           if (m['isExternal'] == true) 'isExternal': true,
           if (m['outOfStock'] == true) 'outOfStock': true,
+          // How to give (injections / drips), set by the doctor; older builds ignore it.
+          if (InjectionAdmin.has(m)) 'admin': Map<String, dynamic>.from(InjectionAdmin.of(m)),
         };
       }).toList();
       // The doctor removed every medicine from a prescription saved before: an explicit

@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 
 import 'package:gmwf/pages/donations/donations_shared.dart' show branchPhonesFor;
 import 'package:gmwf/services/pdf/gmwf_pdf_theme.dart';
+import 'package:gmwf/services/vitals/injection_admin.dart';
 
 class PatientFormHelper {
   static bool _isSyrup(String t, String n) =>
@@ -1362,6 +1363,15 @@ class PatientFormHelper {
                                         pw.Padding(
                                           padding: const pw.EdgeInsets.only(top: 1.5),
                                           child: pw.Text(nameSub, style: pw.TextStyle(font: english, fontBold: _pdfBoldFont, fontSize: 8, color: textMuted)),
+                                        ),
+                                      // How to give (injections / drips), as the doctor set it.
+                                      if (m is Map && InjectionAdmin.lineIn(m, prescriptions).isNotEmpty)
+                                        pw.Padding(
+                                          padding: const pw.EdgeInsets.only(top: 1.5),
+                                          child: pw.Text(
+                                            InjectionAdmin.lineIn(m, prescriptions),
+                                            style: pw.TextStyle(font: english, fontBold: _pdfBoldFont, fontSize: 8, color: textDark),
+                                          ),
                                         ),
                                     ],
                                   ),

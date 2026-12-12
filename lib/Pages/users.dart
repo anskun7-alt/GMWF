@@ -10,6 +10,8 @@
 // layout (build() → _buildList): they are not part of the Users redesign.
 // The staff view itself is _buildStaffErp / _staffPanel.
 
+import 'package:gmwf/pages/dispensary/widgets/family_fix_dialog.dart';
+import 'package:gmwf/services/family_fix.dart';
 import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/branch_directory.dart';
 import 'package:gmwf/services/branch_scope.dart';
@@ -3440,6 +3442,27 @@ class _UsersScreenState extends State<UsersScreen>
             icon: const Icon(GIcons.guardian, size: 16),
             label: const Text('Move to a family'),
           ),
+          // The same "Fix family" window as reception (user, 2026-12-12): sent for approval.
+          if (FamilyFix.familyOf(Map<String, dynamic>.from(p), p['patientId'] ?? p['id']).length == 13)
+            OutlinedButton.icon(
+              onPressed: _patientBusy
+                  ? null
+                  : () async {
+                      final fam = FamilyFix.familyOf(Map<String, dynamic>.from(p), p['patientId'] ?? p['id']);
+                      final sent = await showFamilyFixDialog(
+                        context,
+                        cnic: fam,
+                        branchId: (p['branchId'] ?? branchId).toString(),
+                        seed: [Map<String, dynamic>.from(p)],
+                      );
+                      if (sent && mounted) setState(() {});
+                    },
+              icon: const Icon(Icons.family_restroom_rounded, size: 16),
+              label: Text(() {
+                final n = familyFixProblems(FamilyFix.familyOf(Map<String, dynamic>.from(p), p['patientId'] ?? p['id'])).length;
+                return n == 0 ? 'Fix family' : 'Fix family ($n)';
+              }()),
+            ),
           OutlinedButton.icon(
             style: OutlinedButton.styleFrom(foregroundColor: c.danger),
             onPressed: _patientBusy ? null : () => _deletePatients([p], (_) => branchId),

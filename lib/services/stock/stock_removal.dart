@@ -37,18 +37,24 @@ class StockRemovalReason {
   static const String lost = 'lost';
   static const String returned = 'returned_to_supplier';
   static const String other = 'other';
+  static const String thrownAway = 'thrown_away';
+
+  /// Units of a deleted batch kept aside to go into the next batch of the medicine.
+  static const String keptForNext = 'kept_for_next';
 
   /// The units of a batch whose delete was approved (never picked by hand).
   static const String batchDeleted = 'batch_deleted';
 
   /// The reasons a person picks.
-  static const List<String> all = [damaged, expired, lost, returned, other];
+  static const List<String> all = [damaged, expired, lost, thrownAway, returned, other];
 
   static String label(String r) => switch (r) {
         damaged => 'Damaged',
         expired => 'Expired',
         lost => 'Lost / missing',
         returned => 'Returned to supplier',
+        thrownAway => 'Thrown away',
+        keptForNext => 'Kept for the next batch',
         batchDeleted => 'Batch deleted',
         _ => 'Other',
       };
@@ -288,6 +294,9 @@ class StockRemoval {
     required String requestId,
     String reason = '',
     String? approvedBy,
+    // What happened to the units (StockDeleteArchive.fates); "Batch deleted" when not said.
+    String fate = StockRemovalReason.batchDeleted,
+    String fateNote = '',
   }) async {
     try {
       await StockLedger.ensureOpen();
@@ -304,7 +313,7 @@ class StockRemoval {
         kind: StockMoveKind.adjust,
         at: DateTime.now(),
         by: approvedBy ?? LocalStorageService.getActiveUsername(),
-        ref: '$refPrefix${StockRemovalReason.batchDeleted}|$requestId',
+        ref: '$refPrefix$fate|$requestId',
         name: _t(item?['name']),
       ));
       await StockLog.record({
@@ -315,7 +324,12 @@ class StockRemoval {
         'medicineId': medicineId,
         'pool': pool.key,
         'quantityRemoved': left,
-        'reason': reason.trim().isEmpty ? 'Batch deleted' : 'Batch deleted: ${reason.trim()}',
+        'reason': [
+          'Batch deleted',
+          if (reason.trim().isNotEmpty) reason.trim(),
+          if (fate != StockRemovalReason.batchDeleted)
+            'units: ${StockRemovalReason.label(fate)}${fateNote.trim().isEmpty ? '' : ' (${fateNote.trim()})'}',
+        ].join(': '),
         'approvedByName': approvedBy ?? '',
       });
       return left;

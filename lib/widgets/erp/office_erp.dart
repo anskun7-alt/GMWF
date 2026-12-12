@@ -25,6 +25,7 @@
 import 'package:gmwf/theme/theme_cache.dart';
 import 'package:gmwf/design/components/app_toast.dart' as toast; // the app's notifications
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:flutter/rendering.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
@@ -1742,7 +1743,24 @@ class OfficeErpFacts extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),
               child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 SizedBox(width: 120, child: Text(f.$1, style: GText.caption(c.textMuted))),
-                Expanded(child: Text(f.$2.isEmpty ? '—' : f.$2, style: GText.body2(c.textPrimary))),
+                // Values can be selected and copied (user, 2026-12-12).
+                Expanded(child: SelectableText(f.$2.isEmpty ? '—' : f.$2, style: GText.body2(c.textPrimary))),
+                if (f.$2.trim().isNotEmpty && f.$2.trim() != '—')
+                  InkWell(
+                    borderRadius: BorderRadius.circular(6),
+                    onTap: () async {
+                      await Clipboard.setData(ClipboardData(text: f.$2.trim()));
+                      toast.AppToast.show(message: '${f.$1} copied', kind: toast.GToastKind.success);
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Icon(Icons.copy_rounded, size: 13, color: c.textMuted),
+                        const SizedBox(width: 3),
+                        Text('Copy', style: GText.caption(c.textMuted)),
+                      ]),
+                    ),
+                  ),
               ]),
             ),
         ]),

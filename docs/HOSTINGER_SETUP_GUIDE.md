@@ -139,7 +139,7 @@ as a last resort (it sends the FTP password unencrypted).
 
 ## 8. The first upload
 
-Any push to a version branch (`1.6.7.5`, …) that changes `hosting/data_api/` uploads it. To start
+Any push to a version branch (`1.6.7.6`, …) that changes `hosting/data_api/` uploads it. To start
 it without a change: GitHub → **Actions** → **Data API** → **Run workflow** → pick the version
 branch → **Run**.
 

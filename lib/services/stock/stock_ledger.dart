@@ -33,6 +33,7 @@ import '../cloud/sync_log.dart';
 import '../local_storage_service.dart';
 import 'stock_base_log.dart';
 import 'stock_day_book.dart';
+import 'stock_empty_duplicates.dart';
 import 'stock_month_book.dart';
 import 'stock_movement.dart';
 import 'stock_pool.dart';
@@ -745,6 +746,20 @@ class StockLedger {
     return _openFor(key, it is Map ? it : null);
   }
 
+  /// The newest movement kept on this PC for one item (inside its base or not), or null.
+  static StockMovement? lastMoveOf(String pool, String medicineId) {
+    if (!isOpen) return null;
+    final ids = _idx()[itemKey(pool, medicineId)];
+    if (ids == null || ids.isEmpty) return null;
+    StockMovement? last;
+    for (final id in ids) {
+      final m = StockMovement.fromMap(_moves.get(id));
+      if (m == null) continue;
+      if (last == null || m.at.isAfter(last.at)) last = m;
+    }
+    return last;
+  }
+
   /// All movements not inside their item's base, optionally for one pool / branch.
   static List<StockMovement> openMoves({String? pool, String? branch}) {
     if (!isOpen) return const [];
@@ -888,6 +903,11 @@ class StockLedger {
     await StockMonthBook.onApplied(applied);
     // Day-wise dispenses (kept after the movement list is pruned).
     await StockDayBook.record(applied);
+    // A batch emptied by a removal disappears from the lists (user, 2026-12-12).
+    if (applied.any((m) => m.ref.startsWith(StockEmptyDuplicates.removalRefPrefix))) {
+      // A moment later, so a delete that writes its units off first finishes its own steps.
+      unawaited(Future<void>.delayed(const Duration(seconds: 2), StockEmptyDuplicates.retire));
+    }
     return applied;
   }
 
@@ -899,6 +919,9 @@ class StockLedger {
     final cur = _items.get(key);
     final base = cur is Map ? Map<String, dynamic>.from(cur) : _newItem(pool, medicineId);
     final clean = Map<String, dynamic>.from(details)..removeWhere((k, _) => _ledgerFields.contains(k));
+    // Retired as empty here (StockEmptyDuplicates): a details copy (LAN snapshot, cloud) does
+    // not bring it back while it still holds nothing.
+    final wasRetired = cur is Map && cur['deleted'] == true && cur['deleteInfo'] is Map && (cur['deleteInfo'] as Map)['auto'] == true;
     base.addAll(clean);
     base.remove('deleted');
     _stampIdentity(base, pool, medicineId);
@@ -907,6 +930,9 @@ class StockLedger {
     // freezes right after "lan in: stock_snapshot"). The change event is still sent as before.
     if (!_sameRecord(cur, base)) await _itemsWrite().put(key, base);
     await _recompute(key);
+    if (wasRetired && quantityOf(pool, medicineId).abs() < 0.0001) {
+      await markDeleted(pool, medicineId, info: Map<String, dynamic>.from(cur['deleteInfo'] as Map));
+    }
     _changes.add({key});
   }
 
@@ -1069,13 +1095,15 @@ class StockLedger {
     return healed;
   }
 
-  static Future<void> markDeleted(String pool, String medicineId) async {
+  static Future<void> markDeleted(String pool, String medicineId, {Map<String, dynamic>? info}) async {
     await ensureOpen();
     final key = itemKey(pool, medicineId);
     final cur = _items.get(key);
     if (cur is! Map) return;
     await _itemsWrite().put(key, {
       ...Map<String, dynamic>.from(cur),
+      // A delete's own answer (who / why / what happened) is never replaced by an automatic one.
+      if (info != null && !(cur['deleteInfo'] is Map && (cur['deleteInfo'] as Map)['auto'] != true)) 'deleteInfo': info,
       'deleted': true,
       'deletedAt': (cur['deleted'] == true ? cur['deletedAt'] : null) ?? DateTime.now().toIso8601String(),
       'base': 0.0,

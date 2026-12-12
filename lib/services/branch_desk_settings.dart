@@ -18,6 +18,14 @@
 //               camp values are kept while camps are together and count again once they
 //               are separate. No stored mode = 'separate' when any camp value exists, else
 //               'together' (both read the same then, so nothing changes on any desk).
+//   2026-12-12: patient care details (`patientCareDetails`, user: sugar test type at reception
+//               and how-to-give details of injections / drips for the dispenser; "only Karachi
+//               Haji Camp evening has it on by default, all others off, even Haji Camp morning
+//               and Saddar"). Set per camp AND per session: a map whose keys are `all`,
+//               `<camp>`, `<camp>@<session>` or `@<session>` (a branch without camps). The most
+//               exact key wins: camp@session, then camp, then @session, then all, then the
+//               built-in default ([BranchDeskSettings.careDetailsDefaultOn]). Camp mode does not
+//               apply to it: it is always set per camp and session.
 //
 // The bug: a setting was saved on the PC that changed it and in the cloud document
 // `branches/<id>`, but nothing ever brought a branch's settings down to its desks. A
@@ -65,7 +73,8 @@ enum DeskSetting {
   foodDetailsPolicy('foodDetailsPolicy'),
   madrassaMode('madrassaProgramMode'),
   sessionTimings('sessionTimings'),
-  campMode('campRulesMode');
+  campMode('campRulesMode'),
+  careDetails('patientCareDetails');
 
   const DeskSetting(this.field);
   final String field;
@@ -172,6 +181,74 @@ class BranchDeskSettings {
   /// The dispenser sees medicine names (user, 2026-12-09), per camp.
   static Map<String, bool>? explicitMedicineNames(Map? record) =>
       campRuleIn(record, DeskSetting.medicineNames.field);
+
+  // ── Patient care details, per camp and session ────────────────────────────
+
+  /// The key of one camp + session: `haji_camp@evening`; no camp = `@evening`; no session
+  /// = the camp's key ([campKey]).
+  static String placeKey(String? camp, String? session) {
+    final c = campKey(camp);
+    final s = (session ?? '').toLowerCase().trim();
+    if (s.isEmpty || s == 'all' || s == 'null') return c;
+    return c == allCamps ? '@$s' : '$c@$s';
+  }
+
+  /// The care-details rule a record states, or null. Keys as stored (lower case).
+  static Map<String, bool>? explicitCareDetails(Map? record) {
+    final v = record?[DeskSetting.careDetails.field];
+    if (v is! Map) return null;
+    final out = <String, bool>{
+      for (final e in v.entries)
+        if (e.value != null && e.key.toString().trim().isNotEmpty)
+          e.key.toString().toLowerCase().trim(): _truthy(e.value),
+    };
+    return out.isEmpty ? null : out;
+  }
+
+  /// Built-in default (user, 2026-12-12): ON at Karachi › Haji Camp › evening, and ON
+  /// everywhere in Jalal Pur Jattan (every camp, every session). Haji Camp morning, Saddar
+  /// and every other branch start OFF.
+  static bool careDetailsDefaultOn(String branchId, String? camp, String? session) {
+    final b = _clean(branchId);
+    if (b.replaceAll(RegExp(r'[\s_-]'), '') == 'jalalpurjattan') return true;
+    final c = campKey(camp).replaceAll(RegExp(r'[\s_-]'), '');
+    final s = (session ?? '').toLowerCase().trim();
+    return b == 'karachi' && (c == 'hajicamp' || c == 'haji') && s == 'evening';
+  }
+
+  /// What [rule] says for [camp] + [session]: camp@session, camp, @session, all, else the
+  /// built-in default.
+  static bool careDetailsValue(Map<String, bool>? rule, String branchId, String? camp, String? session) {
+    final c = campKey(camp);
+    final s = (session ?? '').toLowerCase().trim();
+    for (final k in <String>[
+      if (s.isNotEmpty && c != allCamps) '$c@$s',
+      if (c != allCamps) c,
+      if (s.isNotEmpty) '@$s',
+      allCamps,
+    ]) {
+      final v = rule?[k];
+      if (v != null) return v;
+    }
+    return careDetailsDefaultOn(branchId, camp, session);
+  }
+
+  /// Whether reception asks the sugar test type and the doctor / dispenser see how-to-give
+  /// details of injections and drips, at [camp] in [session] of [branchId].
+  static bool careDetailsOn(String branchId, {String? camp, String? session}) {
+    final b = _clean(branchId);
+    if (!_isRealBranch(b)) return false;
+    return careDetailsValue(explicitCareDetails(recordOf(b)), b, camp, session);
+  }
+
+  /// Switches care details on / off for one camp + session (camp null = the branch,
+  /// session null = every session of that camp). Other places keep their values.
+  static Future<void> setCareDetails(String branchId, bool on, {String? camp, String? session}) {
+    final current = explicitCareDetails(recordOf(branchId)) ?? const <String, bool>{};
+    return setSettings(branchId, {
+      DeskSetting.careDetails: <String, bool>{...current, placeKey(camp, session): on},
+    });
+  }
 
   /// Camps run together (one set of medicine rules and one show / hide list).
   static const String campsTogether = 'together';
@@ -340,6 +417,8 @@ class BranchDeskSettings {
         return sessionTimingsIn(record);
       case DeskSetting.campMode:
         return explicitCampMode(record);
+      case DeskSetting.careDetails:
+        return explicitCareDetails(record);
     }
   }
 
@@ -481,6 +560,7 @@ class BranchDeskSettings {
         }
       case DeskSetting.stockAddApproval:
       case DeskSetting.medicineNames:
+      case DeskSetting.careDetails:
         // One stored copy (top level): the whole per-camp map.
         map[setting.field] = Map<String, dynamic>.from(_plain(value) as Map);
       case DeskSetting.campMode:
@@ -763,6 +843,7 @@ class BranchDeskSettings {
         };
       case DeskSetting.stockAddApproval:
       case DeskSetting.medicineNames:
+      case DeskSetting.careDetails:
         return {setting.field: Map<String, dynamic>.from(_plain(value) as Map)};
       case DeskSetting.donationBox:
         return {

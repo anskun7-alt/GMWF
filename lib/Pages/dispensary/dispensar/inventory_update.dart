@@ -46,6 +46,10 @@ import 'package:gmwf/widgets/app_feedback.dart';
 import 'package:gmwf/pages/dispensary/widgets/delivery_details_dialog.dart';
 import 'package:gmwf/pages/dispensary/widgets/medicine_icon_badge.dart';
 import 'package:gmwf/pages/dispensary/widgets/stock_kpi_tile.dart';
+import 'package:gmwf/utils/dispose_after_close.dart';
+import 'package:gmwf/pages/dispensary/widgets/stock_fate_picker.dart';
+import 'package:gmwf/services/stock/stock_delete_archive.dart';
+import 'package:gmwf/pages/dispensary/widgets/deleted_stock_prompt.dart';
 import 'package:gmwf/pages/dispensary/widgets/stock_change_dialog.dart';
 import 'package:gmwf/services/stock/stock_removal.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' show GIcons;
@@ -705,7 +709,12 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
           _snack('Please select a specific camp above before deleting.', err: true);
           return false;
         }
-        await StockActions.deleteBatch(pool, docId);
+        final fate = StockDeleteArchive.fateOf(batch);
+        await StockDeleteArchive.deleteBatch(pool, docId,
+            requestId: 'del_${docId}_${DateTime.now().millisecondsSinceEpoch}',
+            reason: reason, fate: fate?.fate, fateNote: fate?.note ?? '',
+            askedBy: (userInfo['username'] ?? '').toString(),
+            approvedBy: (userInfo['username'] ?? '').toString());
         final logData = {
           'action': 'remove_medicine',
           'medicineName': batch['name'],
@@ -749,6 +758,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
         'oldId': docId,
         'medicineId': docId,
         'reason': reason,
+        if (batch[StockDeleteArchive.fateField] is Map) StockDeleteArchive.fateField: batch[StockDeleteArchive.fateField],
         'campId': activeCamp,
         'dispensaryId': activeCamp,
         'campName': campLabel,
@@ -758,6 +768,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
         'id': requestId,
         'requestId': requestId,
         'requestType': 'delete_medicine',
+        if (batch[StockDeleteArchive.fateField] is Map) StockDeleteArchive.fateField: batch[StockDeleteArchive.fateField],
         'requestedBy': userInfo['uid'],
         'requestedByName': userInfo['username'],
         'requesterName': userInfo['username'],
@@ -821,7 +832,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
       } catch (e) {
         debugPrint('[InventoryUpdate] Supervisor notification error: $e');
       }
-      _snack('Delete request sent for supervisor approval');
+      _snack('Delete request sent. Nothing changes until another person approves it.');
       return true;
     } catch (e) {
       _snack('Error submitting request: $e', err: true);
@@ -3109,6 +3120,11 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
         if (!mounted) return;
         final answer = await askDeliveryDetails(context, what: '+$qty ${_shownName(med)} at $campLabel');
         if (answer == null) return;
+        // A medicine deleted here before: old units back, or start anew (2026-12-12).
+        if (!mounted) return;
+        final deletedAnswer = await DeletedStockPrompt.ask(context, pool,
+            [StockAddLine(name: medName, type: medType, dose: medDose, qty: qty.toDouble())]);
+        if (deletedAnswer == null) return;
         await StockAddApproval.sendRequest(
           pool: pool,
           branchId: _effectiveBranchId,
@@ -3134,6 +3150,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
                 if (packBarcode.isNotEmpty) 'packBarcode': packBarcode,
                 'isCustomized': med['isCustomized'] == true,
               },
+              bringBack: deletedAnswer.first.bringBack,
             ),
           ],
         );
@@ -3993,15 +4010,22 @@ class _EditRequestSheetState extends State<_EditRequestSheet> {
       (b['type'] ?? '').toString(),
       (b['dose'] ?? '').toString(),
     ].where((s) => s.trim().isNotEmpty).join(' · ');
+    // Units still in the batch need an answer (user, 2026-12-12); 0 = a simple delete.
+    final q = b['quantity'];
+    final qv = q is num ? q.toDouble() : double.tryParse('${q ?? ''}') ?? 0;
+    final units = qv < 0 ? 0.0 : qv;
+    String? fate;
+    final noteCtrl = TextEditingController();
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) {
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setD) {
         final c = ctx.comfort;
+        final problem = StockDeleteArchive.checkFate(units, fate, noteCtrl.text);
         return GmwfDialog(
           icon: GIcons.delete,
           tone: c.danger,
-          title: ask ? 'Ask to delete this batch?' : 'Delete this batch?',
-          maxWidth: 440,
+          title: ask ? 'Send a request to delete this batch?' : 'Delete this batch?',
+          maxWidth: 480,
           onClose: () => Navigator.pop(ctx, false),
           body: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(what, style: GText.body2Bold(c.textPrimary)),
@@ -4009,30 +4033,58 @@ class _EditRequestSheetState extends State<_EditRequestSheet> {
             Text('Expiry ${b['expiryDate'] ?? '—'} · ${b['quantity'] ?? 0} in stock',
                 style: GText.caption(c.textSecondary)),
             const SizedBox(height: 10),
-            Text(
-              ask
-                  ? 'A supervisor must approve. Once approved, this batch is removed from this branch only. Its history is kept.'
-                  : 'This batch is removed from this branch only. Its history is kept.',
-              style: GText.caption(c.textSecondary),
-            ),
+            if (ask)
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: c.infoBg,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: c.info.withValues(alpha: 0.35)),
+                ),
+                child: Text(
+                  'This goes as a request. Nothing changes yet: the batch stays on the list with its stock '
+                  'until another person (supervisor or manager) approves it. On approval the batch is deleted '
+                  'from this branch only${units > 0 ? ', and its units are taken off with the answer below' : ''}. '
+                  'Its record and history are kept, with who asked, who approved and why.',
+                  style: GText.caption(c.textPrimary),
+                ),
+              )
+            else
+              Text('This batch is removed from this branch only. Its record and history are kept.',
+                  style: GText.caption(c.textSecondary)),
             const SizedBox(height: 6),
             Text('Reason: $reason', style: GText.caption(c.textPrimary)),
+            if (units > 0) ...[
+              const SizedBox(height: 12),
+              StockFatePicker(
+                units: units,
+                fate: fate,
+                noteCtrl: noteCtrl,
+                onFate: (f) => setD(() => fate = f),
+                onNoteChanged: () => setD(() {}),
+              ),
+            ],
           ]),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
             GmwfPrimaryButton(
-              label: ask ? 'Send request' : 'Delete',
+              label: ask ? 'Send delete request' : 'Delete',
               danger: true,
-              onPressed: () => Navigator.pop(ctx, true),
+              onPressed: problem == null ? () => Navigator.pop(ctx, true) : null,
             ),
           ],
         );
-      },
+      }),
     );
+    final fateNote = noteCtrl.text.trim();
+    disposeAfterClose([noteCtrl]);
     if (ok != true || !mounted) return;
     setState(() => _submitting = true);
     try {
-      final done = await onDelete(_batch, reason);
+      final done = await onDelete({
+        ..._batch,
+        if (units > 0 && fate != null) StockDeleteArchive.fateField: {'fate': fate, 'note': fateNote},
+      }, reason);
       if (done && mounted) Navigator.pop(context);
     } finally {
       if (mounted) setState(() => _submitting = false);

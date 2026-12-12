@@ -33,6 +33,7 @@ import '../master_proforma_service.dart';
 import '../sync_service.dart';
 import 'expiry_format.dart';
 import 'stock_actions.dart';
+import 'stock_delete_archive.dart';
 import 'stock_delivery.dart';
 import 'stock_ledger.dart';
 import 'stock_log.dart';
@@ -50,6 +51,7 @@ class StockAddLine {
     this.targetBatchId = '',
     this.newBatchId = '',
     this.codes = const {},
+    this.bringBack = const [],
   });
 
   final String name;
@@ -70,6 +72,14 @@ class StockAddLine {
   /// Catalogue codes kept on a new batch: barcode, rollNo, code, itemCode, packBarcode,
   /// isCustomized.
   final Map<String, dynamic> codes;
+
+  /// Deleted batches of this medicine whose old units come back with this stock
+  /// (StockDeletedStock.toBringBack); empty = start anew (user, 2026-12-12).
+  final List<Map<String, dynamic>> bringBack;
+
+  StockAddLine withBringBack(List<Map<String, dynamic>> v) => StockAddLine(
+        name: name, type: type, qty: qty, formula: formula, dose: dose, expiry: expiry,
+        targetBatchId: targetBatchId, newBatchId: newBatchId, codes: codes, bringBack: v);
 }
 
 class StockAddApproval {
@@ -254,9 +264,18 @@ class StockAddApproval {
           'campId': camp,
           'dispensaryId': camp,
           'campName': campLabel,
+          if (l.bringBack.isNotEmpty) StockDeleteArchive.bringBackField: l.bringBack,
         },
     ];
-    final summary = '${summaryOf(items)} Delivery: ${delivery.describe()}.';
+    final back = [
+      for (final l in real)
+        for (final e in l.bringBack)
+          'Also brings back ${_fmt(_qtyOf(e['units']))} old units of ${l.name} from a deleted batch.',
+    ];
+    final summary = [
+      '${summaryOf(items)} Delivery: ${delivery.describe()}.',
+      ...back,
+    ].join(' ');
     final reqMap = <String, dynamic>{
       'id': requestId,
       'requestId': requestId,
@@ -419,7 +438,9 @@ class StockAddApproval {
         throw '$name has no batch here to add to, and the request gives no expiry month. '
             'Reject it and ask for it again with the expiry.';
       }
-      final newId = _text(item['newBatchId']);
+      // Never reuse the id of a deleted batch (its old history would mix in), 2026-12-12.
+      final wantedId = _text(item['newBatchId']);
+      final newId = wantedId.isEmpty ? '' : StockDeleteArchive.freshBatchId(pool, wantedId);
       if (newId.isEmpty) throw '$name: this request cannot open a new batch (no batch id). Reject it and ask again.';
       final now = DateTime.now().toIso8601String();
       plan.add((
@@ -461,6 +482,12 @@ class StockAddApproval {
       } else {
         await StockActions.restock(p.pool, p.id, p.qty,
             details: p.details, ref: 'approved stock request · $reqId', opKey: opKey, month: month.isEmpty ? null : month);
+      }
+      // Old units of a deleted batch, only when the requester chose "bring back".
+      final back = p.item[StockDeleteArchive.bringBackField];
+      if (back is List && back.isNotEmpty) {
+        await StockDeleteArchive.bringBack(p.pool, p.id, back.whereType<Map>().toList(),
+            requestId: reqId, approvedBy: approvedBy);
       }
       n++;
       await StockLog.record({
