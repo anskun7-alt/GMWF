@@ -11366,7 +11366,12 @@ class LocalStorageService {
     for (final it in StockLedger.items()) {
       if ((it['medicineId'] ?? it['id']).toString() != id) continue;
       if (branch.isNotEmpty && it['branchId'] != branch) continue;
-      await StockLedger.markDeleted(it['pool'].toString(), id);
+      final p = StockPool.fromKey(it['pool'].toString());
+      if (p != null) {
+        await StockSync.markRemovedHere(p, id);
+      } else {
+        await StockLedger.markDeleted(it['pool'].toString(), id);
+      }
     }
   }
 

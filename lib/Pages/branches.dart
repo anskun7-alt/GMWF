@@ -1,5 +1,6 @@
 // lib/pages/branches.dart
 
+import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/vitals_temp_unit.dart';
 import 'dart:async';
@@ -31,6 +32,10 @@ import '../services/dispensary_archive.dart';
 import '../services/branch_record_service.dart';
 import '../utils/branch_labels.dart';
 import '../widgets/erp/office_erp.dart';
+import '../services/branch_day_report.dart';
+import '../services/master_proforma_service.dart';
+import '../services/stock/ledger_export.dart';
+import 'dispensary/widgets/ledger_download_button.dart';
 import '../widgets/charts/gmwf_bar_charts.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -459,26 +464,13 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
       end: currentRange.end ?? DateTime.now(),
     );
 
-    final picked = await showDateRangePicker(
+    // The app's own range calendar (one month at a time). Material's full-screen one built
+    // every month since 2020 and was slow to open (user, 2026-12-11).
+    final picked = await showGmwfDateRangePicker(
       context: context,
       firstDate: DateTime(2020),
-      lastDate: DateTime.now().add(const Duration(days: 365)),
+      lastDate: DateTime.now(),
       initialDateRange: initialDateRange,
-      builder: (context, child) {
-        // Follows the app theme (light / dark and family) instead of a seed.
-        final c = context.comfort;
-        return Theme(
-          data: Theme.of(context).copyWith(
-            colorScheme: Theme.of(context).colorScheme.copyWith(
-              primary: c.brand,
-              onPrimary: c.onBrand,
-              surface: c.surface,
-              onSurface: c.textPrimary,
-            ),
-          ),
-          child: child!,
-        );
-      },
     );
 
     if (picked != null) {
@@ -2581,6 +2573,8 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
             },
           ),
         ),
+        // The picture of the chosen day(s): figures, medicines given, type mix (user, 2026-12-11).
+        if (view.allCount > 0) _dayPicture(context, view, branchId),
         Divider(height: 1, color: c.border),
         // Search + filters
         Padding(
@@ -2591,6 +2585,10 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
             onSearch: _onRecordsSearchChanged,
             filters: filters,
             trailing: [
+              LedgerDownloadButton(
+                label: 'Download day report',
+                report: () async => _dayReport(view, branchId),
+              ),
               OutlinedButton.icon(
                 onPressed: () => _showFilterModal(context, t),
                 icon: const Icon(GIcons.filter, size: 16),
@@ -2601,6 +2599,207 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
         ),
         Divider(height: 1, color: c.border),
         Padding(padding: const EdgeInsets.all(Gsp.sp3), child: body),
+      ]),
+    );
+  }
+
+  // ── Day picture + day report (user, 2026-12-11) ─────────────────────────────
+  _RecordsView? _dayVisitsView;
+  List<DayReportVisit> _dayVisitsCache = const [];
+
+  /// The shown rows as report lines (worked out once per filtered view).
+  List<DayReportVisit> _dayVisits(_RecordsView view, String branchId) {
+    if (identical(_dayVisitsView, view)) return _dayVisitsCache;
+    _dayVisitsView = view;
+    return _dayVisitsCache = [
+      for (final r in view.rows)
+        DayReportVisit(
+          date: (r.p['dispenseDate'] ?? r.p['dateKey'] ?? '').toString(),
+          token: r.serial,
+          name: r.name,
+          cnic: r.hasCnic ? r.formattedCnic : '',
+          ageGender: r.ageGender,
+          type: BranchLabels.text(r.type.toUpperCase(), branchId),
+          status: r.stage == 'dispensed' ? 'Dispensed' : r.statusLabel,
+          doctor: LocalStorageService.firstRealValue([r.p['doctorName'], r.p['doctor']]),
+          facility: r.campLabel,
+          isChild: r.isChild,
+          isVitals: r.isVitals,
+          meds: r.isVitals ? const [] : BranchDayReport.medsOf(r.p, barcodeOf: _medBarcode),
+        ),
+    ];
+  }
+
+  /// Catalogue barcode of a prescribed medicine ("TAB-001"): the line's own barcode, else the
+  /// master list by code, by name + strength, then by name. Empty when not found.
+  Map<String, String>? _barcodeIndex;
+  String _medBarcode(Map m) {
+    String k(Object? v) => '${v ?? ''}'.toLowerCase().replaceAll(RegExp(r'\s+'), '');
+    final type = '${m['type'] ?? m['form'] ?? ''}';
+    final own = '${m['barcode'] ?? m['rollNo'] ?? ''}'.trim();
+    if (own.isNotEmpty) return MasterProformaService.displayBarcodeFor(own, type: type);
+    final idx = _barcodeIndex ??= () {
+      final out = <String, String>{};
+      for (final p in MasterProformaService.getAllProformaItems()) {
+        final b = '${p['barcode'] ?? ''}'.trim();
+        if (b.isEmpty) continue;
+        final shown = MasterProformaService.displayBarcode(b, '${p['type'] ?? ''}');
+        final code = k(p['code'] ?? p['itemCode']);
+        if (code.isNotEmpty) out.putIfAbsent('c:$code', () => shown);
+        for (final n in {k(p['name']), k(p['formula'])}) {
+          if (n.isEmpty) continue;
+          out.putIfAbsent('n:$n|${k(p['dose'])}', () => shown);
+          out.putIfAbsent('n:$n', () => shown);
+        }
+      }
+      return out;
+    }();
+    final code = k(m['code'] ?? m['itemCode'] ?? m['medicineCode']);
+    final name = k(m['name'] ?? m['medicineName']);
+    final dose = k(m['dosage'] ?? m['dose'] ?? m['strength']);
+    return idx['c:$code'] ?? idx['n:$name|$dose'] ?? idx['n:$name'] ?? '';
+  }
+
+  (DateTime, DateTime) _shownRange() {
+    final r = ref.read(branchDateRangeProvider);
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    return (r.start ?? today, r.end ?? r.start ?? today);
+  }
+
+  LedgerReport? _dayReport(_RecordsView view, String branchId) {
+    final visits = _dayVisits(view, branchId);
+    if (visits.isEmpty) return null;
+    final (from, to) = _shownRange();
+    final place = [
+      branchId == 'all' ? 'All branches' : _selectedBranchName,
+      if (_selectedCampFilter != 'all' && _selectedCampFilter.isNotEmpty)
+        CampSessionService.getCampLabel(_selectedCampFilter, branchId),
+    ].join(' · ');
+    return BranchDayReport.report(visits: visits, place: place, from: from, to: to);
+  }
+
+  Widget _dayPicture(BuildContext context, _RecordsView view, String branchId) {
+    final c = context.comfort;
+    final visits = _dayVisits(view, branchId);
+    final totals = BranchDayReport.medicineTotals(visits);
+    final units = totals.fold(0.0, (s, t) => s + t.units);
+    final children = visits.where((v) => v.isChild).length;
+    final dispensed = visits.where((v) => v.status == 'Dispensed').length;
+    final (from, to) = _shownRange();
+    final df = DateFormat('EEE, dd-MM-yyyy');
+    final dayText = DateUtils.isSameDay(from, to) ? df.format(from) : '${df.format(from)} to ${df.format(to)}';
+    String q(double v) => v == v.roundToDouble() ? NumberFormat('#,##0').format(v) : v.toStringAsFixed(1);
+    final top = totals.take(6).toList();
+    final topUnits = top.isEmpty ? 1.0 : top.first.units;
+    final typeCounts = <String, int>{};
+    for (final v in visits) {
+      typeCounts[v.type] = (typeCounts[v.type] ?? 0) + 1;
+    }
+    final typeColors = [c.brand, c.info, c.warning, c.chart4, c.textMuted];
+    final wide = MediaQuery.sizeOf(context).width >= 1000;
+
+    Widget medBars = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(children: [
+        Icon(GIcons.medicine, size: 16, color: c.brand),
+        const SizedBox(width: 6),
+        Expanded(child: Text('Medicines given most', style: GText.body2Bold(c.textPrimary))),
+        if (totals.length > top.length)
+          Text('+${totals.length - top.length} more in the report', style: GText.caption(c.textMuted)),
+      ]),
+      const SizedBox(height: 8),
+      if (top.isEmpty)
+        Text('No medicines given in this period yet.', style: GText.caption(c.textMuted))
+      else
+        for (final t in top)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Row(children: [
+              SizedBox(
+                width: wide ? 210 : 130,
+                child: Text(t.barcode.isEmpty ? t.name : '${t.barcode} · ${t.name}',
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.caption(c.textPrimary)),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: LinearProgressIndicator(
+                    value: t.units / topUnits,
+                    minHeight: 10,
+                    color: c.brand,
+                    backgroundColor: c.brand.withValues(alpha: 0.10),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              SizedBox(
+                width: 92,
+                child: Text('${q(t.units)} · ${t.patients} pt',
+                    textAlign: TextAlign.end, style: GText.caption(c.textSecondary).copyWith(fontWeight: FontWeight.w700)),
+              ),
+            ]),
+          ),
+    ]);
+
+    Widget typeMix = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(children: [
+        Icon(GIcons.token, size: 16, color: c.brand),
+        const SizedBox(width: 6),
+        Text('Patients by type', style: GText.body2Bold(c.textPrimary)),
+      ]),
+      const SizedBox(height: 10),
+      ClipRRect(
+        borderRadius: BorderRadius.circular(6),
+        child: SizedBox(
+          height: 14,
+          child: Row(children: [
+            for (final (i, e) in typeCounts.entries.indexed)
+              Expanded(flex: e.value, child: Container(color: typeColors[i % typeColors.length])),
+          ]),
+        ),
+      ),
+      const SizedBox(height: 8),
+      Wrap(spacing: 12, runSpacing: 4, children: [
+        for (final (i, e) in typeCounts.entries.indexed)
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            Container(width: 10, height: 10, decoration: BoxDecoration(color: typeColors[i % typeColors.length], shape: BoxShape.circle)),
+            const SizedBox(width: 5),
+            Text('${e.key} ${e.value}', style: GText.caption(c.textSecondary)),
+          ]),
+      ]),
+    ]);
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Gsp.sp3, Gsp.sp3, Gsp.sp3, Gsp.sp2),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Icon(GIcons.calendar, size: 16, color: c.textSecondary),
+          const SizedBox(width: 6),
+          Expanded(child: Text(dayText, style: GText.body2Bold(c.textPrimary))),
+          Text('Figures follow the filters below', style: GText.caption(c.textMuted)),
+        ]),
+        const SizedBox(height: 8),
+        OfficeErpStatStrip([
+          OfficeErpStat(label: 'Tokens', value: '${visits.length}', icon: GIcons.token),
+          OfficeErpStat(label: 'Dispensed', value: '$dispensed', icon: GIcons.checkCircle, color: c.success,
+              caption: visits.isEmpty ? null : '${(dispensed * 100 / visits.length).round()}%'),
+          OfficeErpStat(label: 'Medicine units given', value: q(units), icon: GIcons.medicine, color: c.brand,
+              caption: '${totals.length} medicines'),
+          OfficeErpStat(label: 'Adults / children', value: '${visits.length - children} / $children', icon: GIcons.profile),
+        ]),
+        const SizedBox(height: 12),
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(borderRadius: OfficeErp.radius, border: Border.all(color: c.border)),
+          child: wide
+              ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Expanded(flex: 3, child: medBars),
+                  const SizedBox(width: 24),
+                  Expanded(flex: 2, child: typeMix),
+                ])
+              : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [medBars, const SizedBox(height: 14), typeMix]),
+        ),
       ]),
     );
   }
@@ -2938,7 +3137,9 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                         () {
                           final mName = (m['name'] ?? 'Medicine').toString();
                           final mDose = (m['dosage'] ?? m['dose'] ?? '').toString();
-                          return mDose.isNotEmpty ? '$mName ($mDose)' : mName;
+                          final shown = mDose.isNotEmpty ? '$mName ($mDose)' : mName;
+                          final bc = _medBarcode(m);
+                          return bc.isEmpty ? shown : '$bc · $shown';
                         }(),
                         [
                           if ((m['timing'] ?? '').toString().isNotEmpty) (m['timing'] ?? '').toString(),

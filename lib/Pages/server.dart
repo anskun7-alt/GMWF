@@ -3614,7 +3614,7 @@ class ServerSyncManager {
             if (medId != null && medId.isNotEmpty) {
               final pool = StockPool.fromKey(data['pool']?.toString()) ??
                   StockPool.ofLegacyRecord({...data, 'branchId': data['branchId'] ?? msgBranch});
-              if (pool != null) await StockLedger.markDeleted(pool.key, medId);
+              if (pool != null) await StockSync.markRemovedHere(pool, medId);
               debugPrint('[SSM] ✅ Stock item hidden on server: $medId');
             }
           } catch (e) {

@@ -1,0 +1,6 @@
+# Written on the server / by the deploy workflow; never in git.
+app/config.php
+app/state/
+app/backups/
+app/logs/
+public/_where.php

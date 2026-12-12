@@ -240,6 +240,9 @@ class StockCloud {
             'base', 'rev', 'baseOps', 'quantity', 'quantityRaw', 'stock', 'lastOps', '_quantityDelta', 'updatedAt',
             'lastUpdated',
           }.contains(k));
+    // A batch removed here never gets a live cloud copy from a late details write (a details
+    // upload arriving after the removal re-created the document without its removed mark).
+    if (StockLedger.item(pool.key, medicineId)?['deleted'] == true) d['deleted'] = true;
     // Quota pause: kept and written after the reset (2026-12-04), never dropped.
     if (QuotaService.isPausedForDailyReset) {
       await deferWrite(pool, medicineId, details: d);
@@ -413,6 +416,16 @@ class StockCloud {
   static Future<void> applyCloudDoc(StockPool pool, String id, Map<String, dynamic> data) async {
     if (data['deleted'] == true) {
       await StockLedger.markDeleted(pool.key, id);
+      return;
+    }
+    // A live cloud copy of a batch removed here that holds nothing new is an old copy whose
+    // removal never reached the cloud: never take it back in; the uploading PC marks it.
+    final cloudOps = ((data['lastOps'] as List?) ?? const []).map((e) => e.toString()).toList();
+    if (StockLedger.isStaleCopyOfRemoved(pool.key, id, cloudOps)) {
+      if (StockLedger.thisPcUploads?.call() ?? false) {
+        noteCloudFailure('stock: old live copy of removed batch $id (${pool.key}) marked removed');
+        unawaited(markDeleted(pool, id));
+      }
       return;
     }
     final details = Map<String, dynamic>.from(data)

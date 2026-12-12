@@ -4,8 +4,8 @@
 //
 //   • The stock change itself is StockActions.mergeBatches (two once-only movements, the
 //     emptied batch marked and hidden, nothing erased).
-//   • Who merges directly: the roles that may approve stock requests (ExpiryService.canApprove:
-//     Supervisor, Branch Manager, HQ level, a Doctor when the branch lets doctors approve).
+//   • Who merges directly: nobody since 2026-12-12 (user: "everything now needs approvals");
+//     every merge is a request, approved by someone other than the asker.
 //     Everyone else sends a `merge_batches` request with a required reason. It travels like
 //     a `delete_medicine` request (saved on this PC, queued as save_inventory_edit_request,
 //     sent over the LAN as request_created) and is approved on the Requests screen or in
@@ -26,7 +26,6 @@ import '../cloud_messaging_service.dart';
 import '../local_storage_service.dart';
 import '../sync_service.dart';
 import 'expiry_format.dart';
-import 'expiry_service.dart';
 import 'stock_actions.dart';
 import 'stock_log.dart';
 import 'stock_pool.dart';
@@ -39,8 +38,9 @@ class BatchMerge {
   /// The "new request" notice for supervisors. Tests turn it off (no notification plugin).
   static bool notifySupervisors = true;
 
-  /// May this user merge without asking? (The same roles that approve stock requests.)
-  static bool canMergeDirectly({String? branchId}) => ExpiryService.canApprove(branchId: branchId);
+  /// May this user merge without asking? Never: every stock change needs approval (user,
+  /// 2026-12-12), and nobody approves their own request.
+  static bool canMergeDirectly({String? branchId}) => false;
 
   static String _id(Map b) => (b['medicineId'] ?? b['id'] ?? b['_docId'] ?? '').toString().trim();
 

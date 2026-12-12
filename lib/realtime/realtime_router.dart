@@ -1263,7 +1263,7 @@ Serial: ${data['serial'] ?? 'N/A'}
     if (medicineId == null || medicineId.isEmpty) return;
     final pool = StockPool.fromKey(data['pool']?.toString()) ?? StockPool.ofLegacyRecord(data);
     if (pool == null) return;
-    await StockLedger.markDeleted(pool.key, medicineId);
+    await StockSync.markRemovedHere(pool, medicineId);
     if (kDebugMode) vprint('✅ STOCK ITEM DELETED via LAN → ${pool.key}|$medicineId');
   }
 

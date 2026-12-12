@@ -355,10 +355,11 @@ class StockSync {
           if (data['hardDelete'] == true) {
             await StockLedger.remoteHardDeleteItem(pool, id, byHq: data['byHq'] == true);
           } else {
-            await StockLedger.markDeleted(pool, id);
-            if (isServer) {
-              final p = StockPool.fromKey(pool);
-              if (p != null) unawaited(StockCloud.markDeleted(p, id));
+            final p = StockPool.fromKey(pool);
+            if (p != null) {
+              await markRemovedHere(p, id);
+            } else {
+              await StockLedger.markDeleted(pool, id);
             }
           }
         } else {
@@ -502,6 +503,14 @@ class StockSync {
       });
     } catch (e, st) { logQuiet(e, st, 'stock_sync#4'); }
     if (uploadsToCloud) unawaited(StockCloud.saveDetails(pool, medicineId, clean));
+  }
+
+  /// Removes a batch on this PC because another PC said so (LAN). On a PC that uploads stock
+  /// the cloud copy is marked removed too (kept and retried when the cloud cannot be reached):
+  /// a removal that stayed on the PCs left a live cloud copy that came back later (2026-12-12).
+  static Future<void> markRemovedHere(StockPool pool, String medicineId) async {
+    await StockLedger.markDeleted(pool.key, medicineId);
+    if (uploadsToCloud) unawaited(StockCloud.markDeleted(pool, medicineId));
   }
 
   static Future<void> deleteBatch(StockPool pool, String medicineId) async {

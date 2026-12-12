@@ -1077,11 +1077,25 @@ class StockLedger {
     await _itemsWrite().put(key, {
       ...Map<String, dynamic>.from(cur),
       'deleted': true,
+      'deletedAt': (cur['deleted'] == true ? cur['deletedAt'] : null) ?? DateTime.now().toIso8601String(),
       'base': 0.0,
       'quantityRaw': 0.0,
       'quantity': 0.0,
     });
     _changes.add({key});
+  }
+
+  /// A cloud copy of a batch this PC has removed, holding nothing this PC has not seen (every
+  /// movement in [cloudOps] is in the batch's base or among its movements here): an old copy
+  /// whose removal never reached the cloud. Gujrat Omeprazole (2026-12-12): a batch cancelled
+  /// on 2 Dec stayed live online with 523 and came back into this PC's figures on 11 Dec.
+  /// A copy with a movement this PC does not know (stock added elsewhere) is not stale.
+  static bool isStaleCopyOfRemoved(String pool, String medicineId, List<String> cloudOps) {
+    if (!isOpen) return false;
+    final cur = _items.get(itemKey(pool, medicineId));
+    if (cur is! Map || cur['deleted'] != true) return false;
+    final known = _baseOpsOf(cur);
+    return cloudOps.every((op) => known.contains(op) || _moves.containsKey(op));
   }
 
   /// Forgets movements older than [keepMoves] that are already inside their base.

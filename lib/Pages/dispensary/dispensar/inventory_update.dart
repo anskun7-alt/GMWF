@@ -4,7 +4,6 @@ import 'package:gmwf/widgets/gmwf_loading.dart';
 import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/branch_lock.dart';
 import 'package:gmwf/widgets/gmwf_dialog.dart';
-import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:gmwf/pages/dispensary/widgets/expiry_month_picker.dart';
 import 'package:gmwf/pages/dispensary/widgets/batch_tools_dialogs.dart';
@@ -47,6 +46,8 @@ import 'package:gmwf/widgets/app_feedback.dart';
 import 'package:gmwf/pages/dispensary/widgets/delivery_details_dialog.dart';
 import 'package:gmwf/pages/dispensary/widgets/medicine_icon_badge.dart';
 import 'package:gmwf/pages/dispensary/widgets/stock_kpi_tile.dart';
+import 'package:gmwf/pages/dispensary/widgets/stock_change_dialog.dart';
+import 'package:gmwf/services/stock/stock_removal.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' show GIcons;
 
 class InventoryUpdatePage extends StatefulWidget {
@@ -2246,7 +2247,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
   static const double _colDoseWidth = 124; // "STRENGTH / DOSE" fits on one line
   static const double _colExpiryWidth = 142;
   static const double _colStockWidth = 166;
-  static const double _colActionsWidth = 154;
+  static const double _colActionsWidth = 222;
 
   Widget _buildStructuredTableHeader() {
     final c = context.comfort;
@@ -2534,36 +2535,42 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
   }
 
   Widget _buildRowActionButtons(Map<String, dynamic> med, GComfortColors c) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      mainAxisAlignment: MainAxisAlignment.end,
-      children: [
-        SizedBox(
-          width: 112,
+    // Add = green, Take off = red (user, 2026-12-12). Both open the Change stock window in
+    // that mode (Shelf count is the third choice inside it); every change is sent for approval.
+    Widget btn(String key, String label, IconData icon, Color bg, StockChangeMode mode, double w) => SizedBox(
+          width: w,
           height: 34,
           child: ElevatedButton.icon(
-            onPressed: () => _showAddStockDialog(med),
-            icon: const Icon(Icons.add_box_rounded, size: 15),
+            key: ValueKey('$key-${med['_docId'] ?? med['id'] ?? med['name']}'),
+            onPressed: () => _showAddStockDialog(med, mode: mode),
+            icon: Icon(icon, size: 15),
             // One line always: shrinks with the text size instead of wrapping.
-            label: const FittedBox(
+            label: FittedBox(
               fit: BoxFit.scaleDown,
               child: Text(
-                'Add Stock',
+                label,
                 maxLines: 1,
                 softWrap: false,
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
               ),
             ),
             style: ElevatedButton.styleFrom(
-              backgroundColor: c.brand,
-              foregroundColor: c.onBrand,
+              backgroundColor: bg,
+              foregroundColor: Colors.white,
               minimumSize: const Size(0, 34),
               padding: const EdgeInsets.symmetric(horizontal: 8),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
               elevation: 0,
             ),
           ),
-        ),
+        );
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.end,
+      children: [
+        btn('stock-add', 'Add', Icons.add_rounded, c.success, StockChangeMode.add, 76),
+        const SizedBox(width: 6),
+        btn('stock-take-off', 'Take off', Icons.remove_rounded, c.danger, StockChangeMode.remove, 94),
         const SizedBox(width: 6),
         Tooltip(
           message: 'Edit Batch / Request Changes',
@@ -2852,53 +2859,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
     return ExpiryFormat.display(str);
   }
 
-  int _expiryDaysRemaining(String? raw) {
-    if (raw == null || raw.trim().isEmpty) return 99999;
-    final dt = MasterProformaService.parseExpiryDate(raw);
-    if (dt.year >= 3000) return 99999;
-    final today = DateTime.now();
-    return dt.difference(DateTime(today.year, today.month, today.day)).inDays;
-  }
-
-  Widget _badgeChip(String label, Color fg, Color bg) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: fg.withValues(alpha: 0.3)),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.w800, color: fg),
-      ),
-    );
-  }
-
-  Widget _quickDateChip(String label, VoidCallback onTap, GComfortColors c) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(6),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-        decoration: BoxDecoration(
-          color: c.surface,
-          borderRadius: BorderRadius.circular(6),
-          border: Border.all(color: c.border),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
-            color: c.brandStrong,
-          ),
-        ),
-      ),
-    );
-  }
-
-  List<Map<String, dynamic>> _getExistingBatchesForMed(Map<String, dynamic> med, String targetCamp) {
+  List<Map<String, dynamic>> _getExistingBatchesForMed(Map<String, dynamic> med, String targetCamp, {bool consolidate = true}) {
     final pool = _poolFor(med, targetCamp);
     if (pool == null) return const [];
 
@@ -2950,6 +2911,10 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
     if (matching.isEmpty && (med['_docId'] != null || med['id'] != null)) {
       matching.add(med);
     }
+    if (!consolidate) {
+      StockReader.sortFefo(matching);
+      return matching;
+    }
 
     // Consolidate any records sharing the same normalized expiry
     final Map<String, Map<String, dynamic>> consolidated = {};
@@ -2972,12 +2937,8 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
   }
 
   // ── Add Stock Pop-up Dialog ────────────────────────────────────────────────
-  void _showAddStockDialog(Map<String, dynamic> med) {
-    final medName = _shownName(med); // shown in the dialog header only
-    final medType = med['type']?.toString() ?? 'Tablet';
-    final medDose = med['dose']?.toString() ?? '';
-    final curQty = _safeInt(med['quantity']);
-
+  /// Target camp of [med] for Change stock.
+  String _changeTargetCamp(Map<String, dynamic> med) {
     final isKarachi = CampSessionService.isKarachiFamily(_effectiveBranchId);
     String targetCamp = (med['campId'] ?? med['dispensaryId'] ?? '').toString().toLowerCase().trim();
     if (isKarachi) {
@@ -3004,835 +2965,95 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
         targetCamp = '';
       }
     }
+    return targetCamp;
+  }
 
-    final qtyCtrl = TextEditingController(text: '10');
-    bool isSubmitting = false;
-
-    // Load initial batches for targetCamp
-    List<Map<String, dynamic>> existingBatches = _getExistingBatchesForMed(med, targetCamp);
-    bool isNewBatchMode = existingBatches.isEmpty;
-
-    // Pre-select matching batch if possible
-    final clickedDocId = (med['_docId'] ?? med['id'] ?? med['medicineId'])?.toString();
-    final clickedExpiry = (med['expiryDate'] ?? '').toString().trim();
-    Map<String, dynamic>? selectedExistingBatch;
-    if (existingBatches.isNotEmpty) {
-      selectedExistingBatch = existingBatches.firstWhere(
-        (b) {
-          final bId = (b['medicineId'] ?? b['id'] ?? b['_docId'])?.toString();
-          if (clickedDocId != null && clickedDocId.isNotEmpty && bId == clickedDocId) return true;
-          final bExp = (b['expiryDate'] ?? '').toString().trim();
-          if (clickedExpiry.isNotEmpty && bExp.isNotEmpty && ExpiryFormat.sameMonth(bExp, clickedExpiry)) return true;
-          return false;
-        },
-        orElse: () => existingBatches.first,
-      );
+  /// Change stock (user, 2026-12-11): one window to add, take off or correct from the real
+  /// figure, with before -> after shown. Every path is a difference, never an overwrite.
+  Future<void> _showAddStockDialog(Map<String, dynamic> med, {StockChangeMode mode = StockChangeMode.add}) async {
+    final targetCamp = _changeTargetCamp(med);
+    final pool = _poolFor(med, targetCamp);
+    if (pool == null) {
+      _snack('Please select a specific camp above first.', err: true);
+      return;
     }
-
-    // Default new expiry date: 1 year from now
-    DateTime newExpiryDate = DateTime(DateTime.now().year + 1, DateTime.now().month, 1); // expiry day is always 01
-    final newExpiryCtrl = TextEditingController(text: DateFormat('dd-MM-yyyy').format(newExpiryDate));
-    _bookMonth = null; // automatic unless chosen in this dialog
-
-    showDialog(
-      context: context,
-      barrierDismissible: true,
-      builder: (dialogCtx) => StatefulBuilder(
-        builder: (ctx, setDialogState) {
-          final c = ctx.comfort;
-          final campLabel = targetCamp.isNotEmpty && targetCamp != 'all' && targetCamp != 'main'
-              ? CampSessionService.getCampLabel(targetCamp, _effectiveBranchId)
-              : (isKarachi ? 'Saddar Dispensary' : 'Inventory');
-
-          final int batchStock = selectedExistingBatch != null
-              ? _safeInt(selectedExistingBatch!['quantity'])
-              : (isNewBatchMode ? 0 : curQty);
-
-          return GmwfDialog(
-            icon: Icons.add_box_rounded,
-            tone: c.brand,
-            title: 'Add Stock to Inventory',
-            subtitle: 'Select an existing expiry date or create a new batch',
-            maxWidth: 520,
-            maxHeight: MediaQuery.of(ctx).size.height * 0.92,
-            onClose: () => Navigator.of(dialogCtx).pop(),
-            body: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // Med Info Card
-                      Builder(builder: (_) {
-                        final typeCol = _typeColor(medType);
-                        final barcodeStr = (med['barcode'] ?? med['rollNo'] ?? '').toString().trim();
-                        return Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: c.surfaceSunken,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: c.border),
-                          ),
-                          child: Row(
-                            children: [
-                              _buildLeadingTypeAvatar(medType, typeCol, _isDark),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      medName,
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.w700,
-                                        fontSize: 14.5,
-                                        color: c.textPrimary,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 6),
-                                    Wrap(
-                                      spacing: 6,
-                                      runSpacing: 4,
-                                      children: [
-                                        _buildUniformBarcodeBadge(MasterProformaService.displayBarcode(barcodeStr, (med['type'] ?? '').toString()), c),
-                                        _buildUniformCategoryBadge(medType, typeCol, _isDark),
-                                        _buildUniformDoseBadge(medDose, c),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                decoration: BoxDecoration(
-                                  color: (isNewBatchMode ? 0 : batchStock) == 0 ? c.dangerBg : c.successBg,
-                                  borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(
-                                    color: ((isNewBatchMode ? 0 : batchStock) == 0 ? c.danger : c.success).withValues(alpha: 0.35),
-                                  ),
-                                ),
-                                child: Column(
-                                  children: [
-                                    Text(
-                                      isNewBatchMode ? 'New Batch' : 'Batch Stock',
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.w600,
-                                        color: (isNewBatchMode ? 0 : batchStock) == 0 ? c.danger : c.success,
-                                      ),
-                                    ),
-                                    Text(
-                                      isNewBatchMode ? '0' : '$batchStock',
-                                      style: TextStyle(
-                                        fontSize: 15,
-                                        fontWeight: FontWeight.w800,
-                                        color: (isNewBatchMode ? 0 : batchStock) == 0 ? c.danger : c.success,
-                                        fontFeatures: const [FontFeature.tabularFigures()],
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        );
-                      }),
-                      const SizedBox(height: 14),
-
-                      // Target Facility Camp Selector
-                      if (_hasMultiCamps) ...[
-                        Text(
-                          'Target Facility Camp:',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: c.textSecondary,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Builder(
-                          builder: (_) {
-                            final branchCamps = CampSessionService.getCampsForBranch(_effectiveBranchId);
-                            final campsToShow = branchCamps.isNotEmpty
-                                ? branchCamps
-                                : (isKarachi
-                                    ? [
-                                        {'id': 'saddar', 'name': 'Saddar Camp'},
-                                        {'id': 'haji_camp', 'name': 'Haji Camp'},
-                                      ]
-                                    : <Map<String, dynamic>>[]);
-                            if (campsToShow.isEmpty) return const SizedBox.shrink();
-                            return Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: campsToShow.map((camp) {
-                                final cId = (camp['id'] ?? '').toString();
-                                final cName = (camp['name'] ??
-                                        CampSessionService.getCampLabel(cId, _effectiveBranchId))
-                                    .toString();
-                                final isSelected = targetCamp == cId ||
-                                    (isKarachi &&
-                                        cId == 'saddar' &&
-                                        (targetCamp.isEmpty || targetCamp == 'saddar'));
-                                return InkWell(
-                                  onTap: () {
-                                    setDialogState(() {
-                                      targetCamp = cId;
-                                      existingBatches = _getExistingBatchesForMed(med, targetCamp);
-                                      if (existingBatches.isEmpty) {
-                                        isNewBatchMode = true;
-                                        selectedExistingBatch = null;
-                                      } else {
-                                        selectedExistingBatch = existingBatches.first;
-                                      }
-                                    });
-                                  },
-                                  borderRadius: BorderRadius.circular(8),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                                    decoration: BoxDecoration(
-                                      color: isSelected ? c.brand : c.surfaceSunken,
-                                      borderRadius: BorderRadius.circular(8),
-                                      border: Border.all(
-                                        color: isSelected ? c.brand : c.border,
-                                      ),
-                                    ),
-                                    child: Text(
-                                      cName,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w700,
-                                        color: isSelected ? c.onBrand : c.textPrimary,
-                                      ),
-                                    ),
-                                  ),
-                                );
-                              }).toList(),
-                            );
-                          },
-                        ),
-                        const SizedBox(height: 14),
-                      ],
-
-                      // ── Expiry Date (Batch) Mode Selector ───────────────────
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Row(
-                            children: [
-                              Icon(Icons.event_note_rounded, size: 16, color: c.brand),
-                              const SizedBox(width: 6),
-                              Text(
-                                'Expiry Date (Batch):',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: c.textPrimary,
-                                ),
-                              ),
-                            ],
-                          ),
-                          if (existingBatches.isNotEmpty)
-                            Text(
-                              '${existingBatches.length} old batch${existingBatches.length > 1 ? 'es' : ''} available',
-                              style: TextStyle(fontSize: 11, color: c.textMuted, fontWeight: FontWeight.w500),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-
-                      // Segmented Mode Switch: [Select Old Expiry]  [+ Add New Expiry]
-                      Container(
-                        padding: const EdgeInsets.all(3),
-                        decoration: BoxDecoration(
-                          color: c.surfaceSunken,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: c.border),
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: InkWell(
-                                onTap: existingBatches.isEmpty
-                                    ? null
-                                    : () {
-                                        setDialogState(() {
-                                          isNewBatchMode = false;
-                                          selectedExistingBatch ??= existingBatches.first;
-                                        });
-                                      },
-                                borderRadius: BorderRadius.circular(8),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(vertical: 8),
-                                  decoration: BoxDecoration(
-                                    color: !isNewBatchMode ? c.surface : Colors.transparent,
-                                    borderRadius: BorderRadius.circular(8),
-                                    border: Border.all(color: !isNewBatchMode ? c.border : Colors.transparent),
-                                  ),
-                                  alignment: Alignment.center,
-                                  child: Row(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      Icon(
-                                        Icons.history_rounded,
-                                        size: 15,
-                                        color: !isNewBatchMode ? c.brand : (existingBatches.isEmpty ? c.textMuted : c.textSecondary),
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Text(
-                                        'Select Old Expiry',
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: !isNewBatchMode ? FontWeight.w700 : FontWeight.w500,
-                                          color: !isNewBatchMode ? c.brand : (existingBatches.isEmpty ? c.textMuted : c.textSecondary),
-                                        ),
-                                      ),
-                                      if (existingBatches.isNotEmpty) ...[
-                                        const SizedBox(width: 5),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                                          decoration: BoxDecoration(
-                                            color: !isNewBatchMode ? c.brandSoft : c.border,
-                                            borderRadius: BorderRadius.circular(10),
-                                          ),
-                                          child: Text(
-                                            '${existingBatches.length}',
-                                            style: TextStyle(
-                                              fontSize: 10,
-                                              fontWeight: FontWeight.w700,
-                                              color: !isNewBatchMode ? c.brandStrong : c.textSecondary,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                            Expanded(
-                              child: InkWell(
-                                onTap: () {
-                                  setDialogState(() {
-                                    isNewBatchMode = true;
-                                  });
-                                },
-                                borderRadius: BorderRadius.circular(8),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(vertical: 8),
-                                  decoration: BoxDecoration(
-                                    color: isNewBatchMode ? c.surface : Colors.transparent,
-                                    borderRadius: BorderRadius.circular(8),
-                                    border: Border.all(color: isNewBatchMode ? c.border : Colors.transparent),
-                                  ),
-                                  alignment: Alignment.center,
-                                  child: Row(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      Icon(
-                                        Icons.add_circle_outline_rounded,
-                                        size: 15,
-                                        color: isNewBatchMode ? c.brand : c.textSecondary,
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Text(
-                                        '+ Add New Expiry',
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: isNewBatchMode ? FontWeight.w700 : FontWeight.w500,
-                                          color: isNewBatchMode ? c.brand : c.textSecondary,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-
-                      // Existing Batches List
-                      if (!isNewBatchMode) ...[
-                        if (existingBatches.isEmpty)
-                          Container(
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: c.warningBg,
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(color: c.warning.withValues(alpha: 0.3)),
-                            ),
-                            child: Row(
-                              children: [
-                                Icon(Icons.info_outline_rounded, color: c.warning, size: 18),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    'No old batches found in $campLabel. Please choose "Add New Expiry" to set an expiry date.',
-                                    style: TextStyle(fontSize: 11.5, color: c.warning, fontWeight: FontWeight.w600),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          )
-                        else
-                          Container(
-                            constraints: const BoxConstraints(maxHeight: 180),
-                            decoration: BoxDecoration(
-                              color: c.surfaceSunken,
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(color: c.border),
-                            ),
-                            child: ListView.separated(
-                              shrinkWrap: true,
-                              padding: const EdgeInsets.all(6),
-                              itemCount: existingBatches.length,
-                              separatorBuilder: (_, index) => const SizedBox(height: 4),
-                              itemBuilder: (ctx, idx) {
-                                final batch = existingBatches[idx];
-                                final bExp = (batch['expiryDate'] ?? '').toString();
-                                final bStock = _safeInt(batch['quantity']);
-                                final isSelected = selectedExistingBatch != null &&
-                                    (selectedExistingBatch!['medicineId'] ?? selectedExistingBatch!['id'] ?? selectedExistingBatch!['_docId']) ==
-                                        (batch['medicineId'] ?? batch['id'] ?? batch['_docId']);
-                                final daysRemaining = _expiryDaysRemaining(bExp);
-                                final isExpired = daysRemaining < 0;
-                                final isNearExpiry = !isExpired && daysRemaining <= 60;
-
-                                return InkWell(
-                                  onTap: () {
-                                    setDialogState(() {
-                                      selectedExistingBatch = batch;
-                                    });
-                                  },
-                                  borderRadius: BorderRadius.circular(8),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                                    decoration: BoxDecoration(
-                                      color: isSelected ? c.brandSoft : c.surface,
-                                      borderRadius: BorderRadius.circular(8),
-                                      border: Border.all(
-                                        color: isSelected ? c.brand : c.border,
-                                        width: isSelected ? 1.5 : 1,
-                                      ),
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        Icon(
-                                          isSelected ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
-                                          size: 17,
-                                          color: isSelected ? c.brand : c.textMuted,
-                                        ),
-                                        const SizedBox(width: 10),
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment: CrossAxisAlignment.start,
-                                            children: [
-                                              Row(
-                                                children: [
-                                                  Text(
-                                                    'Exp: ${_formatExpiryDisplay(bExp)}',
-                                                    style: TextStyle(
-                                                      fontSize: 12.5,
-                                                      fontWeight: FontWeight.w700,
-                                                      color: isSelected ? c.brandStrong : c.textPrimary,
-                                                    ),
-                                                  ),
-                                                  const SizedBox(width: 6),
-                                                  if (isExpired)
-                                                    _badgeChip('EXPIRED', c.danger, c.dangerBg)
-                                                  else if (isNearExpiry)
-                                                    _badgeChip('EXPIRING SOON', c.warning, c.warningBg),
-                                                ],
-                                              ),
-                                              const SizedBox(height: 2),
-                                              Text(
-                                                'Current stock in this batch: $bStock units',
-                                                style: TextStyle(
-                                                  fontSize: 11,
-                                                  color: isSelected ? c.brandStrong.withValues(alpha: 0.8) : c.textMuted,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                          decoration: BoxDecoration(
-                                            color: bStock == 0 ? c.dangerBg : c.successBg,
-                                            borderRadius: BorderRadius.circular(6),
-                                          ),
-                                          child: Text(
-                                            '$bStock in stock',
-                                            style: TextStyle(
-                                              fontSize: 10.5,
-                                              fontWeight: FontWeight.w700,
-                                              color: bStock == 0 ? c.danger : c.success,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                      ],
-
-                      // New Batch Expiry Picker
-                      if (isNewBatchMode) ...[
-                        Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: c.surfaceSunken,
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: c.border),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Icon(Icons.calendar_today_rounded, size: 16, color: c.brand),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    'Set Expiry Date for New Batch:',
-                                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c.textPrimary),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 10),
-                              // Date Picker Row
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: InkWell(
-                                      onTap: () async {
-                                        // Month and year only (user, 2026-12-07): the app's month
-                                        // picker, months after this one (the same rule as before).
-                                        final now = DateTime.now();
-                                        final picked = await showGmwfMonthPicker(
-                                          ctx,
-                                          initial: newExpiryDate,
-                                          first: DateTime(now.year, now.month + 1),
-                                          last: DateTime(now.year + 15, 12),
-                                          title: 'Expiry month',
-                                        );
-                                        if (picked != null) {
-                                          setDialogState(() {
-                                            newExpiryDate = DateTime(picked.year, picked.month, 1);
-                                            newExpiryCtrl.text = ExpiryFormat.toStored(picked);
-                                          });
-                                        }
-                                      },
-                                      borderRadius: BorderRadius.circular(8),
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                                        decoration: BoxDecoration(
-                                          color: c.surface,
-                                          borderRadius: BorderRadius.circular(8),
-                                          border: Border.all(color: c.borderStrong),
-                                        ),
-                                        child: Row(
-                                          children: [
-                                            Icon(Icons.event_available_rounded, size: 18, color: c.brand),
-                                            const SizedBox(width: 8),
-                                            Text(
-                                              DateFormat('dd-MM-yyyy').format(newExpiryDate),
-                                              style: TextStyle(
-                                                fontSize: 14,
-                                                fontWeight: FontWeight.w700,
-                                                color: c.textPrimary,
-                                              ),
-                                            ),
-                                            const SizedBox(width: 6),
-                                            Text(
-                                              '(${DateFormat('MMM yyyy').format(newExpiryDate)})',
-                                              style: TextStyle(
-                                                fontSize: 11.5,
-                                                color: c.textMuted,
-                                              ),
-                                            ),
-                                            const Spacer(),
-                                            Icon(Icons.calendar_month_rounded, size: 17, color: c.brand),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 8),
-                              // Quick Expiry Shortcut Chips
-                              Wrap(
-                                spacing: 6,
-                                runSpacing: 6,
-                                children: [
-                                  _quickDateChip('+1 Year', () {
-                                    final d = DateTime(DateTime.now().year + 1, DateTime.now().month, 1);
-                                    setDialogState(() {
-                                      newExpiryDate = d;
-                                      newExpiryCtrl.text = DateFormat('dd-MM-yyyy').format(d);
-                                    });
-                                  }, c),
-                                  _quickDateChip('+2 Years', () {
-                                    final d = DateTime(DateTime.now().year + 2, DateTime.now().month, 1);
-                                    setDialogState(() {
-                                      newExpiryDate = d;
-                                      newExpiryCtrl.text = DateFormat('dd-MM-yyyy').format(d);
-                                    });
-                                  }, c),
-                                  _quickDateChip('+3 Years', () {
-                                    final d = DateTime(DateTime.now().year + 3, DateTime.now().month, 1);
-                                    setDialogState(() {
-                                      newExpiryDate = d;
-                                      newExpiryCtrl.text = DateFormat('dd-MM-yyyy').format(d);
-                                    });
-                                  }, c),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: 14),
-
-                      // Month this stock is booked under in the month-wise ledger.
-                      _bookMonthPicker(c, () => setDialogState(() {})),
-                      const SizedBox(height: 14),
-
-                      // Quantity Input with Steppers & Quick Increment Chips
-                      Text(
-                        'Quantity to Add:',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: c.textSecondary,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Row(
-                        children: [
-                          _qtyBtn(Icons.remove_rounded, () {
-                            final v = int.tryParse(qtyCtrl.text) ?? 1;
-                            if (v > 1) setDialogState(() => qtyCtrl.text = '${v - 1}');
-                          }),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: TextField(
-                              controller: qtyCtrl,
-                              textAlign: TextAlign.center,
-                              keyboardType: TextInputType.number,
-                              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                              cursorColor: c.brand,
-                              onChanged: (_) => setDialogState(() {}),
-                              style: TextStyle(
-                                color: c.brand,
-                                fontWeight: FontWeight.w800,
-                                fontSize: 20,
-                              ),
-                              decoration: InputDecoration(
-                                filled: true,
-                                fillColor: c.surfaceSunken,
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(10),
-                                  borderSide: BorderSide(color: c.border),
-                                ),
-                                enabledBorder: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(10),
-                                  borderSide: BorderSide(color: c.border),
-                                ),
-                                focusedBorder: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(10),
-                                  borderSide: BorderSide(color: c.brand, width: 1.8),
-                                ),
-                                contentPadding: const EdgeInsets.symmetric(vertical: 8),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          _qtyBtn(Icons.add_rounded, () {
-                            final v = int.tryParse(qtyCtrl.text) ?? 0;
-                            setDialogState(() => qtyCtrl.text = '${v + 1}');
-                          }),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-
-                      // Quick Increment Chips
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [10, 50, 100, 500].map((increment) {
-                          return Expanded(
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 3),
-                              child: InkWell(
-                                onTap: () {
-                                  final v = int.tryParse(qtyCtrl.text) ?? 0;
-                                  setDialogState(() => qtyCtrl.text = '${v + increment}');
-                                },
-                                borderRadius: BorderRadius.circular(8),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(vertical: 7),
-                                  decoration: BoxDecoration(
-                                    color: c.surfaceSunken,
-                                    borderRadius: BorderRadius.circular(8),
-                                    border: Border.all(color: c.border),
-                                  ),
-                                  alignment: Alignment.center,
-                                  child: Text(
-                                    '+$increment',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                      color: c.brandStrong,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          );
-                        }).toList(),
-                      ),
-                      const SizedBox(height: 14),
-
-                      // Resulting Stock Impact Preview Box
-                      Builder(builder: (_) {
-                        final addQty = int.tryParse(qtyCtrl.text) ?? 0;
-                        final int beforeQty = isNewBatchMode ? 0 : batchStock;
-                        final int afterQty = beforeQty + addQty;
-                        final String targetExpDesc = isNewBatchMode
-                            ? 'New Batch: ${DateFormat('dd-MM-yyyy').format(newExpiryDate)}'
-                            : (selectedExistingBatch != null
-                                ? 'Existing Batch: ${_formatExpiryDisplay(selectedExistingBatch!['expiryDate'])}'
-                                : 'No batch selected');
-                        return Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                          decoration: BoxDecoration(
-                            color: c.brandSoft.withValues(alpha: 0.5),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: c.brand.withValues(alpha: 0.25)),
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(Icons.inventory_rounded, size: 16, color: c.brand),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      StockAddApproval.mustAsk(_effectiveBranchId, camp: targetCamp)
-                                          ? 'Needs approval — after approval: $beforeQty + $addQty = $afterQty units'
-                                          : 'Stock Impact: $beforeQty + $addQty = $afterQty units',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w700,
-                                        color: c.brandStrong,
-                                      ),
-                                    ),
-                                    Text(
-                                      targetExpDesc,
-                                      style: TextStyle(
-                                        fontSize: 10.5,
-                                        color: c.textSecondary,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        );
-                      }),
-                    ],
-                  ),
-
-                  // Submit & Cancel Buttons
-                        actions: [
-                          TextButton(
-                              onPressed: isSubmitting ? null : () => Navigator.of(dialogCtx).pop(),
-                              child: const Text('Cancel'),
-                          ),
-                          GmwfPrimaryButton(
-                              busy: isSubmitting,
-                              onPressed: () async {
-                                      final qty = int.tryParse(qtyCtrl.text.trim()) ?? 0;
-                                      if (qty < 1) {
-                                        _snack('Enter a valid quantity (min 1)', err: true);
-                                        return;
-                                      }
-                                      if (!isNewBatchMode && selectedExistingBatch == null) {
-                                        _snack('Please select an existing expiry batch', err: true);
-                                        return;
-                                      }
-                                      final expToSubmit = isNewBatchMode
-                                          ? DateFormat('dd-MM-yyyy').format(newExpiryDate)
-                                          : (selectedExistingBatch!['expiryDate'] ?? '').toString();
-
-                                      setDialogState(() => isSubmitting = true);
-                                      Navigator.of(dialogCtx).pop();
-                                      await _submitAddStockForMed(
-                                        med: med,
-                                        qty: qty,
-                                        targetCamp: targetCamp,
-                                        isNewBatch: isNewBatchMode,
-                                        expiryDateStr: expToSubmit,
-                                        selectedExistingBatch: selectedExistingBatch,
-                                      );
-                                    },
-                              icon: Icons.add_task_rounded,
-                              label: StockAddApproval.mustAsk(_effectiveBranchId, camp: targetCamp)
-                                  ? 'Send for approval'
-                                  : _hasMultiCamps && campLabel.isNotEmpty && campLabel != 'Inventory'
-                                      ? 'Add Stock to $campLabel'
-                                      : 'Add Stock to Inventory',
-                          ),
-                        ],
-          );
-        },
-      ),
+    final campLabel = targetCamp.isNotEmpty && targetCamp != 'all' && targetCamp != 'main'
+        ? CampSessionService.getCampLabel(targetCamp, _effectiveBranchId)
+        : '';
+    String idOf(Map b) => (b['medicineId'] ?? b['id'] ?? b['_docId'] ?? '').toString();
+    final batches = <StockChangeBatch>[
+      for (final b in _getExistingBatchesForMed(med, targetCamp, consolidate: false))
+        if (idOf(b).isNotEmpty)
+          StockChangeBatch(
+            id: idOf(b),
+            expiry: b['expiryDate'] ?? b['expiry'],
+            qty: StockLedger.quantityOf(pool.key, idOf(b)),
+            record: {...b, '_docId': idOf(b)},
+          ),
+    ];
+    final clicked = (med['_docId'] ?? med['id'] ?? med['medicineId'])?.toString();
+    final r = await showStockChangeDialog(
+      context,
+      name: _shownName(med),
+      type: (med['type'] ?? '').toString(),
+      dose: (med['dose'] ?? '').toString(),
+      code: MasterProformaService.displayBarcode(
+          (med['barcode'] ?? med['rollNo'] ?? '').toString().trim(), (med['type'] ?? '').toString()),
+      placeLabel: campLabel,
+      batches: batches,
+      initialMode: mode,
+      initialBatchId: clicked,
+      countNeedsApproval: _editNeedsApproval,
     );
+    if (r == null || !mounted) return;
+    switch (r.mode) {
+      case StockChangeMode.add:
+        _bookMonth = r.month;
+        final b = r.batch;
+        await _submitAddStockForMed(
+          med: med,
+          qty: r.amount.round(),
+          targetCamp: targetCamp,
+          isNewBatch: b == null,
+          expiryDateStr: b == null
+              ? DateFormat('dd-MM-yyyy').format(r.newExpiry!)
+              : (b.record['expiryDate'] ?? b.expiry ?? '').toString(),
+          selectedExistingBatch: b?.record,
+        );
+      case StockChangeMode.remove:
+        try {
+          await StockRemoval.sendRequest(
+            pool: pool,
+            batch: r.batch!.record,
+            qty: r.amount,
+            reason: r.reason,
+            note: r.note,
+            foundBy: LocalStorageService.getActiveUsername(),
+            branchId: _effectiveBranchId,
+          );
+          if (!mounted) return;
+          GmwfNotify.done(context, 'Sent for approval',
+              detail: '-${StockChangeDialog.fmt(r.amount)} ${_shownName(med)}. Nothing leaves the stock until someone else approves it.');
+          _loadAllMedicines();
+        } catch (e) {
+          _snack('Could not send: $e', err: true);
+        }
+      case StockChangeMode.count:
+        final b = r.batch!;
+        await _submitEditRequest(
+          {...b.record, 'quantity': b.qty},
+          {
+            'quantity': r.amount,
+            'reason': [r.reason, if (r.note.isNotEmpty) r.note].join(': '),
+          },
+        );
+        _loadAllMedicines();
+    }
   }
 
   /// Month ("yyyy-MM") the stock being added is booked under in the month-wise ledger.
   /// null = automatic (the month it is entered in). Reset each time the dialog opens.
   String? _bookMonth;
-
-  Widget _bookMonthPicker(GComfortColors c, VoidCallback refresh) {
-    final now = DateTime.now();
-    final options = <String?>[
-      null,
-      for (var i = 1; i <= 11; i++) DateFormat('yyyy-MM').format(DateTime(now.year, now.month - i)),
-    ];
-    String label(String? m) {
-      if (m == null) return 'Automatic — ${DateFormat('MMMM yyyy').format(now)}';
-      final p = m.split('-');
-      return DateFormat('MMMM yyyy').format(DateTime(int.parse(p[0]), int.parse(p[1])));
-    }
-
-    return Align(
-      alignment: AlignmentDirectional.centerStart,
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        alignment: AlignmentDirectional.centerStart,
-        child: GmwfSelect<String?>(
-          label: 'Stock month',
-          icon: GIcons.calendar,
-          height: 38,
-          searchAfter: 12,
-          value: _bookMonth,
-          items: [for (final m in options) GmwfSelectItem<String?>(m, label(m))],
-          onChanged: (v) {
-            _bookMonth = v;
-            refresh();
-          },
-        ),
-      ),
-    );
-  }
 
   // ── Submit Add Stock for specific medicine ──────────────────────────────────
   Future<void> _submitAddStockForMed({
@@ -4085,9 +3306,10 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
     }
   }
 
-  /// Only the dispenser asks for approval; every other role (doctor, supervisor, managers,
-  /// executives) changes the batch directly (user rule, 2026-11-21).
-  bool get _editNeedsApproval => widget.isDispenser && !widget.isAdmin && !widget.isDoctor;
+  /// Every stock change needs approval, whoever makes it (user, 2026-12-12: "everything now
+  /// needs approvals"; replaces the 2026-11-21 rule that only the dispenser asked). Nobody
+  /// approves their own request.
+  bool get _editNeedsApproval => true;
 
   /// Every real batch (one per expiry) of the same medicine in the same pool, earliest
   /// expiry first, so the user picks exactly which batch to edit.
@@ -4156,24 +3378,6 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
         onSubmit: (batch, updatedFields) =>
             _submitEditRequest(batch, updatedFields),
         onDelete: (batch, reason) => _submitDeleteRequest(batch, reason),
-      ),
-    );
-  }
-
-  Widget _qtyBtn(IconData icon, VoidCallback fn) {
-    final c = context.comfort;
-    return InkWell(
-      onTap: fn,
-      borderRadius: BorderRadius.circular(10),
-      child: Container(
-        width: 44,
-        height: 44,
-        decoration: BoxDecoration(
-          color: c.brandSoft,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: c.brand.withValues(alpha: 0.3)),
-        ),
-        child: Icon(icon, color: c.brand, size: 22),
       ),
     );
   }

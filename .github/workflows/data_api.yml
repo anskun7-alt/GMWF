@@ -1,0 +1,211 @@
+# GMWF Data API on Hostinger: test, deploy, off-site backup. Nothing is done by hand on the server.
+# Guide: docs/HOSTINGER_SETUP_GUIDE.md
+#
+#  push to a version branch (1.6.7.5 …) that changes hosting/data_api/**
+#     → test against a real MariaDB (tables create themselves, backup restores)
+#     → only if the tests pass: write config.php from the secrets, upload over FTPS,
+#       call /health (which creates / updates the tables), fail loudly if it is not ok.
+#  every night 03:30 Pakistan time (needs this file on the default branch, guide §9)
+#     → make a fresh backup on Hostinger and keep a copy here for 30 days.
+
+name: Data API
+
+on:
+  push:
+    branches: ['1.*', 'main']
+    paths: ['hosting/data_api/**', '.github/workflows/data_api.yml']
+  pull_request:
+    paths: ['hosting/data_api/**', '.github/workflows/data_api.yml']
+  workflow_dispatch:
+  schedule:
+    - cron: '30 22 * * *'
+
+concurrency:
+  group: data-api-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: root
+          MARIADB_DATABASE: gmwf_test
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s --health-timeout=5s --health-retries=30
+    defaults:
+      run:
+        working-directory: hosting/data_api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: pdo_mysql, curl, mbstring, zlib, openssl
+          coverage: none
+      - name: Every PHP file parses
+        run: find . -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: Migrations only add things
+        run: bash tests/check_migrations.sh
+      - name: Smoke test (tables create themselves, auth, CORS, backup + restore)
+        env:
+          GMWF_DB_HOST: 127.0.0.1
+          GMWF_DB_PORT: '3306'
+          GMWF_DB_NAME: gmwf_test
+          GMWF_DB_USER: root
+          GMWF_DB_PASSWORD: root
+          GMWF_ADMIN_TOKEN: ci-admin-token-0123456789abcdef0123
+        run: bash tests/smoke.sh
+
+  deploy:
+    needs: test
+    if: >-
+      github.repository == 'gmwf-1122/GMWF' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    environment: hostinger
+    defaults:
+      run:
+        working-directory: hosting/data_api
+    env:
+      FTP_HOST: ${{ secrets.HOSTINGER_FTP_HOST }}
+      PUBLIC_DIR: ${{ secrets.HOSTINGER_PUBLIC_DIR }}
+      PRIVATE_DIR: ${{ secrets.HOSTINGER_PRIVATE_DIR }}
+      API_URL: ${{ secrets.DATA_API_URL }}
+      ADMIN_TOKEN: ${{ secrets.DATA_API_ADMIN_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Are the Hostinger secrets set?
+        id: ready
+        run: |
+          missing=""
+          for v in FTP_HOST PUBLIC_DIR PRIVATE_DIR API_URL ADMIN_TOKEN; do
+            [ -n "${!v}" ] || missing="$missing $v"
+          done
+          if [ -n "$missing" ]; then
+            echo "::warning::Not deployed: GitHub secrets missing:$missing (guide section 5)"
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Write config.php from the secrets
+        if: steps.ready.outputs.ok == 'true'
+        env:
+          DB_HOST: ${{ secrets.DATA_API_DB_HOST }}
+          DB_NAME: ${{ secrets.DATA_API_DB_NAME }}
+          DB_USER: ${{ secrets.DATA_API_DB_USER }}
+          DB_PASSWORD: ${{ secrets.DATA_API_DB_PASSWORD }}
+          ORIGINS: ${{ secrets.DATA_API_ALLOWED_ORIGINS }}
+        run: |
+          php -r '
+            $c = [
+              "db_host" => getenv("DB_HOST") ?: "localhost",
+              "db_port" => 3306,
+              "db_name" => getenv("DB_NAME"),
+              "db_user" => getenv("DB_USER"),
+              "db_password" => getenv("DB_PASSWORD"),
+              "firebase_project_id" => "gmwf-8fc4c",
+              "admin_token" => getenv("ADMIN_TOKEN"),
+              "allowed_origins" => array_values(array_filter(array_map("trim", explode(",", (string)getenv("ORIGINS"))))),
+              "backup_keep" => 30,
+            ];
+            foreach (["db_name","db_user","db_password"] as $k) { if (!$c[$k]) { fwrite(STDERR, "secret for $k is empty\n"); exit(1); } }
+            if (strlen($c["admin_token"]) < 24) { fwrite(STDERR, "DATA_API_ADMIN_TOKEN must be 24+ characters\n"); exit(1); }
+            file_put_contents("app/config.php", "<?php\n// Written by the deploy workflow. Do not edit.\nreturn " . var_export($c, true) . ";\n");
+          '
+
+      - name: Tell the web folder where the private folder is
+        if: steps.ready.outputs.ok == 'true'
+        run: |
+          rel="$(realpath -m --relative-to="/ftp/${PUBLIC_DIR%/}" "/ftp/${PRIVATE_DIR%/}")"
+          printf "<?php\n// Written by the deploy workflow.\nreturn '%s';\n" "$rel" > public/_where.php
+          echo "private folder, seen from the web folder: $rel"
+
+      - name: Upload the private folder (code, config, migrations)
+        if: steps.ready.outputs.ok == 'true'
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.HOSTINGER_FTP_HOST }}
+          username: ${{ secrets.HOSTINGER_FTP_USER }}
+          password: ${{ secrets.HOSTINGER_FTP_PASSWORD }}
+          protocol: ${{ vars.HOSTINGER_FTP_PROTOCOL || 'ftps' }}
+          local-dir: hosting/data_api/app/
+          server-dir: ${{ secrets.HOSTINGER_PRIVATE_DIR }}/
+          exclude: |
+            state/**
+            backups/**
+            logs/**
+
+      - name: Upload the web folder
+        if: steps.ready.outputs.ok == 'true'
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.HOSTINGER_FTP_HOST }}
+          username: ${{ secrets.HOSTINGER_FTP_USER }}
+          password: ${{ secrets.HOSTINGER_FTP_PASSWORD }}
+          protocol: ${{ vars.HOSTINGER_FTP_PROTOCOL || 'ftps' }}
+          local-dir: hosting/data_api/public/
+          server-dir: ${{ secrets.HOSTINGER_PUBLIC_DIR }}/
+
+      - name: Check the live API (this call also creates / updates the tables)
+        if: steps.ready.outputs.ok == 'true'
+        run: |
+          set -e
+          url="${API_URL%/}"
+          for i in 1 2 3 4 5; do
+            h="$(curl -sS -H "X-GMWF-Admin: $ADMIN_TOKEN" "$url/health" || true)"
+            echo "$h" | grep -q '"ok":true' && break
+            echo "attempt $i: $h"; sleep 5
+          done
+          echo "$h" | grep -q '"ok":true' || { echo "::error::Live API is not healthy: $h"; exit 1; }
+          echo "$h" | grep -q '"migrationsEditedAfterRunning":\[\]' || echo "::warning::A migration file was edited after it ran. Add a new file instead."
+          echo "$h" | grep -q '"school_students"' || { echo "::error::School tables are missing"; exit 1; }
+          code="$(curl -s -o /dev/null -w '%{http_code}' "$url/whoami")"
+          [ "$code" = 401 ] || { echo "::error::/whoami without sign-in gave $code (expected 401)"; exit 1; }
+          code="$(curl -s -o /dev/null -w '%{http_code}' "${url/https:/http:}/health")"
+          echo "plain http answered $code (expected a redirect to https)"
+          echo "### Data API is live" >> "$GITHUB_STEP_SUMMARY"
+          echo '```json' >> "$GITHUB_STEP_SUMMARY"; echo "$h" >> "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+  offsite-backup:
+    if: >-
+      github.repository == 'gmwf-1122/GMWF' &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    environment: hostinger
+    env:
+      API_URL: ${{ secrets.DATA_API_URL }}
+      ADMIN_TOKEN: ${{ secrets.DATA_API_ADMIN_TOKEN }}
+      PASSPHRASE: ${{ secrets.DATA_API_BACKUP_PASSPHRASE }}
+    steps:
+      - name: Make a fresh backup on Hostinger, download and encrypt it
+        id: dl
+        run: |
+          set -e
+          if [ -z "$API_URL" ] || [ -z "$ADMIN_TOKEN" ] || [ ${#PASSPHRASE} -lt 16 ]; then
+            echo "::warning::Off-site backup skipped: DATA_API_URL / DATA_API_ADMIN_TOKEN / DATA_API_BACKUP_PASSPHRASE (16+ characters) not set"
+            echo "ok=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          url="${API_URL%/}"
+          curl -fsS -X POST -H "X-GMWF-Admin: $ADMIN_TOKEN" "$url/admin/backup/run"
+          curl -fsS -H "X-GMWF-Admin: $ADMIN_TOKEN" -o backup.sql.gz "$url/admin/backup/latest"
+          gzip -t backup.sql.gz
+          # Encrypted, so the copy kept on GitHub is unreadable without the passphrase.
+          gpg --batch --yes --pinentry-mode loopback --symmetric --cipher-algo AES256 \
+              --passphrase "$PASSPHRASE" -o backup.sql.gz.gpg backup.sql.gz
+          rm -f backup.sql.gz
+          echo "name=gmwf-data-backup-$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: steps.dl.outputs.ok == 'true'
+        with:
+          name: ${{ steps.dl.outputs.name }}
+          path: backup.sql.gz.gpg
+          retention-days: 30

@@ -288,6 +288,7 @@ class _GmwfDateDialogState extends State<_GmwfDateDialog> {
         if (_allowed(t.add(const Duration(days: 1)))) ('Tomorrow', () => _quick(t.add(const Duration(days: 1)))),
       ] else ...[
         ('Today', () => _quick(t, t)),
+        ('Yesterday', () => _quick(t.subtract(const Duration(days: 1)), t.subtract(const Duration(days: 1)))),
         ('Last 7 days', () => _quick(t.subtract(const Duration(days: 6)), t)),
         ('This month', () => _quick(DateTime(t.year, t.month, 1), DateTime(t.year, t.month, DateUtils.getDaysInMonth(t.year, t.month)))),
         ('Last month', () => _quick(DateTime(t.year, t.month - 1, 1), DateTime(t.year, t.month, 0))),

@@ -27,6 +27,7 @@ import '../services/camp_session_service.dart';
 import '../services/stock/expiry_format.dart';
 import '../services/stock/expiry_service.dart';
 import '../services/stock/batch_merge.dart';
+import '../services/stock/stock_request_wipe_guard.dart';
 import '../services/stock/stock_removal.dart';
 import '../services/stock/stock_add_approval.dart';
 import '../services/family_fix.dart';
@@ -2739,6 +2740,12 @@ class _StableRequestTabState extends State<_StableRequestTab>
     required String? reviewerName,
     String? docReason,
   }) async {
+    // Stock asked for before this place's stock was wiped never comes back (2026-12-12).
+    final wipeBlock = StockRequestWipeGuard.blockReason(
+        {...data, 'requestId': docId, 'requestType': requestType},
+        StockPool.of(branch, reqCampId, fallbackCamp: CampSessionService.getActiveCamp(branch)));
+    if (wipeBlock != null) throw wipeBlock;
+
     if (requestType == 'patient_edit') {
       final patientId = data['patientId'] as String?;
       final toApplyRaw = data['draftData'] ?? data['proposedData'];

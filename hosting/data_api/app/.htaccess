@@ -1,0 +1,2 @@
+# Private folder: code, config, backups, logs. Never served, even if it ends up under a web root.
+Require all denied

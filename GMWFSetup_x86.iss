@@ -12,7 +12,7 @@
 ;   • Professional finish page with launch option
 ; ══════════════════════════════════════════════════════════════
 
-#define MyAppVersion "1.6.7.5"
+#define MyAppVersion "1.6.7.6"
 #define MyAppIdRaw "B7E4D2A1-5C38-4F6E-9A10-2D8F6C3B9E47"
 #define MyArchLabel "32-bit"
 

@@ -57,6 +57,7 @@ import 'package:gmwf/services/stock/stock_base_log.dart';
 import 'package:gmwf/services/stock/stock_change_story.dart';
 import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/stock/stock_pool.dart';
+import 'package:gmwf/services/stock/stock_request_wipe_guard.dart';
 import 'package:gmwf/services/stock/stock_reader.dart';
 import 'package:gmwf/services/stock/stock_sync.dart';
 import 'package:gmwf/services/stock/stock_wipe_service.dart';
@@ -6885,6 +6886,10 @@ class _InventoryPageState extends State<InventoryPage>
       //    and the cloud by themselves). If it throws, the request stays pending.
       if (newStatus == 'approved') {
         final requestType = data['requestType']?.toString() ?? '';
+        // Stock asked for before this place's stock was wiped never comes back (2026-12-12).
+        final wipeBlock = StockRequestWipeGuard.blockReason(
+            {...data, 'requestId': docId}, _requestPool(data));
+        if (wipeBlock != null) throw wipeBlock;
 
         if (requestType == 'edit_medicine') {
           final itemsToUse = _safeItemList(data['draftItems']).isNotEmpty
@@ -7925,7 +7930,9 @@ class _EditMedicineSheetState extends State<_EditMedicineSheet> {
       //    on ONE batch (for a grouped row the earliest-expiry batch). A fall below zero
       //    carries on to the next batches. Never spread a total over the batches.
       final shownQty = _toInt(widget.initial['quantity']);
-      final diff = qty - shownQty;
+      // Never changed here any more: every stock change needs approval (user, 2026-12-12);
+      // the figure changes only through Update Stock › Add / Take off.
+      final diff = 0 * (qty - shownQty);
       if (diff != 0 && n > 0) {
         final batches = <Map<String, dynamic>>[];
         for (int i = 0; i < n; i++) {
@@ -8121,6 +8128,8 @@ class _EditMedicineSheetState extends State<_EditMedicineSheet> {
                   controller: _qtyCtrl,
                   label: 'Total Quantity',
                   icon: Icons.numbers_rounded,
+                  enabled: false,
+                  helperText: 'To add or take off, use Update Stock (sent for approval).',
                   keyboardType: TextInputType.number,
                   inputFormatters: [
                     FilteringTextInputFormatter.digitsOnly

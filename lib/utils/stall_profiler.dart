@@ -16,6 +16,7 @@
 
 import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
+import 'dart:isolate';
 import 'dart:convert';
 import 'dart:developer' as dev;
 import 'dart:io';
@@ -79,9 +80,14 @@ class StallProfiler {
       ws = await WebSocket.connect(_wsUri.toString()).timeout(const Duration(seconds: 4));
       final pending = <String, Completer<Map<String, dynamic>>>{};
       var nextId = 0;
-      ws.listen((raw) {
+      ws.listen((raw) async {
         try {
-          final m = jsonDecode(raw as String) as Map<String, dynamic>;
+          // The CPU samples answer can be many MB: reading it here froze the screen for
+          // seconds (2026-12-11, 3–10 s "stalls" that were the profiler itself). Read big
+          // answers on a background isolate.
+          final text = raw as String;
+          final m = (text.length > 64 * 1024 ? await Isolate.run(() => jsonDecode(text)) : jsonDecode(text))
+              as Map<String, dynamic>;
           final c = pending.remove(m['id']?.toString());
           if (c != null) c.complete((m['result'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{});
         } catch (e, st) { logQuiet(e, st, 'stall_profiler#1'); }
