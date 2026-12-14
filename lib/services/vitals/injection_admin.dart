@@ -240,6 +240,82 @@ class InjectionAdmin {
     return [for (final e in seen.entries) if (e.value > 1) names[e.key]!];
   }
 
+  /// Why [line] cannot go into [target]'s syringe, or null when it can (user, 2026-12-14: the
+  /// doctor set B-12 into Paracetamol AND Paracetamol into B-12, so no injection had a route
+  /// or a place). One injection is the main one; the others go into it, never into each other.
+  static String? cannotMix(Map line, Map target, List lines) {
+    if (identical(line, target)) return 'An injection cannot go into its own syringe.';
+    final me = labelOf(line).toLowerCase();
+    final targetMix = (of(target)['mixWith'] ?? '').toString().trim().toLowerCase();
+    if (targetMix.isNotEmpty && targetMix == me) {
+      return '${labelOf(target)} is already set to go into this one. Change that one first.';
+    }
+    if (targetMix.isNotEmpty) {
+      final main = partnerOf(target, lines);
+      return '${labelOf(target)} goes into ${main == null ? 'another' : labelOf(main)}\'s syringe: '
+          'pick ${main == null ? 'that one' : labelOf(main)} instead.';
+    }
+    final intoMe = mixedInto(line, lines);
+    if (intoMe.isNotEmpty) {
+      return '${intoMe.join(' + ')} already go${intoMe.length == 1 ? 'es' : ''} into this one. '
+          'Unlink ${intoMe.length == 1 ? 'it' : 'them'} first.';
+    }
+    return null;
+  }
+
+  /// Every wrong "same syringe" setting in a prescription: two injections pointing at each
+  /// other, a chain (A into B into C), or a name that is not on the prescription. Save and
+  /// Update refuse while this is not empty.
+  static List<String> mixProblems(List lines) {
+    final out = <String>[];
+    final seen = <String>{};
+    for (final l in lines) {
+      if (l is! Map) continue;
+      final mix = (of(l)['mixWith'] ?? '').toString().trim();
+      if (mix.isEmpty) continue;
+      final t = partnerOf(l, lines);
+      if (t == null) {
+        out.add('${labelOf(l)} is set to go into "$mix", which is not on this prescription.');
+        continue;
+      }
+      final tMix = (of(t)['mixWith'] ?? '').toString().trim();
+      if (tMix.isEmpty) continue;
+      final key = ([labelOf(l), labelOf(t)]..sort()).join('|');
+      if (tMix.toLowerCase() == labelOf(l).toLowerCase()) {
+        if (seen.add(key)) {
+          out.add('${labelOf(l)} and ${labelOf(t)} are each set to go into the other\'s syringe, '
+              'so neither has a route or a place.');
+        }
+      } else if (seen.add(key)) {
+        out.add('${labelOf(l)} goes into ${labelOf(t)}, which itself goes into another syringe.');
+      }
+    }
+    return out;
+  }
+
+  /// Lines named in [mixProblems]: the pairs to give separately with one tap.
+  static List<Map> mixProblemLines(List lines) => [
+        for (final l in lines)
+          if (l is Map && (of(l)['mixWith'] ?? '').toString().trim().isNotEmpty) ...[
+            if (partnerOf(l, lines) == null || (of(partnerOf(l, lines)!)['mixWith'] ?? '').toString().trim().isNotEmpty) l,
+          ],
+      ];
+
+  /// "Give separately": clears the wrong same-syringe settings so every injection is on its own.
+  static void clearMixProblems(List lines) {
+    for (final l in mixProblemLines(lines)) {
+      final a = l[field];
+      if (a is Map) {
+        final next = Map<String, dynamic>.from(a)..remove('mixWith');
+        if (next.isEmpty) {
+          l.remove(field);
+        } else {
+          l[field] = next;
+        }
+      }
+    }
+  }
+
   /// Syringe number for every line that shares a syringe ("Syringe 1" on both lines of a pair),
   /// in list order. Lines on their own are not in the map.
   static Map<Map, int> syringeGroups(List lines) {

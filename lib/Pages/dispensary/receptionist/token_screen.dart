@@ -35,7 +35,10 @@ import 'package:gmwf/design/design_system.dart';
 import 'package:gmwf/utils/branch_labels.dart';
 import 'package:gmwf/services/family_fix.dart';
 import 'package:gmwf/services/family_spouse.dart';
+import 'package:gmwf/pages/dispensary/receptionist/family_tree_view.dart';
+import 'package:gmwf/services/spouse_child_match.dart';
 import 'package:gmwf/pages/dispensary/widgets/family_fix_dialog.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
 
 class TokenScreen extends StatefulWidget {
   final String branchId;
@@ -740,6 +743,16 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
         }
       }
 
+      // Rule 1b: placeholder CNIC (00000-…, 11111-…: patient without a card). The CNIC rules
+      // skip it, so the same person could get token after token (user, 2026-12-14). Same
+      // record id AND the exact same name = the same person; two people sharing a placeholder
+      // CNIC have different names, so they still each get their own token.
+      if (!isMatch && pNameNorm.isNotEmpty && pNameNorm == eNameNorm) {
+        final ids = {cleanId, cleanResolvedPId}..removeWhere((s) => s.isEmpty);
+        final eIds = {cleanEId, cleanResolvedEId}..removeWhere((s) => s.isEmpty);
+        if (ids.any(eIds.contains)) isMatch = true;
+      }
+
       // Rule 4: Phone matching (non-dummy) + EXACT name match — only when the two do not
       // carry different CNICs (same name + same phone on two CNICs = two people; one
       // token used to show on every one of them).
@@ -1189,6 +1202,9 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
         blocked: false,
       );
     }
+    if (_childNeedsAdult(p) != null) {
+      return (label: 'Add the adult first', tone: c.warning, icon: Icons.person_add_alt_1_rounded, blocked: false);
+    }
     return (label: 'Can get a token', tone: c.success, icon: Icons.check_circle_rounded, blocked: false);
   }
 
@@ -1218,50 +1234,53 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
           ]),
         );
 
-    Widget group(String? title, List<Map<String, dynamic>> people) {
-      final adults = people.where((p) => !LocalStorageService.isChildPatientRecord(p)).toList();
-      final kids = people.where(LocalStorageService.isChildPatientRecord).toList();
-      return Container(
-        margin: const EdgeInsets.only(bottom: 10),
-        decoration: BoxDecoration(
-          color: c.surface,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: title == null ? c.border : c.brand.withValues(alpha: 0.35)),
-        ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          if (title != null)
-            Container(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-              decoration: BoxDecoration(
-                color: c.brandSoft,
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(11)),
-              ),
-              child: Row(children: [
-                Icon(Icons.link_rounded, size: 15, color: c.brand),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text("Spouse's family · $title",
-                      style: TextStyle(color: c.brand, fontSize: 12, fontWeight: FontWeight.w800)),
-                ),
-              ]),
-            ),
-          for (var i = 0; i < adults.length; i++) ...[
-            if (i > 0) Divider(height: 1, color: c.border),
-            _familyRow(c, adults[i], isMobile, child: false),
-          ],
-          for (var i = 0; i < kids.length; i++) ...[
-            if (adults.isNotEmpty || i > 0) Divider(height: 1, indent: 44, color: c.border),
-            _familyRow(c, kids[i], isMobile, child: true, last: i == kids.length - 1, treeLine: adults.isNotEmpty),
-          ],
-        ]),
+    // One tree: the CNIC holder, a linked spouse under them, and the children of both
+    // (user, 2026-12-14: "the spouses share the children").
+    // A child that looks the same on both spouses' CNICs is flagged (asked in Fix family).
+    final sameAs = <String, String>{};
+    if (spouseGroups.isNotEmpty) {
+      final ownKids = own.where(LocalStorageService.isChildPatientRecord).toList();
+      final theirKids = [
+        for (final g in spouseGroups.values) ...g.where(LocalStorageService.isChildPatientRecord),
+      ];
+      for (final pr in SpouseChildMatch.pairs(ownKids, theirKids)) {
+        sameAs[pr.aId] = _getPatientDisplayName(pr.b);
+        sameAs[pr.bId] = _getPatientDisplayName(pr.a);
+      }
+    }
+
+    FamilyTreePerson person(Map<String, dynamic> p, String? via) {
+      final status = _rowStatus(p, c);
+      final rawAge = p['age'] ?? p['patientAge'];
+      return FamilyTreePerson(
+        name: _getPatientDisplayName(p),
+        isChild: LocalStorageService.isChildPatientRecord(p),
+        age: rawAge is num ? rawAge.toInt() : int.tryParse(rawAge?.toString() ?? ''),
+        gender: (p['gender'] ?? p['patientGender'] ?? '').toString(),
+        blood: (p['bloodGroup'] ?? '').toString().trim().toUpperCase(),
+        viaSpouse: via,
+        maybeSameAs: sameAs[SpouseChildMatch.idOf(p)],
+        statusLabel: status.label,
+        statusIcon: status.icon,
+        statusTone: status.tone,
+        blocked: status.blocked,
+        data: p,
       );
     }
 
+    final tree = [
+      for (final p in own) person(p, null),
+      for (final g in spouseGroups.entries)
+        for (final p in g.value) person(p, g.key),
+    ];
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       const SizedBox(height: 8),
       header(),
-      if (own.isNotEmpty) group(null, own),
-      for (final g in spouseGroups.entries) group(g.key, g.value),
+      FamilyTreeView(
+        people: tree,
+        compact: isMobile,
+        onSelect: (p) async => await _selectPatient(p.data),
+      ),
       const SizedBox(height: 8),
     ]);
   }
@@ -1279,99 +1298,6 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
           Text(text, style: TextStyle(color: tone ?? c.textSecondary, fontSize: 11.5, fontWeight: FontWeight.w600)),
         ]),
       );
-
-  Widget _familyRow(GComfortColors c, Map<String, dynamic> p, bool isMobile,
-      {required bool child, bool last = false, bool treeLine = false}) {
-    final name = _getPatientDisplayName(p);
-    final tone = child ? c.info : c.brand;
-    final status = _rowStatus(p, c);
-    final rawAge = p['age'] ?? p['patientAge'];
-    final age = rawAge is num ? rawAge.toInt() : int.tryParse(rawAge?.toString() ?? '');
-    final gender = (p['gender'] ?? p['patientGender'] ?? '').toString().trim();
-    final blood = (p['bloodGroup'] ?? '').toString().trim().toUpperCase();
-    final guardian = child ? _resolveChildGuardianName(p) : null;
-    final facts = [
-      if (gender.isNotEmpty && gender.toLowerCase() != 'unknown' && gender.toLowerCase() != 'null') gender,
-      if (age != null && age > 0) '$age yrs',
-      if (blood.isNotEmpty && blood != 'N/A') 'Blood $blood',
-      if (child && guardian != null && guardian.isNotEmpty) 'Guardian: $guardian',
-    ];
-    final parts = name.trim().split(RegExp(r'\s+')).where((s) => s.isNotEmpty).toList();
-    final initials = parts.isEmpty
-        ? '?'
-        : (parts.first.characters.first + (parts.length > 1 ? parts.last.characters.first : '')).toUpperCase();
-
-    return InkWell(
-      onTap: () async => await _selectPatient(p),
-      child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: isMobile ? 10 : 12, vertical: isMobile ? 8 : 10),
-        child: Row(children: [
-          // Tree line from the CNIC holder down to each child.
-          if (child && treeLine)
-            SizedBox(
-              width: 22,
-              height: 40,
-              child: CustomPaint(painter: _TreeLinePainter(color: c.borderStrong, last: last)),
-            ),
-          CircleAvatar(
-            radius: child ? 16 : 19,
-            backgroundColor: tone.withValues(alpha: 0.12),
-            child: Text(initials, style: TextStyle(color: tone, fontSize: child ? 11.5 : 13, fontWeight: FontWeight.w800)),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                Flexible(
-                  child: Text(name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: c.textPrimary, fontSize: child ? 14 : 15, fontWeight: FontWeight.w700)),
-                ),
-                const SizedBox(width: 6),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                  decoration: BoxDecoration(
-                    color: tone.withValues(alpha: 0.10),
-                    borderRadius: BorderRadius.circular(5),
-                  ),
-                  child: Text(child ? 'Child' : 'CNIC holder',
-                      style: TextStyle(color: tone, fontSize: 10, fontWeight: FontWeight.w700)),
-                ),
-              ]),
-              if (facts.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: Text(facts.join(' · '),
-                      maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: c.textSecondary, fontSize: 12)),
-                ),
-              if (child && age != null && age >= 18 && age <= 120)
-                Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: Text('Saved as a child but $age: fix with Fix family',
-                      style: TextStyle(color: c.warning, fontSize: 11.5, fontWeight: FontWeight.w700)),
-                ),
-              const SizedBox(height: 4),
-              Row(mainAxisSize: MainAxisSize.min, children: [
-                Icon(status.icon, size: 13, color: status.tone),
-                const SizedBox(width: 4),
-                Flexible(
-                  child: Text(status.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: status.tone, fontSize: 11.5, fontWeight: FontWeight.w700)),
-                ),
-              ]),
-            ]),
-          ),
-          const SizedBox(width: 8),
-          Text(status.blocked ? 'View' : 'Select',
-              style: TextStyle(color: status.blocked ? c.textSecondary : c.brand, fontSize: 12.5, fontWeight: FontWeight.w800)),
-          Icon(Icons.chevron_right_rounded, size: 20, color: status.blocked ? c.textSecondary : c.brand),
-        ]),
-      ),
-    );
-  }
 
   /// Rebuilds a wiped patient record (blank name/CNIC/phone) from tokens and prescriptions,
   /// strictly isolating adults from children so family members sharing a CNIC never
@@ -1816,6 +1742,13 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
     final Map<String, dynamic>? pinned = forPatient ?? _patientData;
     if (pinned == null || _nextSerial == null) return;
     final Map<String, dynamic> patient = pinned;
+
+    // No token for a child until an adult is saved on the CNIC.
+    final needsAdult = _childNeedsAdult(patient);
+    if (needsAdult != null) {
+      await _askToAddAdult(patient, needsAdult);
+      return;
+    }
 
     final patientId = patient['patientId'] as String?;
     if (patientId == null || patientId.isEmpty) {
@@ -2368,6 +2301,10 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
         selectedStatus = 'Zakat';
       }
       String selectedGender = _patientData!['gender']?.toString() ?? 'Male';
+      if (!const ['Male', 'Female', 'Other'].contains(selectedGender)) {
+        final g = selectedGender.toLowerCase();
+        selectedGender = g.startsWith('f') ? 'Female' : (g.startsWith('m') ? 'Male' : 'Other');
+      }
 
       final dobValue = _patientData!['dob'] ?? _patientData!['dateOfBirth'];
       if (dobValue != null) {
@@ -2375,6 +2312,16 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
         if (birthDate != null) {
           dobCtrl.text = DateFormat('dd-MM-yyyy').format(birthDate);
         }
+      }
+      // Age, like Register (user, 2026-12-14: "the age is not in edit, it should be there").
+      final rawAgeInit = _patientData!['age'] ?? _patientData!['patientAge'];
+      final ageInit = rawAgeInit is num ? rawAgeInit.toInt() : int.tryParse(rawAgeInit?.toString() ?? '');
+      final ageCtrl = TextEditingController(text: ageInit != null && ageInit > 0 ? '$ageInit' : '');
+      void ageFromDob(String v) {
+        final d = LocalStorageService.tryParseDob(v.trim());
+        if (d == null || !RegExp(r'^\d{2}-\d{2}-\d{4}$').hasMatch(v.trim())) return;
+        final a = LocalStorageService.calculateAgeFromDob(d.toIso8601String());
+        if (a >= 0) ageCtrl.text = '$a';
       }
 
       await showDialog(
@@ -2428,19 +2375,28 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                     child: SingleChildScrollView(
                       padding: const EdgeInsets.all(20),
                       child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          _editField(nameCtrl, 'Full Name', Icons.person),
-                          const SizedBox(height: 14),
+                          // Same fields, same order and same look as Register (user, 2026-12-14:
+                          // "edit and register should have the exact same view and data").
+                          _editChoice(
+                            ctx,
+                            'Registration Type',
+                            Icons.person_add_alt_1_rounded,
+                            const ['Adult', 'Child'],
+                            isChild ? 'Child' : 'Adult',
+                            null,
+                            note: 'To change adult / child, use Fix family.',
+                          ),
                           _editField(
                             cnicCtrl,
                             isChild ? 'Guardian CNIC (XXXXX-XXXXXXX-X)' : 'CNIC (XXXXX-XXXXXXX-X)',
-                            Icons.badge,
+                            Icons.credit_card,
                             readOnly: false,
                             formatters: [CNICInputFormatter()],
                             maxLen: 15,
                           ),
-                          const SizedBox(height: 14),
+                          const SizedBox(height: 4),
                           _editField(
                             phoneCtrl,
                             'Phone Number (optional)',
@@ -2452,51 +2408,89 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                             ],
                             maxLen: 11,
                           ),
-                          const SizedBox(height: 14),
-                          _editField(
-                            dobCtrl,
-                            'Date of Birth (dd-MM-yyyy)',
-                            Icons.cake,
-                            keyboardType: TextInputType.datetime,
-                            formatters: [
-                              FilteringTextInputFormatter.allow(RegExp(r'[0-9-]')),
-                              LengthLimitingTextInputFormatter(10),
-                              DobInputFormatter(),
-                            ],
-                            maxLen: 10,
-                            suffixIcon: IconButton(
-                              tooltip: 'Pick Date of Birth from Calendar',
-                              icon: Icon(
-                                Icons.calendar_month_rounded,
-                                color: ctx.comfort.brand,
-                                size: 20,
+                          const SizedBox(height: 4),
+                          _editField(nameCtrl, 'Full Name${isChild ? ' (Child)' : ''}', Icons.person),
+                          const SizedBox(height: 4),
+                          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            SizedBox(
+                              width: 135,
+                              child: _editField(
+                                ageCtrl,
+                                'Age (Yrs)',
+                                Icons.hourglass_bottom_rounded,
+                                keyboardType: TextInputType.number,
+                                formatters: [
+                                  FilteringTextInputFormatter.digitsOnly,
+                                  LengthLimitingTextInputFormatter(3),
+                                ],
+                                maxLen: 3,
+                                // A typed age that disagrees with the date of birth clears the date.
+                                onChanged: (v) {
+                                  final a = int.tryParse(v.trim());
+                                  final d = LocalStorageService.tryParseDob(dobCtrl.text.trim());
+                                  if (a != null && d != null &&
+                                      LocalStorageService.calculateAgeFromDob(d.toIso8601String()) != a) {
+                                    setStateDialog(() => dobCtrl.clear());
+                                  }
+                                },
                               ),
-                              onPressed: () async {
-                                final now = DateTime.now();
-                                final currentDob = LocalStorageService.tryParseDob(dobCtrl.text.trim()) ??
-                                    (isChild
-                                        ? now.subtract(const Duration(days: 365 * 5))
-                                        : now.subtract(const Duration(days: 365 * 25)));
-                                final picked = await showGmwfDatePicker(
-                                  context: ctx,
-                                  initialDate: currentDob.isAfter(now)
-                                      ? now
-                                      : (currentDob.year < 1900 ? DateTime(1900) : currentDob),
-                                  firstDate: DateTime(1900),
-                                  lastDate: now,
-                                );
-                                if (picked != null) {
-                                  setStateDialog(() {
-                                    dobCtrl.text =
-                                        '${picked.day.toString().padLeft(2, '0')}-${picked.month.toString().padLeft(2, '0')}-${picked.year}';
-                                  });
-                                }
-                              },
                             ),
-                          ),
-                          const SizedBox(height: 14),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: _editField(
+                                dobCtrl,
+                                '${isChild ? 'Child ' : ''}Date of Birth (dd-MM-yyyy)',
+                                Icons.cake,
+                                keyboardType: TextInputType.datetime,
+                                formatters: [
+                                  FilteringTextInputFormatter.allow(RegExp(r'[0-9-]')),
+                                  LengthLimitingTextInputFormatter(10),
+                                  DobInputFormatter(),
+                                ],
+                                maxLen: 10,
+                                onChanged: (v) => setStateDialog(() => ageFromDob(v)),
+                                suffixIcon: IconButton(
+                                  tooltip: 'Pick Date of Birth from Calendar',
+                                  icon: Icon(Icons.calendar_month_rounded, color: ctx.comfort.brand, size: 20),
+                                  onPressed: () async {
+                                    final now = DateTime.now();
+                                    final currentDob = LocalStorageService.tryParseDob(dobCtrl.text.trim()) ??
+                                        (isChild
+                                            ? now.subtract(const Duration(days: 365 * 5))
+                                            : now.subtract(const Duration(days: 365 * 25)));
+                                    final picked = await showGmwfDatePicker(
+                                      context: ctx,
+                                      initialDate: currentDob.isAfter(now)
+                                          ? now
+                                          : (currentDob.year < 1900 ? DateTime(1900) : currentDob),
+                                      firstDate: DateTime(1900),
+                                      lastDate: now,
+                                    );
+                                    if (picked != null) {
+                                      setStateDialog(() {
+                                        dobCtrl.text =
+                                            '${picked.day.toString().padLeft(2, '0')}-${picked.month.toString().padLeft(2, '0')}-${picked.year}';
+                                        ageFromDob(dobCtrl.text);
+                                      });
+                                    }
+                                  },
+                                ),
+                              ),
+                            ),
+                          ]),
+                          const SizedBox(height: 4),
                           _editDropdown(
-                            label: 'Blood Group',
+                            label: '${isChild ? 'Child ' : ''}Gender',
+                            icon: Icons.person_outline,
+                            value: selectedGender,
+                            items: const ['Male', 'Female', 'Other'],
+                            onChanged: (v) {
+                              if (v != null) setStateDialog(() => selectedGender = v);
+                            },
+                          ),
+                          const SizedBox(height: 4),
+                          _editDropdown(
+                            label: '${isChild ? 'Child ' : ''}Blood Group',
                             icon: Icons.bloodtype_outlined,
                             value: selectedBloodGroup,
                             items: validBloodGroups,
@@ -2504,26 +2498,21 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                               if (v != null) setStateDialog(() => selectedBloodGroup = v);
                             },
                           ),
+                          const SizedBox(height: 8),
+                          _editChoice(
+                            ctx,
+                            'Visit Type',
+                            Icons.local_hospital_outlined,
+                            _isKarachi ? [BranchLabels.karachiZakatLabel, 'GMWF'] : ['Zakat', 'Non-Zakat', 'GMWF'],
+                            (_isKarachi && (selectedStatus == 'Zakat' || selectedStatus == '20')) ? BranchLabels.karachiZakatLabel : selectedStatus,
+                            (v) => setStateDialog(() => selectedStatus = (v == BranchLabels.karachiZakatLabel) ? 'Zakat' : v),
+                          ),
                           const SizedBox(height: 14),
                           _editField(
                             reasonCtrl,
                             'Reason for Edit Request (Required)',
                             Icons.notes_rounded,
                           ),
-                          const SizedBox(height: 18),
-
-                          _radioGroup(
-                            'Status',
-                            _isKarachi
-                                ? [BranchLabels.karachiZakatLabel, 'GMWF']
-                                : ['Zakat', 'Non-Zakat', 'GMWF'],
-                            (_isKarachi && (selectedStatus == 'Zakat' || selectedStatus == '20')) ? BranchLabels.karachiZakatLabel : selectedStatus,
-                            (v) => setStateDialog(() => selectedStatus = (v == BranchLabels.karachiZakatLabel) ? 'Zakat' : v),
-                          ),
-                          const SizedBox(height: 14),
-                          _radioGroup('Gender', ['Male', 'Female', 'Other'],
-                              selectedGender,
-                              (v) => setStateDialog(() => selectedGender = v)),
                         ],
                       ),
                     ),
@@ -2633,9 +2622,22 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                                   ? 'Zakat'
                                   : selectedStatus;
                               final isoDob = parsedDob?.toIso8601String();
+                              final typedAge = int.tryParse(ageCtrl.text.trim());
+                              if (isoDob == null && typedAge != null && typedAge > 130) {
+                                AppToast.showSnackBar(
+                                  context,
+                                  SnackBar(
+                                    content: const Text('Age can be at most 130.'),
+                                    backgroundColor: ctx.comfort.warning,
+                                  ),
+                                );
+                                return;
+                              }
                               final calcAge = isoDob != null
                                   ? LocalStorageService.calculateAgeFromDob(isoDob)
-                                  : (_patientData!['age'] is num
+                                  : (typedAge != null && typedAge > 0)
+                                      ? typedAge
+                                      : (_patientData!['age'] is num
                                       ? (_patientData!['age'] as num).toInt()
                                       : int.tryParse(_patientData!['age']?.toString() ?? ''));
 
@@ -2809,11 +2811,50 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
     );
   }
 
+  /// A child gets a token only once an adult is saved on the CNIC (user, 2026-12-14:
+  /// "children without CNIC can only be given token after an adult is added"). An 18+ member
+  /// saved as a child counts as the adult. Returns the guardian CNIC when blocked, else null.
+  String? _childNeedsAdult(Map<String, dynamic> patient) {
+    if (!LocalStorageService.isChildPatientRecord(patient)) return null;
+    if (FamilyNameRules.isGrownChildRecord(patient)) return null;
+    final fam = FamilyFix.familyOf(patient, patient['patientId'] ?? patient['id']);
+    if (fam.length != 13) return null;
+    if (LocalStorageService.getLocalAdultByCnic(fam) != null) return null;
+    if (Hive.isBoxOpen(LocalStorageService.patientsBox)) {
+      for (final m in FamilyFix.membersOf(Hive.box(LocalStorageService.patientsBox).toMap().entries, fam).values) {
+        if (!LocalStorageService.isChildPatientRecord(m) || FamilyNameRules.ageInYears(m) >= 18) return null;
+      }
+    }
+    return fam;
+  }
+
+  /// Says why no token, with one button to add the adult (Fix family, sent for approval).
+  Future<void> _askToAddAdult(Map<String, dynamic> patient, String fam) async {
+    final name = LocalStorageService.resolveCanonicalPatientName(patient);
+    final add = await confirmGmwf(
+      context,
+      title: 'Add the adult first',
+      message: '${name.isEmpty ? 'This child' : name} is saved as a child of CNIC '
+          '${PatientRecordRules.dashedCnic(fam)}, but no adult is saved on that CNIC.\n\n'
+          'A child gets a token only after the adult (the CNIC holder) is added. '
+          'Add the adult in Fix family; then issue the token.',
+      confirmLabel: 'Add the adult',
+    );
+    if (!add || !mounted) return;
+    final sent = await showFamilyFixDialog(context, cnic: fam, branchId: widget.branchId, seed: [patient, ..._patientsList]);
+    if (sent && mounted) setState(() {});
+  }
+
   // ── Vitals dialog ──────────────────────────────────────────────────────────
   void _showVitalsDialog() async {
     if (_isVitalsDialogOpen || !mounted) return;
     final dialogPatient = _patientData;
     if (dialogPatient == null) return;
+    final needsAdult = _childNeedsAdult(dialogPatient);
+    if (needsAdult != null) {
+      await _askToAddAdult(dialogPatient, needsAdult);
+      return;
+    }
     final hasVitalsToday = _hasVitalsTokenToday(dialogPatient);
     final hasRegularToday = _hasRegularTokenToday(dialogPatient);
     // Sugar test type is asked only where the branch switch is on for this camp + session
@@ -2842,6 +2883,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
           patientData: dialogPatient,
           hasVitalsToday: hasVitalsToday,
           hasRegularToday: hasRegularToday,
+          liveTokens: () => (vitals: _hasVitalsTokenToday(dialogPatient), regular: _hasRegularTokenToday(dialogPatient)),
           allowVitalsToken: _isVitalsTokenAllowed,
           userId: widget.receptionistId,
           careDetails: careOn,
@@ -3029,6 +3071,72 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
     }
   }
 
+  /// One labelled choice row for the edit window, as wide as the fields (user, 2026-12-14:
+  /// "fix view": the visit type sat in a half-width box with "Non-Zakat" broken over two lines).
+  /// [onChanged] null = shown only.
+  Widget _editChoice(BuildContext ctx, String label, IconData icon, List<String> options, String? selected,
+      ValueChanged<String>? onChanged, {String? note}) {
+    final c = ctx.comfort;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      decoration: BoxDecoration(
+        color: c.surfaceSunken,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: c.border),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+        Row(children: [
+          Icon(icon, size: 18, color: c.brand),
+          const SizedBox(width: 8),
+          Text(label, style: TextStyle(color: c.textSecondary, fontWeight: FontWeight.w700, fontSize: 13)),
+        ]),
+        const SizedBox(height: 8),
+        Row(children: [
+          for (final (i, o) in options.indexed) ...[
+            if (i > 0) const SizedBox(width: 8),
+            Expanded(
+              child: InkWell(
+                onTap: onChanged == null ? null : () => onChanged(o),
+                borderRadius: BorderRadius.circular(8),
+                child: Container(
+                  height: 40,
+                  alignment: Alignment.center,
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  decoration: BoxDecoration(
+                    color: o == selected ? c.brand : c.surface,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: o == selected ? c.brand : c.border),
+                  ),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    if (o == selected) ...[
+                      Icon(Icons.check_rounded, size: 16, color: c.surface),
+                      const SizedBox(width: 4),
+                    ],
+                    Flexible(
+                      child: Text(o,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13,
+                            color: o == selected ? c.surface : (onChanged == null ? c.textMuted : c.textPrimary),
+                          )),
+                    ),
+                  ]),
+                ),
+              ),
+            ),
+          ],
+        ]),
+        if (note != null) ...[
+          const SizedBox(height: 6),
+          Text(note, style: TextStyle(color: c.textMuted, fontSize: 11.5)),
+        ],
+      ]),
+    );
+  }
+
   Widget _editField(
     TextEditingController ctrl,
     String label,
@@ -3038,12 +3146,14 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
     int? maxLen,
     TextInputType? keyboardType,
     Widget? suffixIcon,
+    ValueChanged<String>? onChanged,
   }) {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       child: TextField(
         controller: ctrl,
         readOnly: readOnly,
+        onChanged: onChanged,
         keyboardType: keyboardType,
         inputFormatters: formatters,
         maxLength: maxLen,
@@ -4031,6 +4141,10 @@ class _VitalsInputDialog extends StatefulWidget {
   final bool hasVitalsToday;
   final bool hasRegularToday;
   final bool allowVitalsToken;
+
+  /// Re-checks the patient's tokens while the window is open (user, 2026-12-14: a token
+  /// already given keeps its button off until the patient can get one again).
+  final ({bool vitals, bool regular}) Function()? liveTokens;
   /// The receptionist: their °C / °F choice is remembered for them.
   final String? userId;
   /// Shown inside the Hybrid Reception pane: fills the pane, patient in the header.
@@ -4055,6 +4169,7 @@ class _VitalsInputDialog extends StatefulWidget {
     required this.patientData,
     required this.hasVitalsToday,
     required this.hasRegularToday,
+    this.liveTokens,
     this.allowVitalsToken = true,
     this.userId,
     this.inPane = false,
@@ -4139,10 +4254,24 @@ class _VitalsInputDialogState extends State<_VitalsInputDialog> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) systolicFocus.requestFocus();
     });
+    // A token given (or freed) on any desk while this window is open turns its button off / on.
+    if (widget.liveTokens != null && Hive.isBoxOpen(LocalStorageService.entriesBox)) {
+      _tokensWatch = Hive.box(LocalStorageService.entriesBox).watch().listen((_) {
+        _tokensTimer?.cancel();
+        _tokensTimer = Timer(const Duration(milliseconds: 400), () {
+          if (mounted) setState(() {});
+        });
+      });
+    }
   }
+
+  StreamSubscription? _tokensWatch;
+  Timer? _tokensTimer;
 
   @override
   void dispose() {
+    _tokensWatch?.cancel();
+    _tokensTimer?.cancel();
     systolicCtrl.dispose();
     diastolicCtrl.dispose();
     tempCtrl.dispose();
@@ -4851,21 +4980,24 @@ class _VitalsInputDialogState extends State<_VitalsInputDialog> {
                     ),
                   ),
                 );
+            final live = widget.liveTokens?.call();
+            final hasVitalsNow = live?.vitals ?? widget.hasVitalsToday;
+            final hasRegularNow = live?.regular ?? widget.hasRegularToday;
             final issueButtons = <Widget>[
               if (widget.allowVitalsToken)
                 issueButton(
-                  done: widget.hasVitalsToday,
+                  done: hasVitalsNow,
                   onPressed: () => submitToken(isVitalsOnly: true),
                   icon: Icons.monitor_heart,
-                  label: widget.hasVitalsToday ? 'Vitals Token Issued Today' : 'Issue Vitals Only Token',
+                  label: hasVitalsNow ? 'Vitals token already given' : 'Issue Vitals Only Token',
                   color: c.info,
                 ),
               issueButton(
-                done: widget.hasRegularToday,
+                done: hasRegularNow,
                 onPressed: () => submitToken(isVitalsOnly: false),
                 icon: Icons.local_hospital,
-                label: widget.hasRegularToday
-                    ? (widget.allowVitalsToken ? 'Regular Token Issued Today' : 'Token Issued Today')
+                label: hasRegularNow
+                    ? 'Token already given'
                     : (widget.allowVitalsToken ? 'Issue Regular Token' : 'Issue Token'),
                 color: c.brand,
               ),
@@ -4922,25 +5054,4 @@ class _VitalsInputDialogState extends State<_VitalsInputDialog> {
     ),
     );
   }
-}
-/// The line joining a CNIC holder to each child in the reception list.
-class _TreeLinePainter extends CustomPainter {
-  _TreeLinePainter({required this.color, required this.last});
-  final Color color;
-  final bool last;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..strokeWidth = 1.4
-      ..style = PaintingStyle.stroke;
-    final x = size.width * 0.35;
-    final mid = size.height / 2;
-    canvas.drawLine(Offset(x, -10), Offset(x, last ? mid : size.height + 10), paint);
-    canvas.drawLine(Offset(x, mid), Offset(size.width, mid), paint);
-  }
-
-  @override
-  bool shouldRepaint(_TreeLinePainter old) => old.color != color || old.last != last;
 }

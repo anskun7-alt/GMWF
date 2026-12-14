@@ -23,10 +23,13 @@ import '../../../services/family_fix.dart';
 import '../../../services/family_name_rules.dart';
 import '../../../services/family_related.dart';
 import '../../../services/family_spouse.dart';
+import '../../../services/spouse_child_match.dart';
 import '../../../services/local_storage_service.dart';
 import '../../../services/patient_record_rules.dart';
 import '../../../widgets/gmwf_dialog.dart';
 import '../../../widgets/gmwf_pickers.dart';
+import 'package:flutter/services.dart';
+import '../../../utils/formatters.dart';
 import '../../../widgets/gmwf_select.dart';
 
 /// Whether the family of [cnic] has something to fix (for highlighting the button).
@@ -121,7 +124,23 @@ class _FamilyFixDialogState extends State<FamilyFixDialog> {
   final _spouseAdd = <Map<String, dynamic>>[];
   final _spouseRemove = <Map<String, dynamic>>[];
 
+  /// The linked spouse's family uses the family phone too (user, 2026-12-14: optional).
+  bool _spousesSharePhone = false;
+
+  /// Same child on both spouses' CNICs: pair key → 'a' (keep this family's record),
+  /// 'b' (keep the spouse's record). "Different" answers are kept on this PC at once.
+  final _childChoice = <String, String>{};
+  final _answeredDifferent = <String>{};
+
   String get _dashed => PatientRecordRules.dashedCnic(widget.cnic);
+
+  /// Gender of the CNIC holder as set in this window ('' = not set).
+  String get _holderGender {
+    for (final r in _rows) {
+      if (r.member.isHolder && r.member.action != FamilyFixAction.remove) return r.member.gender;
+    }
+    return '';
+  }
 
   bool get _hasHolder => _rows.any((r) => r.member.isHolder && r.member.action != FamilyFixAction.remove);
 
@@ -324,13 +343,34 @@ class _FamilyFixDialogState extends State<FamilyFixDialog> {
     ];
   }
 
+  // Is the corrected CNIC already another family's? Looked up once per typed CNIC.
+  String _takenFor = '';
+  bool _taken = false;
+  bool _newCnicTaken(String newCnic) {
+    final d = newCnic.replaceAll(RegExp(r'\D'), '');
+    if (d.length != 13 || !Hive.isBoxOpen(LocalStorageService.patientsBox)) return false;
+    if (d != _takenFor) {
+      _takenFor = d;
+      _taken = FamilyFix.membersOf(Hive.box(LocalStorageService.patientsBox).toMap().entries, newCnic).isNotEmpty;
+    }
+    return _taken;
+  }
+
+  /// Everything still missing, worked out live on every change (user, 2026-12-14).
+  List<String> _missingNow() {
+    final newCnic = _fixCnic ? _newCnic.text.trim() : '';
+    return FamilyFix.missing(widget.cnic, _collect(),
+        reason: _reason.text,
+        newCnic: _fixCnic && newCnic.isEmpty ? ' ' : newCnic,
+        familyPhone: _phone.text,
+        requireHolderAge: true,
+        newCnicTaken: _newCnicTaken(newCnic));
+  }
+
   Future<void> _send() async {
     final members = _collect();
     final newCnic = _fixCnic ? _newCnic.text.trim() : '';
-    var taken = false;
-    if (newCnic.replaceAll(RegExp(r'\D'), '').length == 13 && Hive.isBoxOpen(LocalStorageService.patientsBox)) {
-      taken = FamilyFix.membersOf(Hive.box(LocalStorageService.patientsBox).toMap().entries, newCnic).isNotEmpty;
-    }
+    final taken = _newCnicTaken(newCnic);
     final err = FamilyFix.check(widget.cnic, members,
         reason: _reason.text,
         newCnic: newCnic,
@@ -356,6 +396,17 @@ class _FamilyFixDialogState extends State<FamilyFixDialog> {
         familyPhone: _phone.text,
         spouseAdd: _spouseAdd,
         spouseRemove: _spouseRemove,
+        spousesSharePhone: _spousesSharePhone,
+        childMerges: [
+          for (final p in _childPairs())
+            if (_childChoice[p.key] != null)
+              {
+                'keep': _childChoice[p.key] == 'a' ? p.aId : p.bId,
+                'drop': _childChoice[p.key] == 'a' ? p.bId : p.aId,
+                'keepName': FamilyNameRules.nameOf(_childChoice[p.key] == 'a' ? p.a : p.b),
+                'dropName': FamilyNameRules.nameOf(_childChoice[p.key] == 'a' ? p.b : p.a),
+              },
+        ],
       );
       if (!mounted) return;
       AppToast.show(
@@ -396,7 +447,10 @@ class _FamilyFixDialogState extends State<FamilyFixDialog> {
   Widget build(BuildContext context) {
     final c = context.comfort;
     final narrow = MediaQuery.sizeOf(context).width < 600;
+    final missing = _missingNow();
+    final reasonMissing = _reason.text.trim().isEmpty;
     return GmwfDialog(
+      footerLeading: narrow ? null : _readyChip(c, missing),
       icon: GIcons.guardian,
       title: 'Fix family',
       subtitle: 'CNIC $_dashed · nothing changes until it is approved',
@@ -409,7 +463,7 @@ class _FamilyFixDialogState extends State<FamilyFixDialog> {
           icon: GIcons.send,
           busy: _busy,
           busyLabel: 'Sending…',
-          onPressed: _busy ? null : _send,
+          onPressed: _busy || missing.isNotEmpty ? null : _send,
         ),
       ],
       body: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -437,22 +491,97 @@ class _FamilyFixDialogState extends State<FamilyFixDialog> {
         _sectionHead(c, GIcons.phone, 'Family details', ''),
         const SizedBox(height: Gsp.sp2),
         _familyDetails(c, narrow),
+        ..._sameChildSection(c, narrow),
         const SizedBox(height: Gsp.sp3),
         _relatedSection(c, narrow),
         const SizedBox(height: Gsp.sp4),
         TextField(
           controller: _reason,
           maxLines: 2,
-          decoration: const InputDecoration(
+          onChanged: (_) => setState(() => _error = null),
+          decoration: InputDecoration(
             labelText: 'Reason (required)',
             hintText: 'e.g. checked the CNIC with the family at the desk',
-            border: OutlineInputBorder(),
+            border: const OutlineInputBorder(),
+            enabledBorder: reasonMissing
+                ? OutlineInputBorder(borderSide: BorderSide(color: c.warning, width: 1.4))
+                : null,
+            helperText: reasonMissing ? 'Needed: say why you are changing this family' : null,
+            helperStyle: GText.caption(c.warning).copyWith(fontWeight: FontWeight.w700),
           ),
         ),
-        if (_error != null) ...[
+        const SizedBox(height: Gsp.sp2),
+        _checklist(c, missing),
+        if (_error != null && !missing.contains(_error)) ...[
           const SizedBox(height: Gsp.sp2),
-          _note(c, c.danger, GIcons.error, 'Cannot send yet', [_error!]),
+          _note(c, c.danger, GIcons.error, 'Could not send', [_error!]),
         ],
+      ]),
+    );
+  }
+
+  /// A spouse is linked now or will be after approval (one spouse per person).
+  bool get _hasSpouseNow =>
+      _spouses.any((s) => !_spouseRemove.any((r) => r['cnic'] == s.cnic)) || _spouseAdd.isNotEmpty;
+
+  /// Footer, beside Send: "2 things missing" (amber) or "Ready to send" (green).
+  Widget _readyChip(GComfortColors c, List<String> missing, {bool short = false}) {
+    final ok = missing.isEmpty;
+    final tone = ok ? c.success : c.warning;
+    return Align(alignment: AlignmentDirectional.centerStart, child: Tooltip(
+      message: ok ? 'Everything needed is filled in.' : missing.join('\n'),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: tone.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: tone.withValues(alpha: 0.4)),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(ok ? Icons.check_circle_rounded : Icons.error_outline_rounded, size: 16, color: tone),
+          const SizedBox(width: 6),
+          Flexible(child: Text(
+            ok ? (short ? 'Ready' : 'Ready to send') : (short ? '${missing.length} missing' : missing.length == 1 ? '1 thing missing' : '${missing.length} things missing'),
+            style: GText.body2Bold(tone),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          )),
+        ]),
+      ),
+    ));
+  }
+
+  /// Live list under the reason: every thing still needed, ticked off as it is filled in.
+  Widget _checklist(GComfortColors c, List<String> missing) {
+    if (missing.isEmpty) {
+      return Row(children: [
+        Icon(Icons.check_circle_rounded, size: 18, color: c.success),
+        const SizedBox(width: 6),
+        Expanded(child: Text('Everything needed is filled in. Press Send for approval.', style: GText.body2Bold(c.success))),
+      ]);
+    }
+    return Container(
+      padding: const EdgeInsets.all(Gsp.sp3),
+      decoration: BoxDecoration(
+        color: c.warning.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: c.warning.withValues(alpha: 0.35)),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Still needed before sending', style: GText.body2Bold(c.textPrimary)),
+        const SizedBox(height: 6),
+        for (final m in missing)
+          Padding(
+            padding: const EdgeInsets.only(top: 3),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Icon(Icons.radio_button_unchecked_rounded, size: 14, color: c.warning),
+              ),
+              const SizedBox(width: 8),
+              Expanded(child: Text(m, style: GText.body2(c.textPrimary))),
+            ]),
+          ),
       ]),
     );
   }
@@ -646,6 +775,7 @@ class _FamilyFixDialogState extends State<FamilyFixDialog> {
     final cnicField = TextField(
       controller: _newCnic,
       enabled: !_busy,
+      inputFormatters: const [CNICInputFormatter()],
       keyboardType: TextInputType.number,
       onChanged: (_) => setState(() {}),
       decoration: InputDecoration(
@@ -670,6 +800,7 @@ class _FamilyFixDialogState extends State<FamilyFixDialog> {
             child: TextField(
               controller: _phone,
               enabled: !_busy,
+              inputFormatters: const [PakPhoneInputFormatter()],
               keyboardType: TextInputType.phone,
               onChanged: (_) => setState(() {}),
               decoration: InputDecoration(
@@ -748,6 +879,25 @@ class _FamilyFixDialogState extends State<FamilyFixDialog> {
               ),
             ]),
           ),
+        if (linked.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: Gsp.sp2),
+            child: Row(children: [
+              Switch(
+                value: _spousesSharePhone,
+                onChanged: _busy ? null : (v) => setState(() => _spousesSharePhone = v),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  FamilyFix.cleanPhone(_phone.text).isEmpty
+                      ? "Suggestion: the spouse's family can use the same phone (write the family phone above first)"
+                      : "Suggestion: the spouse's family uses the same phone ${FamilyFix.cleanPhone(_phone.text)}",
+                  style: GText.body2(c.textPrimary),
+                ),
+              ),
+            ]),
+          ),
         _spouseFinder(c, narrow),
       ]),
     );
@@ -769,6 +919,10 @@ class _FamilyFixDialogState extends State<FamilyFixDialog> {
       if (FamilyNameRules.isChild(p)) continue;
       final fam = FamilyFix.familyOf(p, p['patientId'] ?? p['id']);
       if (fam.length != 13 || fam == own || linked.contains(fam) || !seen.add(fam)) continue;
+      // Same gender as the CNIC holder: never offered as a spouse.
+      if (FamilySpouse.cannotBeSpouses(_holderGender, (p['gender'] ?? p['patientGender'] ?? '').toString()) != null) continue;
+      // Already someone else's spouse: one spouse per person.
+      if (FamilySpouse.linkedElsewhere(fam, own) != null) continue;
       final age = FamilyNameRules.ageInYears(p);
       final g = _genderText((p['gender'] ?? p['patientGender'] ?? '').toString());
       out.add((
@@ -886,6 +1040,21 @@ class _FamilyFixDialogState extends State<FamilyFixDialog> {
     }
     final dashed = PatientRecordRules.dashedCnic(d);
     final name = _spouseName.text.trim().isNotEmpty ? _spouseName.text.trim() : _spouseFoundName();
+    final sameGender = FamilySpouse.cannotBeSpouses(_holderGender, FamilySpouse.holderGender(d, patients: widget.patients));
+    if (sameGender != null) {
+      setState(() => _error = 'Cannot link ${name.isEmpty ? dashed : name} as spouse. $sameGender');
+      return;
+    }
+    // One spouse per person, on both sides.
+    final theirs = FamilySpouse.linkedElsewhere(d, widget.cnic);
+    if (theirs != null) {
+      setState(() => _error = 'Cannot link ${name.isEmpty ? dashed : name}. ${FamilySpouse.alreadyLinkedText(theirs)}');
+      return;
+    }
+    if (_hasSpouseNow) {
+      setState(() => _error = 'This family already has a spouse linked. Unlink them first.');
+      return;
+    }
     setState(() {
       _spouseRemove.removeWhere((r) => r['cnic'] == dashed);
       if (!_spouses.any((s) => s.cnic == dashed) && !_spouseAdd.any((a) => a['cnic'] == dashed)) {
@@ -1047,6 +1216,7 @@ class _FamilyFixDialogState extends State<FamilyFixDialog> {
                 child: TextField(
                   controller: r.ageCtrl,
                   enabled: !_busy,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(3)],
                   onChanged: (_) => setState(() {}),
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(labelText: 'Age', isDense: true, border: OutlineInputBorder()),
@@ -1079,6 +1249,130 @@ class _FamilyFixDialogState extends State<FamilyFixDialog> {
     );
   }
 
+  // ── Same child on both spouses' CNICs (user, 2026-12-14) ─────────────────────
+
+  Iterable<MapEntry<dynamic, dynamic>> get _patientEntries =>
+      widget.patients ??
+      (Hive.isBoxOpen(LocalStorageService.patientsBox)
+          ? Hive.box(LocalStorageService.patientsBox).toMap().entries
+          : const <MapEntry<dynamic, dynamic>>[]);
+
+  List<SpouseChildPair> _childPairs() {
+    final spouseCnics = <String>{
+      for (final s in _spouses)
+        if (!_spouseRemove.any((r) => r['cnic'] == s.cnic)) s.cnic.replaceAll(RegExp(r'\D'), ''),
+      for (final s in _spouseAdd) (s['cnic'] as String).replaceAll(RegExp(r'\D'), ''),
+    }..removeWhere((d) => d.length != 13);
+    if (spouseCnics.isEmpty) return const [];
+    Map<String, dynamic> withId(MapEntry e) {
+      final p = Map<String, dynamic>.from((e.value as Map).map((k, v) => MapEntry(k.toString(), v)));
+      p['patientId'] ??= e.key.toString();
+      return p;
+    }
+
+    final own = [for (final e in _members.entries) if (FamilyNameRules.isChild(e.value)) withId(e)];
+    final entries = _patientEntries;
+    final theirs = [
+      for (final d in spouseCnics)
+        for (final e in FamilyFix.membersOf(entries, d).entries)
+          if (FamilyNameRules.isChild(e.value)) withId(e),
+    ];
+    return SpouseChildMatch.pairs(own, theirs).where((p) => !_answeredDifferent.contains(p.key)).toList();
+  }
+
+  List<Widget> _sameChildSection(GComfortColors c, bool narrow) {
+    final pairs = _childPairs();
+    if (pairs.isEmpty) return const [];
+    String facts(Map<String, dynamic> p) {
+      final age = FamilyNameRules.ageInYears(p);
+      final g = _genderText((p['gender'] ?? p['patientGender'] ?? '').toString());
+      final cnic = FamilyFix.familyOf(p, p['patientId']);
+      return [if (age > 0) '$age yrs', if (g.isNotEmpty) g, if (cnic.length == 13) 'on CNIC ${PatientRecordRules.dashedCnic(cnic)}']
+          .join(' · ');
+    }
+
+    Widget side(SpouseChildPair p, String which) {
+      final rec = which == 'a' ? p.a : p.b;
+      final on = _childChoice[p.key] == which;
+      return Expanded(
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: _busy ? null : () => setState(() => _childChoice[p.key] = which),
+          child: Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: on ? c.brand.withValues(alpha: 0.08) : c.surface,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: on ? c.brand : c.border, width: on ? 1.6 : 1),
+            ),
+            child: Row(children: [
+              _avatar(c, FamilyNameRules.nameOf(rec), c.info, size: 30),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(FamilyNameRules.nameOf(rec), style: GText.body2Bold(c.textPrimary)),
+                  Text(facts(rec), style: GText.caption(c.textSecondary)),
+                  if (on) Text('Keep this one', style: GText.caption(c.brand).copyWith(fontWeight: FontWeight.w800)),
+                ]),
+              ),
+            ]),
+          ),
+        ),
+      );
+    }
+
+    return [
+      const SizedBox(height: Gsp.sp3),
+      _sectionHead(c, GIcons.users, 'Same child on both CNICs?', '${pairs.length}',
+          hint: 'children of both spouses are shared'),
+      const SizedBox(height: Gsp.sp2),
+      for (final p in pairs)
+        Container(
+          margin: const EdgeInsets.only(bottom: Gsp.sp2),
+          padding: const EdgeInsets.all(Gsp.sp3),
+          decoration: BoxDecoration(
+            color: c.warning.withValues(alpha: 0.05),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: c.warning.withValues(alpha: 0.35)),
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text(
+              _childChoice[p.key] == null
+                  ? 'These look like one child saved twice. Same person? Tap the record to keep, or say they are different.'
+                  : 'Same person: on approval the other record is merged into the one kept (its visits follow).',
+              style: GText.caption(c.textPrimary).copyWith(fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: Gsp.sp2),
+            Row(children: [side(p, 'a'), const SizedBox(width: 8), side(p, 'b')]),
+            const SizedBox(height: 6),
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: Wrap(spacing: 8, children: [
+                if (_childChoice[p.key] != null)
+                  TextButton(
+                    onPressed: _busy ? null : () => setState(() => _childChoice.remove(p.key)),
+                    child: const Text('Not sure'),
+                  ),
+                OutlinedButton.icon(
+                  onPressed: _busy
+                      ? null
+                      : () async {
+                          await SpouseChildMatch.markDifferent(p.aId, p.bId);
+                          setState(() {
+                            _childChoice.remove(p.key);
+                            _answeredDifferent.add(p.key);
+                          });
+                        },
+                  icon: const Icon(GIcons.close, size: 16),
+                  label: const Text('Different children'),
+                ),
+              ]),
+            ),
+          ]),
+        ),
+    ];
+  }
+
   // ── Others linked to this CNIC ─────────────────────────────────────────────
 
   Widget _relatedSection(GComfortColors c, bool narrow) {
@@ -1107,8 +1401,15 @@ class _FamilyFixDialogState extends State<FamilyFixDialog> {
     final (tone, tag, IconData icon) = switch (p.kind) {
       FamilyRelatedKind.onTokens => (c.warning, 'On tokens, no record', GIcons.token),
       FamilyRelatedKind.deleted => (c.danger, 'Deleted earlier', GIcons.delete),
-      FamilyRelatedKind.samePhone => (c.info, 'Same phone, other CNIC', GIcons.phone),
+      FamilyRelatedKind.samePhone => (c.info, 'Same phone · own CNIC', GIcons.phone),
     };
+    // A different CNIC is a different person: never a merge (user, 2026-12-14). An adult can
+    // be linked as the spouse; a child is shown only (it may be the spouse's child).
+    final cnicDigits = p.cnic.replaceAll(RegExp(r'\D'), '');
+    final linkedSpouse = _spouses.any((s) =>
+            s.cnic.replaceAll(RegExp(r'\D'), '') == cnicDigits &&
+            !_spouseRemove.any((r) => r['cnic'] == s.cnic)) ||
+        _spouseAdd.any((a) => (a['cnic'] as String).replaceAll(RegExp(r'\D'), '') == cnicDigits);
     final facts = <String>[
       if (p.age != null) '${p.age} yrs',
       if (_genderText(p.gender).isNotEmpty) _genderText(p.gender),
@@ -1135,7 +1436,25 @@ class _FamilyFixDialogState extends State<FamilyFixDialog> {
               ),
             ]),
       FamilyRelatedKind.deleted => Text('Bring back: Patients › Restore deleted', style: GText.caption(c.textSecondary)),
-      FamilyRelatedKind.samePhone => Text('Same person? Patients › Merge', style: GText.caption(c.textSecondary)),
+      FamilyRelatedKind.samePhone => linkedSpouse
+          ? _fact(c, GIcons.checkCircle, 'Spouse', tone: c.success)
+          : (p.isChild == true || (p.age != null && p.age! < 18))
+              ? Text('Child of another CNIC', style: GText.caption(c.textSecondary))
+              : FamilySpouse.cannotBeSpouses(_holderGender, p.gender) != null
+                  ? Text('Same gender: not a spouse', style: GText.caption(c.textSecondary))
+              : (FamilySpouse.linkedElsewhere(cnicDigits, widget.cnic) != null || _hasSpouseNow)
+                  ? Text(_hasSpouseNow ? 'Family already has a spouse' : 'Already someone\'s spouse',
+                      style: GText.caption(c.textSecondary))
+              : OutlinedButton.icon(
+                  onPressed: _busy || cnicDigits.length != 13
+                      ? null
+                      : () => setState(() {
+                            _spouseRemove.removeWhere((r) => (r['cnic'] as String).replaceAll(RegExp(r'\D'), '') == cnicDigits);
+                            _spouseAdd.add({'cnic': PatientRecordRules.dashedCnic(cnicDigits), 'name': p.name});
+                          }),
+                  icon: const Icon(Icons.link_rounded, size: 16),
+                  label: const Text('Link as spouse'),
+                ),
     };
     return Container(
       margin: const EdgeInsets.only(bottom: Gsp.sp2),

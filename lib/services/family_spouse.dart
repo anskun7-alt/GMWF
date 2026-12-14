@@ -145,6 +145,53 @@ class FamilySpouse {
     ];
   }
 
+  /// The spouse [cnic] is already linked to, other than [except] (user, 2026-12-14: "one person
+  /// cannot be a spouse to another person" = one spouse per person). Null = free to link.
+  static SpouseLink? linkedElsewhere(String cnic, String except, {Map<String, List<Map<String, dynamic>>>? index}) {
+    final ex = _digits(except);
+    for (final s in spousesOf(cnic, index: index)) {
+      if (_digits(s.cnic) != ex) return s;
+    }
+    return null;
+  }
+
+  /// "Already the spouse of Sameena (42301-â€¦)" for [link], used wherever a link is refused.
+  static String alreadyLinkedText(SpouseLink link) =>
+      'Already the spouse of ${link.name.isEmpty ? link.cnic : '${link.name} (${link.cnic})'}. Unlink that first.';
+
+  /// 'm' / 'f' / '' for a gender text.
+  static String genderKey(Object? g) {
+    final l = (g ?? '').toString().trim().toLowerCase();
+    return l.startsWith('f') ? 'f' : (l.startsWith('m') ? 'm' : '');
+  }
+
+  /// The gender of the CNIC holder (adult) saved for [cnic] ('' = not known here).
+  static String holderGender(String cnic, {Iterable<MapEntry<dynamic, dynamic>>? patients}) {
+    final want = _digits(cnic);
+    if (want.length != 13) return '';
+    final entries = patients ??
+        (Hive.isBoxOpen(LocalStorageService.patientsBox)
+            ? Hive.box(LocalStorageService.patientsBox).toMap().entries
+            : const <MapEntry<dynamic, dynamic>>[]);
+    for (final e in entries) {
+      final p = e.value;
+      if (p is! Map || p['isDeleted'] == true) continue;
+      if (e.key.toString().contains('_child_') || p['isAdult'] == false) continue;
+      if (familyOf(p, e.key) != want) continue;
+      final g = genderKey(p['gender'] ?? p['patientGender']);
+      if (g.isNotEmpty) return g;
+    }
+    return '';
+  }
+
+  /// Why two people cannot be spouses (user, 2026-12-14: "same gender cannot be spouses"),
+  /// or null. Unknown genders are not refused.
+  static String? cannotBeSpouses(String genderA, String genderB) {
+    final a = genderKey(genderA), b = genderKey(genderB);
+    if (a.isEmpty || b.isEmpty || a != b) return null;
+    return 'Both are ${a == 'f' ? 'female' : 'male'}: a husband and wife must be one male and one female.';
+  }
+
   /// Adds the linked spouses' families to a family list (reception): the spouse and the
   /// children registered under the spouse, each marked [sharedViaField] with the spouse's
   /// name. Records already in the list are not added twice. Display only.
@@ -161,8 +208,11 @@ class FamilySpouse {
     final families = {for (final p in family) familyOf(p, p['patientId'] ?? p['id'])}..remove('');
     final spouses = <String, String>{}; // spouse cnic digits → name
     for (final f in families) {
+      final myGender = holderGender(f, patients: entries);
       for (final s in spousesOf(f, index: index)) {
         final d = _digits(s.cnic);
+        // An old link between two people of one gender is not shown as a couple.
+        if (cannotBeSpouses(myGender, holderGender(d, patients: entries)) != null) continue;
         if (!families.contains(d)) spouses[d] = s.name;
       }
     }

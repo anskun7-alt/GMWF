@@ -1751,6 +1751,7 @@ void openEmployeeFormSheet(
                                     icon: GIcons.phone,
                                     theme: t,
                                     keyboardType: TextInputType.phone,
+                                    inputFormatters: const [PhoneNumberInputFormatter()],
                                   ),
                                 ],
                               ),

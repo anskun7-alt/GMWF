@@ -3048,7 +3048,10 @@ class _PatientQueueState extends State<PatientQueue> {
                         final gc = context.comfort;
                         return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: List.generate(order.length, (pos) {
+                        children: [
+                          SyringeLink.mixProblemBanner(context, currentMeds,
+                              () => setDialogState(() => InjectionAdmin.clearMixProblems(currentMeds))),
+                          ...List.generate(order.length, (pos) {
                           final med = currentMeds[order[pos]];
                           final groupRank = rank(med);
                           final showGroupHeader = pos == 0 || rank(currentMeds[order[pos - 1]]) != groupRank;
@@ -3062,11 +3065,14 @@ class _PatientQueueState extends State<PatientQueue> {
                           final timing = qtyOnly ? '' : (med['timing'] ?? '').toString().trim();
                           final meal = qtyOnly ? '' : (med['meal'] ?? med['instructions'] ?? '').toString().trim();
                           final showAdmin = InjectionAdmin.takesAdmin(med) && (careOnHere || InjectionAdmin.has(med));
-                          final adminText = InjectionAdmin.lineIn(med, currentMeds);
+                          // Same words as the doctor panel: the arc + tag show the pair, the text only says how.
+                          final adminText = InjectionAdmin.partnerOf(med, currentMeds) != null
+                              ? ["Same as syringe ${InjectionAdmin.syringeGroups(currentMeds)[med] ?? 1}", InjectionAdmin.extraText(InjectionAdmin.of(med), plainWords: true)].where((s) => s.isNotEmpty).join(" · ")
+                              : InjectionAdmin.line(InjectionAdmin.of(med));
                           final syringeNo = InjectionAdmin.syringeGroups(currentMeds)[med];
                           final isSubInj = InjectionAdmin.partnerOf(med, currentMeds) != null;
 
-                          return SyringeLink.line(context, SyringeLink.spans(shownMeds, pos, currentMeds), sub: isSubInj, Column(
+                          return SyringeLink.line(context, SyringeLink.spans(shownMeds, pos, currentMeds), sub: isSubInj, topSkip: showGroupHeader ? (pos == 0 ? 24 : 34) : 0, Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               if (showGroupHeader)
@@ -3218,7 +3224,7 @@ class _PatientQueueState extends State<PatientQueue> {
                             ],
                           ));
                         }),
-                        );
+                        ]);
                       }),
                     const SizedBox(height: 16),
 
@@ -3429,6 +3435,11 @@ class _PatientQueueState extends State<PatientQueue> {
                       message: '${twice.join(', ')} is listed twice. Remove one line (or change it) before saving.',
                       kind: GToastKind.warning,
                     );
+                    return;
+                  }
+                  final mixBlock = SyringeLink.saveBlock(currentMeds);
+                  if (mixBlock != null) {
+                    AppToast.show(message: mixBlock, kind: GToastKind.error);
                     return;
                   }
                   Navigator.pop(dialogContext);

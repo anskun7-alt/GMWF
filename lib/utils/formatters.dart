@@ -59,30 +59,66 @@ DateTime? parseDobDateTime(String? value) {
   return null;
 }
 
-/// Formats CNIC input as XXXXX-XXXXXXX-X (13 digits + 2 dashes = 15 chars max)
+/// Formats CNIC input as XXXXX-XXXXXXX-X (13 digits + 2 dashes = 15 chars max).
+/// Only digits are kept (Urdu / Arabic digits become 0-9); the cursor stays where the user types.
 class CNICInputFormatter extends TextInputFormatter {
+  const CNICInputFormatter();
+
   @override
-  TextEditingValue formatEditUpdate(
-      TextEditingValue oldValue, TextEditingValue newValue) {
-    final digits = newValue.text.replaceAll(RegExp(r'[^0-9]'), '');
-    // Limit to 13 digits max
-    final limited = digits.length > 13 ? digits.substring(0, 13) : digits;
-    final buffer = StringBuffer();
+  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) =>
+      groupDigitsForInput(newValue, const [5, 7, 1]);
+}
 
-    for (int i = 0; i < limited.length; i++) {
-      buffer.write(limited[i]);
-      // Insert hyphen after 5th digit (index 4) and after 12th digit (index 11)
-      if ((i == 4 || i == 11) && i != limited.length - 1) {
-        buffer.write('-');
-      }
-    }
+/// Formats a Pakistani mobile number as 0300-1234567 (11 digits, one dash), keeping the cursor.
+class PakPhoneInputFormatter extends TextInputFormatter {
+  const PakPhoneInputFormatter();
 
-    final formatted = buffer.toString();
-    return TextEditingValue(
-      text: formatted,
-      selection: TextSelection.collapsed(offset: formatted.length),
-    );
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) =>
+      groupDigitsForInput(newValue, const [4, 7]);
+}
+
+/// Keeps only digits (Urdu / Arabic digits turned into 0-9), cuts them to the sum of [groups]
+/// and puts a dash between the groups. The cursor stays after the same number of digits.
+TextEditingValue groupDigitsForInput(TextEditingValue v, List<int> groups) {
+  String digitOf(int code) {
+    if (code >= 0x30 && code <= 0x39) return String.fromCharCode(code);
+    if (code >= 0x06F0 && code <= 0x06F9) return '${code - 0x06F0}';
+    if (code >= 0x0660 && code <= 0x0669) return '${code - 0x0660}';
+    return '';
   }
+
+  final max = groups.fold<int>(0, (a, b) => a + b);
+  final text = v.text;
+  final cursor = v.selection.isValid ? v.selection.end.clamp(0, text.length) : text.length;
+  final digits = StringBuffer();
+  var digitsBeforeCursor = 0;
+  for (var i = 0; i < text.length; i++) {
+    final d = digitOf(text.codeUnitAt(i));
+    if (d.isEmpty || digits.length >= max) continue;
+    digits.write(d);
+    if (i < cursor) digitsBeforeCursor++;
+  }
+  final all = digits.toString();
+  final out = StringBuffer();
+  var offset = 0;
+  var g = 0;
+  var inGroup = 0;
+  for (var i = 0; i < all.length; i++) {
+    if (g < groups.length - 1 && inGroup == groups[g]) {
+      out.write('-');
+      g++;
+      inGroup = 0;
+    }
+    out.write(all[i]);
+    inGroup++;
+    if (i + 1 == digitsBeforeCursor) offset = out.length;
+  }
+  final formatted = out.toString();
+  return TextEditingValue(
+    text: formatted,
+    selection: TextSelection.collapsed(offset: offset.clamp(0, formatted.length)),
+  );
 }
 
 /// Limits phone input to max 11 digits (digits only)

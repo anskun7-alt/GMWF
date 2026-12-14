@@ -2773,6 +2773,8 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        SyringeLink.mixProblemBanner(context, widget.prescriptions,
+            () => setState(() => InjectionAdmin.clearMixProblems(widget.prescriptions))),
         // ── Table Header ──
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
@@ -2846,13 +2848,11 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
           final syringeNo = InjectionAdmin.syringeGroups(adminLines)[m];
           // The injection the other one is drawn into, with no route yet: the route set here is for both.
           final routeForBoth = adminMixedIn.isNotEmpty && InjectionAdmin.routeText(admin).isEmpty;
+          // The arc and the tag show which two share a syringe, so the pills only say how.
           final adminRoute = adminPartner == null
               ? InjectionAdmin.routeText(admin)
-              : ['One syringe', InjectionAdmin.routeText(admin)].where((s) => s.isNotEmpty).join(' · ');
-          final adminExtra = [
-            InjectionAdmin.extraText(admin),
-            for (final o in adminMixedIn) '+ $o',
-          ].where((s) => s.isNotEmpty).join(' · ');
+              : 'Same as syringe ${syringeNo ?? 1}';
+          final adminExtra = InjectionAdmin.extraText(InjectionAdmin.of(m));
           final adminWhy = _adminPrefillWhy[m];
           // The "check the safe-mix list" note is shown in the window, not as an amber border.
           final adminWarn = admin.isNotEmpty &&
@@ -3060,7 +3060,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                       Expanded(
                         flex: 24,
                         child: showAdmin
-                            ? adminPill(adminExtra, InjectionAdmin.kindOf(m) == AdminKind.drip ? 'Rate' : 'Mix with')
+                            ? adminPill(adminExtra, InjectionAdmin.kindOf(m) == AdminKind.drip ? 'Rate' : 'Dilute')
                             : isInj
                             ? Text(
                                 '—',
@@ -3130,7 +3130,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
             ],
           );
           return SyringeLink.line(context, SyringeLink.spans(groupOrder.map((x) => meds[x]).toList(), pos, adminLines), rowWidget,
-              sub: adminPartner != null);
+              sub: adminPartner != null, topSkip: showGroupHeader ? (pos == 0 ? 28 : 34) : 0);
         }),
 
         // ── Bottom Summary Footer (Full Card Width) ──
@@ -4545,6 +4545,12 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
         message: '${twice.join(', ')} is listed twice. Remove one line (or change it) before saving.',
         kind: GToastKind.warning,
       );
+      return;
+    }
+    // Two injections set into each other's syringe (user, 2026-12-14): never saved.
+    final mixBlock = SyringeLink.saveBlock(widget.prescriptions);
+    if (mixBlock != null) {
+      AppToast.show(message: mixBlock, kind: GToastKind.error);
       return;
     }
     final complaint = widget.complaintController.text.trim();

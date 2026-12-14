@@ -199,42 +199,71 @@ class FamilyFix {
     bool requireHolderAge = false,
     bool newCnicTaken = false,
   }) {
-    if (_digits(cnic).length != 13) return 'The family CNIC must have 13 digits.';
+    final all = missing(cnic, members,
+        reason: reason,
+        newCnic: newCnic,
+        familyPhone: familyPhone,
+        requireHolderAge: requireHolderAge,
+        newCnicTaken: newCnicTaken);
+    return all.isEmpty ? null : all.first;
+  }
+
+  /// EVERYTHING still missing or wrong, in screen order (user, 2026-12-14: "automatically show
+  /// what is missing so the user knows"). Empty = ready to send.
+  static List<String> missing(
+    String cnic,
+    List<FamilyFixMember> members, {
+    required String reason,
+    String newCnic = '',
+    String familyPhone = '',
+    bool requireHolderAge = false,
+    bool newCnicTaken = false,
+  }) {
+    final out = <String>[];
+    final kept = members.where((m) => m.action != FamilyFixAction.remove).toList();
+    if (members.isEmpty) out.add('Nothing to change yet.');
+    if (kept.isNotEmpty) {
+      final holders = kept.where((m) => m.isHolder).length;
+      if (holders == 0) out.add('Pick the CNIC holder (the adult whose CNIC this is), or add them.');
+      if (holders > 1) out.add('Only one person can hold the CNIC.');
+      final seen = <String>{};
+      var nameless = 0;
+      for (final m in kept) {
+        final n = FamilyNameRules.nameKey(m.name);
+        if (n.isEmpty) {
+          nameless++;
+          continue;
+        }
+        if (!seen.add(n)) {
+          out.add('Two people have the same name ("${m.name.trim()}"). If they are one person, remove one.');
+        }
+        final age = m.age ?? (m.dob == null ? null : _ageFrom(m.dob!));
+        if (m.isHolder && age != null && age > 0 && age < 18) {
+          out.add('${m.name.trim()} is $age: the CNIC holder must be 18 or older.');
+        }
+        if (m.isHolder && requireHolderAge && (age == null || age <= 0)) {
+          out.add('Write the age or date of birth of ${m.name.trim()} (the CNIC holder).');
+        }
+      }
+      if (nameless == 1) out.add('One person has no name.');
+      if (nameless > 1) out.add('$nameless people have no name.');
+    }
+    if (_digits(cnic).length != 13) out.add('The family CNIC must have 13 digits.');
     if (newCnic.trim().isNotEmpty) {
       final n = _digits(newCnic);
-      if (n.length != 13) return 'The corrected CNIC must have 13 digits.';
-      if (n == _digits(cnic)) return 'The corrected CNIC is the same as the old one.';
-      if (newCnicTaken) {
-        return 'Another family is already saved on ${PatientRecordRules.dashedCnic(n)}. '
-            'Fix that family first, or use Patients › Merge.';
+      if (n.length != 13) {
+        out.add('The corrected CNIC needs 13 digits (${n.length} typed).');
+      } else if (n == _digits(cnic)) {
+        out.add('The corrected CNIC is the same as the old one.');
+      } else if (newCnicTaken) {
+        out.add('Another family is already saved on ${PatientRecordRules.dashedCnic(n)}. '
+            'Fix that family first, or use Patients › Merge.');
       }
     }
     final phoneErr = phoneProblem(familyPhone);
-    if (phoneErr != null) return phoneErr;
-    if (reason.trim().isEmpty) return 'Write the reason first.';
-    final kept = members.where((m) => m.action != FamilyFixAction.remove).toList();
-    if (members.isEmpty) return 'Nothing to change.';
-    if (kept.isEmpty) return null; // the whole family is removed
-    final holders = kept.where((m) => m.isHolder).length;
-    if (holders == 0) return 'Pick the CNIC holder (the adult whose CNIC this is), or add them.';
-    if (holders > 1) return 'Only one person can hold the CNIC.';
-    final seen = <String>{};
-    for (final m in kept) {
-      final n = FamilyNameRules.nameKey(m.name);
-      if (n.isEmpty) return 'Every person needs a name.';
-      if (!seen.add(n)) {
-        return 'Two people in the family cannot have the same name ("${m.name.trim()}"). '
-            'If they are one person, remove one of them.';
-      }
-      final age = m.age ?? (m.dob == null ? null : _ageFrom(m.dob!));
-      if (m.isHolder && age != null && age > 0 && age < 18) {
-        return '${m.name.trim()} is $age: the CNIC holder must be 18 or older.';
-      }
-      if (m.isHolder && requireHolderAge && (age == null || age <= 0)) {
-        return 'Write the age or date of birth of ${m.name.trim()} (the CNIC holder must be 18 or older).';
-      }
-    }
-    return null;
+    if (phoneErr != null) out.add(phoneErr);
+    if (reason.trim().isEmpty) out.add('Write the reason.');
+    return out;
   }
 
   /// Why a family phone cannot be used, or null ('' = no family phone).
@@ -266,6 +295,8 @@ class FamilyFix {
     String familyPhone = '',
     List<Map<String, dynamic>> spouseAdd = const [],
     List<Map<String, dynamic>> spouseRemove = const [],
+    bool spousesSharePhone = false,
+    List<Map<String, dynamic>> childMerges = const [],
   }) {
     String who(Map s) => (s['name'] ?? '').toString().trim().isEmpty ? '' : '${s['name']} · ';
     return [
@@ -276,6 +307,10 @@ class FamilyFix {
       for (final s in spouseAdd)
         "Link spouse ${who(s)}CNIC ${PatientRecordRules.dashedCnic(_digits(s['cnic']))}: both families' children show under either CNIC",
       for (final s in spouseRemove) 'Unlink spouse ${who(s)}CNIC ${PatientRecordRules.dashedCnic(_digits(s['cnic']))}',
+      if (spousesSharePhone && cleanPhone(familyPhone).isNotEmpty)
+        "The spouse's family uses the same phone ${cleanPhone(familyPhone)}",
+      for (final m in childMerges)
+        'Same child saved twice: keep "${m['keepName']}", merge "${m['dropName']}" into it (visits follow)',
     ];
   }
 
@@ -318,6 +353,8 @@ class FamilyFix {
     String familyPhone = '',
     List<Map<String, dynamic>> spouseAdd = const [],
     List<Map<String, dynamic>> spouseRemove = const [],
+    bool spousesSharePhone = false,
+    List<Map<String, dynamic>> childMerges = const [],
   }) async {
     final why = reason.trim();
     final refuse = check(cnic, members, reason: why, newCnic: newCnic, familyPhone: familyPhone);
@@ -345,9 +382,12 @@ class FamilyFix {
       if (cleanPhone(familyPhone).isNotEmpty) 'familyPhone': cleanPhone(familyPhone),
       if (spouseAdd.isNotEmpty) 'spouseAdd': spouseAdd,
       if (spouseRemove.isNotEmpty) 'spouseRemove': spouseRemove,
+      if (spousesSharePhone && cleanPhone(familyPhone).isNotEmpty) 'spousesSharePhone': true,
+      if (childMerges.isNotEmpty) 'childMerges': childMerges,
       'originalMembers': {for (final e in originals.entries) e.key: LocalStorageService.sanitize(e.value)},
       'summary': [
-        ...extraLines(oldCnic: cnic, newCnic: newCnic, familyPhone: familyPhone, spouseAdd: spouseAdd, spouseRemove: spouseRemove),
+        ...extraLines(oldCnic: cnic, newCnic: newCnic, familyPhone: familyPhone, spouseAdd: spouseAdd, spouseRemove: spouseRemove,
+            spousesSharePhone: spousesSharePhone, childMerges: childMerges),
         ...summaryLines(members),
       ].join('\n'),
       'reason': why,
@@ -397,10 +437,23 @@ class FamilyFix {
     final familyPhone = cleanPhone((request['familyPhone'] ?? '').toString());
     List<Map<String, dynamic>> listOf(Object? v) =>
         v is List ? [for (final e in v) if (e is Map) e.map((k, x) => MapEntry(k.toString(), x))] : const [];
-    final spouseAdd = listOf(request['spouseAdd']);
     final spouseRemove = listOf(request['spouseRemove']);
 
     final pBox = await LocalStorageService.ensureBoxOpen(LocalStorageService.patientsBox);
+    // Husband and wife are one male and one female: a same-gender link is never applied.
+    final holderG = members
+        .where((m) => m.isHolder && m.action != FamilyFixAction.remove)
+        .map((m) => m.gender)
+        .firstWhere((g) => g.isNotEmpty, orElse: () => '');
+    final refusedSpouses = <String>[];
+    final spouseAdd = [
+      for (final sp in listOf(request['spouseAdd']))
+        if (FamilySpouse.cannotBeSpouses(holderG, FamilySpouse.holderGender(_digits(sp['cnic']), patients: pBox.toMap().entries)) == null &&
+            FamilySpouse.linkedElsewhere(_digits(sp['cnic']), oldCnic) == null)
+          sp
+        else
+          ...(() { refusedSpouses.add((sp['name'] ?? sp['cnic']).toString()); return const <Map<String, dynamic>>[]; })(),
+    ];
     final movedTo = newCnic.length == 13 ? newCnic : '';
     final newTaken = movedTo.isNotEmpty && membersOf(pBox.toMap().entries, movedTo).isNotEmpty;
     final refuse = check(oldCnic, members,
@@ -417,7 +470,9 @@ class FamilyFix {
     final dashed = PatientRecordRules.dashedCnic(cnic);
     final reason = (request['reason'] ?? '').toString();
     final branchOf = (request['branchId'] ?? '').toString();
-    final done = <String>[];
+    final done = <String>[
+      for (final n in refusedSpouses) '$n: not linked as spouse (same gender, or already linked to another spouse)',
+    ];
 
     // The stored records the request names (a record may be gone: approved on another PC).
     Map<String, dynamic>? stored(String key) {
@@ -598,6 +653,51 @@ class FamilyFix {
         updatedPatient: rec,
       );
       done.add('${FamilyNameRules.nameOf(rec)}: spouse link updated');
+    }
+
+    // 4. Spouses may share the family phone (user, 2026-12-14): every member of each linked
+    //    spouse's CNIC on this PC gets it. Only when the request asks and gives a phone.
+    if (request['spousesSharePhone'] == true && familyPhone.isNotEmpty) {
+      final removed = {for (final sp in spouseRemove) _digits(sp['cnic'])};
+      final spouseCnics = <String>{
+        for (final sp in spouseAdd) _digits(sp['cnic']),
+        for (final sp in FamilySpouse.spousesOf(cnic, index: FamilySpouse.buildIndex(pBox.toMap().entries)))
+          _digits(sp.cnic),
+      }..removeWhere((d) => d.length != 13 || d == cnic || removed.contains(d));
+      for (final d in spouseCnics) {
+        for (final e in membersOf(pBox.toMap().entries, d).entries) {
+          final rec = _plain(pBox.get(e.key));
+          if (rec.isEmpty || cleanPhone((rec['phone'] ?? '').toString()) == familyPhone) continue;
+          rec
+            ..remove(aliasField)
+            ..['phone'] = familyPhone
+            ..['familyPhone'] = familyPhone
+            ..['updatedAt'] = at;
+          await LocalStorageService.updatePatientWithCnicMigration(
+            oldPatientId: (rec['patientId'] ?? e.key).toString(),
+            updatedPatient: rec,
+          );
+          done.add('${FamilyNameRules.nameOf(rec)}: shares the family phone');
+        }
+      }
+    }
+
+    // 5. The same child saved on both spouses' CNICs (user, 2026-12-14): merged on approval.
+    for (final m in listOf(request['childMerges'])) {
+      final keep = (m['keep'] ?? '').toString(), drop = (m['drop'] ?? '').toString();
+      if (keep.isEmpty || drop.isEmpty) continue;
+      try {
+        final moved = await PatientManage.mergeInto(
+          keepId: keep,
+          otherId: drop,
+          reason: 'Same child on both spouses\' CNICs (family fix): $reason',
+          by: who,
+          rule: 'spouse_child_same',
+        );
+        done.add('${m['dropName']} merged into ${m['keepName']} ($moved visits)');
+      } on StateError catch (e) {
+        done.add('${m['dropName']}: not merged (${e.message})');
+      }
     }
 
     try {

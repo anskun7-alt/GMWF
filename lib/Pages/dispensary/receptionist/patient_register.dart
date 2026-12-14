@@ -1681,19 +1681,6 @@ class PatientRegisterPageState extends State<PatientRegisterPage> {
 
 class CNICInputFormatter extends TextInputFormatter {
   @override
-  TextEditingValue formatEditUpdate(
-      TextEditingValue oldValue, TextEditingValue newValue) {
-    final digits = newValue.text.replaceAll(RegExp(r'[^0-9]'), '');
-    final buffer = StringBuffer();
-    final clean = digits.length > 13 ? digits.substring(0, 13) : digits;
-    for (int i = 0; i < clean.length; i++) {
-      buffer.write(clean[i]);
-      if (i == 4 || i == 11) {
-        if (i != clean.length - 1) buffer.write('-');
-      }
-    }
-    return TextEditingValue(
-        text:      buffer.toString(),
-        selection: TextSelection.collapsed(offset: buffer.length));
-  }
+  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) =>
+      groupDigitsForInput(newValue, const [5, 7, 1]);
 }

@@ -1,6 +1,7 @@
 // lib/widgets/patient_audit_history_dialog.dart
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_rail.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:intl/intl.dart';
 import '../services/local_storage_service.dart';
@@ -167,7 +168,7 @@ class PatientAuditHistoryDialog extends StatelessWidget {
                       itemCount: logs.length,
                       itemBuilder: (ctx, idx) {
                         final log = logs[idx];
-                        return _timelineRow(c, last: idx == logs.length - 1, tone: _toneOf(log, c),
+                        return _timelineRow(c, first: idx == 0, last: idx == logs.length - 1, tone: _toneOf(log, c),
                             child: _buildAuditItem(log, c, textPrimary, textSecondary, borderCol));
                       },
                     ),
@@ -232,32 +233,9 @@ class PatientAuditHistoryDialog extends StatelessWidget {
     return c.info;
   }
 
-  /// A dot on a vertical line beside each entry (newest at the top).
-  Widget _timelineRow(GComfortColors c, {required bool last, required Color tone, required Widget child}) =>
-      IntrinsicHeight(
-        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          SizedBox(
-            width: 22,
-            child: Column(children: [
-              const SizedBox(height: 16),
-              Container(
-                width: 12,
-                height: 12,
-                decoration: BoxDecoration(
-                  color: tone,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: c.surface, width: 2),
-                  boxShadow: [BoxShadow(color: tone.withValues(alpha: 0.35), blurRadius: 4)],
-                ),
-              ),
-              if (!last) Expanded(child: Container(width: 2, color: c.border)),
-            ]),
-          ),
-          const SizedBox(width: 8),
-          Expanded(child: child),
-        ]),
-      );
-
+  /// The app's shared rail (gmwf_rail.dart) beside each entry, newest at the top (filled).
+  Widget _timelineRow(GComfortColors c, {required bool first, required bool last, required Color tone, required Widget child}) =>
+      GmwfRail(first: first, last: last, filled: first, tone: tone, dotY: 22, width: 24, child: child);
   Widget _buildAuditItem(
     Map<String, dynamic> log,
     GComfortColors c,

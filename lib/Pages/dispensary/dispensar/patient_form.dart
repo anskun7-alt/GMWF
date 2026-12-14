@@ -48,6 +48,8 @@ import '../doctor/patient_info.dart';
 import 'package:gmwf/services/vitals/sugar_rules.dart';
 import 'package:gmwf/services/vitals/injection_admin.dart';
 import '../widgets/vitals_strip.dart';
+import '../widgets/injection_body_map.dart';
+import '../widgets/syringe_link.dart';
 
 class PatientForm extends StatefulWidget {
   final String branchId;
@@ -4100,9 +4102,24 @@ class _PatientFormState extends State<PatientForm> {
     int days,
     bool showUrduTiming,
   ) {
+    // Two injections in one syringe: the one drawn in sits under the first, joined by the
+    // same arc as on the doctor's panel (user, 2026-12-14).
+    final order = SyringeLink.withSubInjections(List<int>.generate(items.length, (i) => i), items);
+    final shown = [for (final i in order) items[i]];
+    // What the dispenser calls a medicine (barcode, or the name for custom medicines).
+    // What this card calls a medicine: its barcode (INJ-516), or the name for a custom one.
+    String labelFor(Map m) {
+      final bc = _resolveDisplayBarcode(m);
+      final custom = !PatientFormHelper.isInventoryMed(Map<String, dynamic>.from(m));
+      if (custom && (bc == '---' || bc.isEmpty)) return '${_getMedAbbrev(m['type'])} ${_resolveMedMeta(m)['name']}'.trim();
+      return MasterProformaService.displayBarcode(bc, m['type']?.toString());
+    }
+
     return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          children: items.map((item) {
+          children: _groupSyringeRows(shown.asMap().entries.map((entry) {
+            final pos = entry.key;
+            final item = entry.value;
             final abbrev = _getMedAbbrev(item['type']);
             final meta = _resolveMedMeta(item);
             final rawName = meta['name']!;
@@ -4222,17 +4239,32 @@ class _PatientFormState extends State<PatientForm> {
             final qtyLabel = isSyrup ? '$totalQty Btl' : 'QTY $totalQty';
             final rxAll = _allRxLinesFor(items);
             final syringeNo = item is Map ? InjectionAdmin.syringeGroups(rxAll)[item] : null;
-            final adminCore = item is Map ? InjectionAdmin.lineIn(item, rxAll) : '';
-            // Says so when the doctor gave no route / site (a mixed pair takes it from the first one).
-            final noRoute = item is Map &&
-                adminCore.isNotEmpty &&
-                InjectionAdmin.kindOf(item) == AdminKind.injection &&
-                InjectionAdmin.routeText(InjectionAdmin.effectiveOf(item, rxAll)).isEmpty;
+            // How to give, in the dispenser's own words: other medicines are named by what this
+            // screen shows for them (barcode), never by a name the screen hides.
+            final eff = item is Map ? InjectionAdmin.effectiveOf(item, rxAll) : const <String, dynamic>{};
+            final partner = item is Map ? InjectionAdmin.partnerOf(item, rxAll) : null;
+            final isInjLine = item is Map && InjectionAdmin.kindOf(item) == AdminKind.injection;
+            // A mixed pair (user, 2026-12-14): each row says only its own part (what it is diluted
+            // with); the shared box under the pair says "mix these", where, and shows the place.
+            final inSyringe = syringeNo != null;
+            final how = item is Map
+                ? (inSyringe
+                    ? InjectionAdmin.extraText({...InjectionAdmin.of(item)}..remove('mixWith'), plainWords: true)
+                    : InjectionAdmin.line(eff))
+                : '';
+            // Says so when the doctor gave no route / site.
+            final noRoute = isInjLine && !inSyringe && how.isNotEmpty && InjectionAdmin.routeText(eff).isEmpty;
             final adminLine = [
-              if (syringeNo != null) 'Syringe $syringeNo',
-              if (adminCore.isNotEmpty) adminCore,
-              if (noRoute) 'route and site not set by the doctor',
+              if (inSyringe) partner != null ? 'Mixed into ${labelFor(partner)}' : 'Syringe $syringeNo',
+              if (how.isNotEmpty) how,
             ].join(' · ');
+            final site = inSyringe ? '' : (eff['site'] ?? '').toString();
+            final side = (eff['side'] ?? '').toString();
+            // The shared box goes under the last row of the pair.
+            final nextInSame = pos + 1 < shown.length &&
+                shown[pos + 1] is Map &&
+                InjectionAdmin.syringeGroups(rxAll)[shown[pos + 1]] == syringeNo;
+            final sharedBox = inSyringe && !nextInSame ? _mixedSyringeBox(syringeNo, rxAll, labelFor) : null;
 
             final tooltipLines = _buildMedTooltipLines(
               displayName: displayName,
@@ -4251,10 +4283,16 @@ class _PatientFormState extends State<PatientForm> {
               qtyLabel: qtyLabel,
             );
 
-            final hasTimingBadge = showUrduTiming ? compactUrdu.isNotEmpty : compactEnglish.isNotEmpty;
+            // Injections: the quantity badge says it all (no second "Qty 1").
+            final hasTimingBadge = !isInj && (showUrduTiming ? compactUrdu.isNotEmpty : compactEnglish.isNotEmpty);
 
             final c = context.comfort;
-            return Tooltip(
+            final rowCard = SyringeLink.line(
+              context,
+              SyringeLink.spans(shown, pos, items),
+              sub: partner != null && items.any((x) => identical(x, partner)),
+              anchorY: widget.isCompactPreview ? 18 : 22,
+              Tooltip(
               message: tooltipLines.join('\n'),
               waitDuration: const Duration(milliseconds: 300),
               child: Container(
@@ -4369,17 +4407,33 @@ class _PatientFormState extends State<PatientForm> {
                     ),
                   ],
                 ),
-                    // How to give (set by the doctor; shown wherever it was saved).
-                    if (adminLine.isNotEmpty)
+                    // How to give (set by the doctor) + where to inject, as a picture.
+                    if (adminLine.isNotEmpty || noRoute || site.isNotEmpty)
                       Padding(
                         padding: const EdgeInsetsDirectional.only(start: 30, top: 4),
-                        child: Row(children: [
-                          Icon(Icons.vaccines_rounded, size: 13, color: c.warning),
-                          const SizedBox(width: 4),
+                        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          if (site.isNotEmpty) ...[
+                            InjectionSiteThumb(
+                              site: site,
+                              side: side.isEmpty ? null : side,
+                              route: eff['route']?.toString(),
+                              size: widget.isCompactPreview ? 46 : 58,
+                              title: displayName,
+                            ),
+                            const SizedBox(width: 8),
+                          ] else
+                            Padding(
+                              padding: const EdgeInsets.only(top: 2, right: 4),
+                              child: Icon(Icons.vaccines_rounded, size: 13, color: c.warning),
+                            ),
                           Expanded(
                             child: Text(
-                              adminLine,
-                              maxLines: 2,
+                              [
+                                if (adminLine.isNotEmpty) adminLine,
+                                if (site.isNotEmpty) InjectionBodyMap.findHint(site),
+                                if (noRoute) 'Route and place not set by the doctor: ask the doctor',
+                              ].join('\n'),
+                              maxLines: 4,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontSize: widget.isCompactPreview ? 11.5 : 12.5,
@@ -4393,9 +4447,107 @@ class _PatientFormState extends State<PatientForm> {
                   ],
                 ),
               ),
-            );
-          }).toList(),
+            ));
+            return (no: syringeNo, row: rowCard, box: sharedBox);
+          }).toList()),
         );
+  }
+
+  /// The rows of a pair given in one syringe sit beside their shared box when there is room
+  /// (user, 2026-12-14: "would they not look better side by side?"); narrow = box underneath.
+  List<Widget> _groupSyringeRows(List<({int? no, Widget row, Widget? box})> rows) {
+    final out = <Widget>[];
+    var i = 0;
+    while (i < rows.length) {
+      final r = rows[i];
+      if (r.no == null) {
+        out.add(r.row);
+        i++;
+        continue;
+      }
+      final group = <Widget>[];
+      Widget? box;
+      while (i < rows.length && rows[i].no == r.no) {
+        group.add(rows[i].row);
+        box ??= rows[i].box;
+        i++;
+      }
+      final b = box;
+      if (b == null) {
+        out.addAll(group);
+        continue;
+      }
+      out.add(LayoutBuilder(builder: (context, size) {
+        final pair = Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: group);
+        if (size.maxWidth < 620) {
+          return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [pair, b]);
+        }
+        return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(flex: 3, child: pair),
+          const SizedBox(width: 8),
+          Expanded(flex: 2, child: b),
+        ]);
+      }));
+    }
+    return out;
+  }
+
+  /// Under a pair given in one syringe: "Mix in one syringe: A + B", the place as a picture,
+  /// the place's name and side, the route, and how to find the place (user, 2026-12-14).
+  Widget _mixedSyringeBox(int no, List rxAll, String Function(Map) labelFor) {
+    final c = context.comfort;
+    final members = [for (final m in rxAll) if (m is Map && InjectionAdmin.syringeGroups(rxAll)[m] == no) m];
+    final main = members.firstWhere((m) => InjectionAdmin.partnerOf(m, rxAll) == null, orElse: () => members.first);
+    final eff = InjectionAdmin.effectiveOf(main, rxAll);
+    final site = (eff['site'] ?? '').toString();
+    final side = (eff['side'] ?? '').toString();
+    // Route only (the place has its own line).
+    final route = InjectionAdmin.routeText({'route': eff['route'], if (eff['intoDrip'] != null) 'intoDrip': eff['intoDrip']}, plainWords: true);
+    final place = InjectionBodyMap.placeText(site, side);
+    final compact = widget.isCompactPreview;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 5),
+      padding: EdgeInsets.all(compact ? 8 : 10),
+      decoration: BoxDecoration(
+        color: c.brand.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: c.brand.withValues(alpha: 0.35)),
+      ),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (site.isNotEmpty) ...[
+          InjectionSiteThumb(
+            site: site,
+            side: side.isEmpty ? null : side,
+            route: eff['route']?.toString(),
+            size: compact ? 54 : 70,
+            title: members.map(labelFor).join(' + '),
+          ),
+          const SizedBox(width: 10),
+        ],
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Icon(Icons.link_rounded, size: 15, color: c.brand),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text('Mix in one syringe: ${members.map(labelFor).join(' + ')}',
+                    style: TextStyle(fontSize: compact ? 12 : 13, fontWeight: FontWeight.w800, color: c.brand)),
+              ),
+            ]),
+            const SizedBox(height: 4),
+            if (place.isNotEmpty)
+              Text('Inject: $place', style: TextStyle(fontSize: compact ? 12 : 13, fontWeight: FontWeight.w700, color: c.textPrimary)),
+            if (route.isNotEmpty)
+              Text(route, style: TextStyle(fontSize: compact ? 11.5 : 12.5, fontWeight: FontWeight.w600, color: c.textSecondary)),
+            if (site.isNotEmpty)
+              Text(InjectionBodyMap.findHint(site), style: TextStyle(fontSize: compact ? 11 : 12, color: c.textSecondary)),
+            if (site.isEmpty && route.isEmpty)
+              Text('Route and place not set by the doctor: ask the doctor',
+                  style: TextStyle(fontSize: compact ? 11.5 : 12.5, fontWeight: FontWeight.w700, color: c.warning)),
+          ]),
+        ),
+      ]),
+    );
   }
 
   Widget _buildCompactActionBar(RoleThemeData t, bool isDark) {

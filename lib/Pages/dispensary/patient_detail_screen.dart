@@ -1416,13 +1416,6 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
 // ─── Formatters ───────────────────────────────────────────────────────────────
 class CNICInputFormatter extends TextInputFormatter {
   @override
-  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
-    final digits = newValue.text.replaceAll(RegExp(r'[^0-9]'), '');
-    final buffer = StringBuffer();
-    for (int i = 0; i < digits.length; i++) {
-      buffer.write(digits[i]);
-      if ((i == 4 || i == 11) && i != digits.length - 1) buffer.write('-');
-    }
-    return TextEditingValue(text: buffer.toString(), selection: TextSelection.collapsed(offset: buffer.length));
-  }
+  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) =>
+      groupDigitsForInput(newValue, const [5, 7, 1]);
 }

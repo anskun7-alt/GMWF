@@ -6,8 +6,11 @@
 //     deleted on 7 Dec whose children still come) — one tap adds them to the fix;
 //   • records on the CNIC that were deleted (they can come back through Patients › Restore
 //     deleted);
-//   • records under ANOTHER CNIC that share a member's phone number (maybe the same family
-//     entered twice) — shown only, joined through Patients › Merge.
+//   • records under ANOTHER CNIC that share a member's phone number. A different CNIC is a
+//     different person (user, 2026-12-14: "they clearly have separate id card numbers"), so
+//     these are never offered as a merge: an adult may be the spouse, a child may be the
+//     spouse's child. A number used by more than [commonPhoneFamilies] other families (a
+//     shop / neighbour / placeholder number) is left out.
 // Also counts each member's visits and last visit from the same token scan.
 // Read only; nothing is changed here.
 
@@ -73,6 +76,9 @@ class FamilyRelated {
       v is Map ? Map<String, dynamic>.from(v.map((k, x) => MapEntry(k.toString(), x))) : <String, dynamic>{};
 
   /// The last 10 digits of a phone (0300… and 92300… compare equal); '' when too short.
+  /// A phone shared by more other families than this says nothing about this family.
+  static const int commonPhoneFamilies = 3;
+
   static String phoneKey(Object? v) {
     final d = _digits(v);
     return d.length < 10 ? '' : d.substring(d.length - 10);
@@ -216,6 +222,13 @@ class FamilyRelated {
         deleted[k]!.visits = t.visits;
       }
     }
+
+    // Leave out numbers many families use.
+    final familiesPerPhone = <String, Set<String>>{};
+    for (final p in samePhone.values) {
+      (familiesPerPhone[phoneKey(p.phone)] ??= {}).add(_digits(p.cnic));
+    }
+    samePhone.removeWhere((_, p) => (familiesPerPhone[phoneKey(p.phone)]?.length ?? 0) > commonPhoneFamilies);
 
     int byLast(FamilyRelatedPerson a, FamilyRelatedPerson b) =>
         (b.lastSeen ?? DateTime(2000)).compareTo(a.lastSeen ?? DateTime(2000));

@@ -3,10 +3,13 @@
 // Two injections given in ONE syringe (user, 2026-12-12), drawn the same way on the doctor's
 // right panel AND the Edit Prescription window (they share workflows and visuals):
 //   • the injection drawn into another sits right under it, set in (a sub-injection);
-//   • a coloured line with dots joins them down the left; hover explains it;
-//   • a "Syringe n · with …" tag on both rows, with Unlink to give them separately again.
+//   • a coloured arc leaves the first one's icon, bends down the side and comes back in with
+//     an arrow into the one drawn in (user, 2026-12-14: "a bent arc"); hover explains it;
+//     the doctor panel, Edit Prescription AND the dispenser card draw it;
+//   • a short tag: "Syringe n · 2 together" (+ Unlink) on the first, "In syringe n" on the other.
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_rail.dart';
 import 'package:gmwf/design/design_system.dart';
 
 import '../../../services/vitals/injection_admin.dart';
@@ -57,58 +60,80 @@ class SyringeLink {
   static const String meaning = 'Given in ONE syringe: the injection set in below is drawn into the one above, '
       'so both go in the same place the same way. Tap Unlink on the tag to give them separately.';
 
-  /// The row with the joining line drawn down its left; [sub] sets a sub-injection in further.
-  static Widget line(BuildContext context, List<(int, int)> spans, Widget row, {bool sub = false}) {
+  /// The row with the joining arc drawn down its left; [sub] sets a sub-injection in further.
+  /// [anchorY] = height of the row's icon (null = the middle of the row).
+  static Widget line(BuildContext context, List<(int, int)> spans, Widget row, {bool sub = false, double? anchorY, double topSkip = 0}) {
     if (spans.isEmpty) return row;
     final t = tones(context.comfort);
+    final pad = sub ? subIndent : mainIndent;
     return Stack(children: [
-      Padding(padding: EdgeInsetsDirectional.only(start: sub ? 30 : 10), child: row),
+      Padding(padding: EdgeInsetsDirectional.only(start: pad), child: row),
       PositionedDirectional(
         start: 0,
         top: 0,
         bottom: 0,
-        width: 12,
+        width: pad,
         child: Tooltip(
           message: meaning,
-          child: CustomPaint(painter: SyringeLinePainter([for (final s in spans) (t[(s.$1 - 1) % t.length], s.$2)])),
+          // The app's shared rail (gmwf_rail.dart): the first injection's dot is filled, the
+          // one drawn into its syringe is soft, a line joins them (user, 2026-12-14).
+          child: CustomPaint(
+            painter: GmwfRailPainter(
+              [for (final s in spans) railPart(t[(s.$1 - 1) % t.length], s.$2)],
+              ring: context.comfort.surface,
+              dotY: anchorY,
+              topSkip: topSkip,
+              rtl: Directionality.of(context) == TextDirection.rtl,
+            ),
+          ),
         ),
       ),
     ]);
   }
 
-  /// "Syringe 1 · with Paracetamol" (+ Unlink) for a row of a pair.
+  /// Span code (0 starts, 1 ends, 2 passes, 3 middle) as a lane of the shared rail.
+  static GmwfRailPart railPart(Color tone, int code) => switch (code) {
+        0 => GmwfRailPart(tone: tone, above: false, dot: GmwfRailDot.filled),
+        1 => GmwfRailPart(tone: tone, below: false),
+        3 => GmwfRailPart(tone: tone),
+        _ => GmwfRailPart(tone: tone, dot: GmwfRailDot.none),
+      };
+
+  /// Space in front of the first injection / the one drawn in with it.
+  static const double mainIndent = 26, subIndent = 46;
+
+  /// "Syringe 1 · 2 together" (+ Unlink) on the first row, "In syringe 1" on the one drawn in.
   static Widget tag(BuildContext context, int no, String text, {VoidCallback? onUnlink}) {
     final t = tones(context.comfort);
     final tone = t[(no - 1) % t.length];
     return Tooltip(
-      message: meaning,
+      message: '$meaning\n$text',
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
         decoration: BoxDecoration(
           color: tone.withValues(alpha: 0.10),
-          borderRadius: BorderRadius.circular(5),
-          border: Border.all(color: tone.withValues(alpha: 0.45)),
+          borderRadius: BorderRadius.circular(20),
         ),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(Icons.link_rounded, size: 11, color: tone),
-          const SizedBox(width: 3),
+          Icon(Icons.vaccines_rounded, size: 11, color: tone),
+          const SizedBox(width: 4),
           Flexible(
-            child: Text('Syringe $no · $text',
+            child: Text(text,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: tone)),
+                style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: tone)),
           ),
           if (onUnlink != null) ...[
             const SizedBox(width: 6),
+            Container(width: 1, height: 10, color: tone.withValues(alpha: 0.35)),
+            const SizedBox(width: 4),
             InkWell(
               onTap: onUnlink,
               borderRadius: BorderRadius.circular(4),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 Icon(Icons.link_off_rounded, size: 11, color: tone),
                 const SizedBox(width: 2),
-                Text('Unlink',
-                    style: TextStyle(
-                        fontSize: 10, fontWeight: FontWeight.w800, color: tone, decoration: TextDecoration.underline)),
+                Text('Unlink', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: tone)),
               ]),
             ),
           ],
@@ -117,10 +142,61 @@ class SyringeLink {
     );
   }
 
-  /// The tag text for [m]: "drawn in with X" on the sub-injection, "with Y" on the main one.
+  /// The tag text for [m] (short; the arc shows which two belong together).
   static String tagText(Map m, List all) {
+    final no = InjectionAdmin.syringeGroups(all)[m] ?? 1;
     final p = InjectionAdmin.partnerOf(m, all);
-    return p != null ? 'drawn in with ${InjectionAdmin.labelOf(p)}' : 'with ${InjectionAdmin.mixedInto(m, all).join(' + ')}';
+    if (p != null) return 'In syringe $no';
+    final n = InjectionAdmin.mixedInto(m, all).length + 1;
+    return 'Syringe $no · $n together';
+  }
+
+  /// Red warning above the medicine list when "same syringe" is set wrongly (two injections into
+  /// each other, a chain, a missing name), with a one-tap "Give separately" (user, 2026-12-14).
+  /// Doctor panel and Edit Prescription both show it; Save / Update refuse until it is gone.
+  static Widget mixProblemBanner(BuildContext context, List lines, VoidCallback onGiveSeparately) {
+    final problems = InjectionAdmin.mixProblems(lines);
+    if (problems.isEmpty) return const SizedBox.shrink();
+    final c = context.comfort;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: c.danger.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: c.danger.withValues(alpha: 0.45)),
+      ),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(Icons.error_rounded, size: 20, color: c.danger),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Fix the syringe setting before saving', style: TextStyle(fontWeight: FontWeight.w800, color: c.danger)),
+            for (final p in problems)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(p, style: TextStyle(fontSize: 12.5, color: c.textPrimary)),
+              ),
+            const SizedBox(height: 2),
+            Text('Give them separately, or open "How to give" on one and pick the other.',
+                style: TextStyle(fontSize: 12, color: c.textSecondary)),
+          ]),
+        ),
+        const SizedBox(width: 8),
+        FilledButton.icon(
+          style: FilledButton.styleFrom(backgroundColor: c.danger, foregroundColor: c.onBrand),
+          onPressed: onGiveSeparately,
+          icon: const Icon(Icons.link_off_rounded, size: 16),
+          label: const Text('Give separately'),
+        ),
+      ]),
+    );
+  }
+
+  /// The message Save / Update show while [mixProblems] is not empty, or null.
+  static String? saveBlock(List lines) {
+    final p = InjectionAdmin.mixProblems(lines);
+    return p.isEmpty ? null : '${p.first} Fix it (or press "Give separately") before saving.';
   }
 
   /// Gives [m]'s pair separately again: clears "in one syringe with" on the pair's lines.
@@ -141,30 +217,4 @@ class SyringeLink {
       }
     }
   }
-}
-
-/// The joining line: per entry a colour and 0 = starts, 1 = ends, 2 = passes, 3 = middle.
-class SyringeLinePainter extends CustomPainter {
-  SyringeLinePainter(this.parts);
-  final List<(Color, int)> parts;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final dotY = size.height * 0.42;
-    for (final (i, p) in parts.indexed) {
-      final x = 4.0 + i * 4;
-      final line = Paint()
-        ..color = p.$1
-        ..strokeWidth = 2.2
-        ..strokeCap = StrokeCap.round;
-      canvas.drawLine(Offset(x, p.$2 == 0 ? dotY : 0), Offset(x, p.$2 == 1 ? dotY : size.height), line);
-      if (p.$2 != 2) {
-        canvas.drawCircle(Offset(x, dotY), 4, Paint()..color = p.$1);
-        canvas.drawCircle(Offset(x, dotY), 1.6, Paint()..color = const Color(0xFFFFFFFF));
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(SyringeLinePainter old) => old.parts.toString() != parts.toString();
 }

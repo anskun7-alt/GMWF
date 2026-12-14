@@ -522,6 +522,7 @@ class _DonorPortalState extends State<DonorPortal> {
                         TextField(
                           controller: phoneEdit,
                           keyboardType: TextInputType.phone,
+                          inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(11)],
                           decoration: const InputDecoration(
                             labelText: 'Phone Number',
                             prefixIcon: Icon(Icons.phone_android_rounded, size: 18),

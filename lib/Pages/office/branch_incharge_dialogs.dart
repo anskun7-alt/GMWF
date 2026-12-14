@@ -12,6 +12,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:gmwf/services/branch_incharge.dart';
 import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/widgets/gmwf_dialog.dart';
@@ -250,6 +251,7 @@ class _InchargeHandoverDialogState extends State<InchargeHandoverDialog> {
               TextField(
                 controller: _phone,
                 keyboardType: TextInputType.phone,
+                inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9-]')), LengthLimitingTextInputFormatter(12)],
                 decoration: const InputDecoration(labelText: 'Phone', hintText: '03xx-xxxxxxx'),
               ),
               err(_phoneProblem),

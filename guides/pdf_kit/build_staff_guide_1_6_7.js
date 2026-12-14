@@ -41,6 +41,24 @@ const GUIDES = {
     name: 'DOCTOR_GUIDE', tag: 'Doctor Guide',
     dept: { en: 'Dispensary · Doctors', ur: 'ڈسپنسری · ڈاکٹر' },
   },
+  // Families, spouse links, Fix family, injection details: one guide per role (2026-12-14).
+  // Their pictures use slot names fm* (families) and ij* (injections).
+  reception: {
+    name: 'RECEPTION_FAMILY_GUIDE', tag: 'Receptionist Guide',
+    dept: { en: 'Dispensary · Receptionists', ur: 'ڈسپنسری · ریسپشنسٹ' },
+  },
+  hybrid: {
+    name: 'HYBRID_DESK_GUIDE', tag: 'Hybrid Desk Guide',
+    dept: { en: 'Dispensary · Hybrid desks (reception + dispensing)', ur: 'ڈسپنسری · ہائبرڈ ڈیسک (ریسپشن + ڈسپنسنگ)' },
+  },
+  doctorcare: {
+    name: 'DOCTOR_INJECTION_GUIDE', tag: 'Doctor Guide',
+    dept: { en: 'Dispensary · Doctors', ur: 'ڈسپنسری · ڈاکٹر' },
+  },
+  dispenser: {
+    name: 'DISPENSER_INJECTION_GUIDE', tag: 'Dispenser Guide',
+    dept: { en: 'Dispensary · Dispensers', ur: 'ڈسپنسری · ڈسپنسر' },
+  },
 };
 
 const LANG = {
@@ -48,7 +66,7 @@ const LANG = {
     rtl: false,
     slot: /^📷\s*\*\*SCREENSHOT\s+([\w.]+):\*\*\s*(.*)$/,
     mark: /^\*\*Mark:\*\*\s*(.*)$/,
-    org: 'Gulzar Madina Welfare',
+    org: 'Gulzar Madina Welfare Foundation',
     kicker: 'Version 1.6.7 · December 2026',
     contents: 'In this guide', todo: 'Screenshot to be added', shot: 'Screenshot',
   },
@@ -56,7 +74,7 @@ const LANG = {
     rtl: true,
     slot: /^📷\s*\*\*اسکرین شاٹ\s+([\w.]+):\*\*\s*(.*)$/,
     mark: /^\*\*نشان:\*\*\s*(.*)$/,
-    org: 'گلزار مدینہ ویلفیئر',
+    org: 'گلزار مدینہ ویلفیئر فاؤنڈیشن',
     kicker: 'Version 1.6.7 · December 2026',
     contents: 'اس گائیڈ میں', todo: 'اسکرین شاٹ ابھی شامل ہونا ہے', shot: 'اسکرین شاٹ',
   },
@@ -429,6 +447,9 @@ function coIcon(kind) {
 if (!CHROME) throw new Error('Google Chrome or Microsoft Edge not found.');
 fs.mkdirSync(BUILD, { recursive: true });
 // Arguments, in any order: a guide (staff / doctor) and / or a language (en / ur). None = all.
+// The Word builder (build_word_1_6_7.js) reuses the picture and text pieces.
+module.exports = { GUIDES, LANG, markedPicture, pngSize, MARKS, SHOTS, DOCS, BUILD, CHROME, KIT };
+if (require.main === module) {
 const args = process.argv.slice(2);
 const onlyGuide = args.find((a) => GUIDES[a]);
 const onlyLang = args.find((a) => LANG[a]);
@@ -440,8 +461,12 @@ for (const [gKey, G] of Object.entries(GUIDES)) {
   const L = { ...base, tag: G.tag, dept: G.dept[key] };
   // Sections shared by every guide (connection, appearance) live once in SHARED_*.md;
   // a line "@include SHARED_X_EN.md" in a guide is replaced by that file's text.
+  // "## N. Title" headings are numbered in order after the includes, so one shared part
+  // (SHARED_RECEPTION_PART…) can sit in several guides with the right numbers.
+  let secNo = 0;
   const md = fs.readFileSync(path.join(DOCS, `${G.name}_${KEY}.md`), 'utf8')
-    .replace(/^@include\s+(SHARED_[\w.]+\.md)\s*$/gm, (_, f) => fs.readFileSync(path.join(DOCS, f), 'utf8'));
+    .replace(/^@include\s+(SHARED_[\w.]+\.md)\s*$/gm, (_, f) => fs.readFileSync(path.join(DOCS, f), 'utf8'))
+    .replace(/^## N\./gm, () => `## ${++secNo}.`);
   const htmlPath = path.join(BUILD, `${G.name}_1.6.7_${KEY}.html`);
   fs.writeFileSync(htmlPath, render(L, md), 'utf8');
   const pdf = path.join(DOCS, `${G.name}_${KEY}.pdf`);
@@ -453,4 +478,5 @@ for (const [gKey, G] of Object.entries(GUIDES)) {
   ], { stdio: 'ignore' });
   console.log(`${gKey} ${key}: ${pdf}`);
  }
+}
 }
