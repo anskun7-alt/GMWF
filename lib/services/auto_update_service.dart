@@ -78,7 +78,9 @@ class AutoUpdateService {
   static const String minSupportedVersion = '1.4.8';
 
   /// Default GitHub repository configuration for auto-updates.
-  static const String defaultRepoOwner = 'gmwf-1122';
+  /// The releases are published here (user, 2026-12-16); gmwf-1122/GMWF is closed to the
+  /// public, so PCs and phones found no update there.
+  static const String defaultRepoOwner = 'anskun7-alt';
   static const String defaultRepoName = 'GMWF';
 
   static String _cachedVersion = '';
@@ -164,7 +166,7 @@ class AutoUpdateService {
     final name = repoName ?? defaultRepoName;
 
     try {
-      // 1. Try checking GitHub Releases (gmwf-1122/GMWF)
+      // 1. Try checking GitHub Releases ($defaultRepoOwner/$defaultRepoName)
       final ghInfo = await checkGitHubReleases(
         repoOwner: owner,
         repoName: name,
@@ -454,7 +456,7 @@ class AutoUpdateService {
 
   /// Opens the installer or update download URL in external application if needed.
   static Future<bool> launchUpdateUrl(String url) async {
-    final targetUrl = url.isNotEmpty ? url : 'https://github.com/gmwf-1122/GMWF/releases/latest';
+    final targetUrl = url.isNotEmpty ? url : 'https://github.com/$defaultRepoOwner/$defaultRepoName/releases/latest';
     try {
       final uri = Uri.parse(targetUrl);
       if (await canLaunchUrl(uri)) {

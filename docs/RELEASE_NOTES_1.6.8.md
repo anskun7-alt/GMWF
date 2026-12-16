@@ -34,6 +34,10 @@
 - **Approvals show at once on the other desks of the branch.** Before: often only after a refresh.
 - **Allergies, illnesses and the family** on the Patients screen. New.
 
+## Updates
+
+- **From 1.6.8 on, the app finds new versions by itself.** Before: it looked at a page that is closed to the public. PCs and phones on an older version need 1.6.8 installed by hand once.
+
 ## Fixed
 
 - Money for 2 and 3 day visits was counted as one day in the branch summary.
