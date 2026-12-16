@@ -1,24 +1,11 @@
 **One CNIC = one family**
 
-- Every family is saved under **one CNIC**: the card of the adult who holds it.
-- That adult is the **CNIC holder**. They must be **18 or older**.
-- Everyone else on that CNIC is a **child** of the CNIC holder.
-- **Another adult needs their own CNIC.** A wife, husband, grown-up son or grandmother is never saved as a "child" on someone else's card.
-- Two people on one CNIC can **never have the same name**. If they really are two people, write the full name (for example with the father's name).
+@tree: CNIC 42301-1234567-1 · one family || Ahmed · 45 | CNIC holder · 18+ || Ali · 12 | child || Sara · 8 | child
+
+@rules: + The CNIC holder is **18 or older** || - A wife, husband or grown-up son saved as a **child** || + Every other adult has **their own CNIC** || - Two people with **the same name** on one CNIC
 
 **Husband and wife: two CNICs, linked**
 
-- A husband and wife each keep **their own CNIC**. They are joined with a **spouse link**.
-- Once linked, **the children show under both parents**. It does not matter which parent's CNIC a child was registered on.
-- A spouse link is always **one man and one woman**.
-- Linking moves nobody. Each child stays where it was registered, and it is simply shown under the other parent too.
+@couple: Ahmed · own CNIC | Fatima · own CNIC | Spouse link · children shared | Ali, Sara, Bilal | The children show under **both** parents
 
-**The same phone does not mean the same person**
-
-- Families often share one phone number. A **different CNIC is a different person**, even with the same phone.
-- The app never joins two people because of a phone number. At most it suggests a **spouse link**.
-
-**Nothing is deleted, nothing changes at once**
-
-- Family changes are **sent for approval**. A supervisor or manager approves them, and nothing changes before that.
-- A person "removed" from a family can be brought back later (**Patients › Restore deleted**). Their visits are kept.
+@rules: + Always **one man + one woman** || - Joining two people because of **the same phone** || + Every change waits for **approval** || + A removed person can be **restored**

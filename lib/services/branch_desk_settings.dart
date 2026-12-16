@@ -27,6 +27,10 @@
 //               built-in default ([BranchDeskSettings.careDetailsDefaultOn]). Camp mode does not
 //               apply to it: it is always set per camp and session.
 //
+//   2026-12-16: a second visit today / an injection-only visit (`newVisitRule`,
+//               `injectionVisitRule`): 'ask' = the doctor approves (default), 'auto' = given
+//               at once, 'off' = not given.
+//
 // The bug: a setting was saved on the PC that changed it and in the cloud document
 // `branches/<id>`, but nothing ever brought a branch's settings down to its desks. A
 // desk often holds only a {id, name} stub of its branch, so it fell back to defaults.
@@ -74,7 +78,9 @@ enum DeskSetting {
   madrassaMode('madrassaProgramMode'),
   sessionTimings('sessionTimings'),
   campMode('campRulesMode'),
-  careDetails('patientCareDetails');
+  careDetails('patientCareDetails'),
+  newVisitRule('newVisitRule'),
+  injectionVisitRule('injectionVisitRule');
 
   const DeskSetting(this.field);
   final String field;
@@ -419,7 +425,26 @@ class BranchDeskSettings {
         return explicitCampMode(record);
       case DeskSetting.careDetails:
         return explicitCareDetails(record);
+      case DeskSetting.newVisitRule:
+      case DeskSetting.injectionVisitRule:
+        final v = '${record?[setting.field] ?? ''}'.toLowerCase().trim();
+        return exceptionRules.contains(v) ? v : null;
     }
+  }
+
+  static const String exceptionAsk = 'ask';
+  static const String exceptionAuto = 'auto';
+  static const String exceptionOff = 'off';
+  static const exceptionRules = {exceptionAsk, exceptionAuto, exceptionOff};
+
+  /// What a branch does with a second visit today / an injection-only visit. Default: the
+  /// doctor approves.
+  static String exceptionRule(String branchId, DeskSetting setting) =>
+      (explicitIn(setting, recordOf(branchId)) as String?) ?? exceptionAsk;
+
+  static Future<void> setExceptionRule(String branchId, DeskSetting setting, String rule) {
+    assert(exceptionRules.contains(rule));
+    return setSettings(branchId, {setting: rule});
   }
 
   // ── The rules with their defaults ──────────────────────────────────────────
@@ -457,14 +482,20 @@ class BranchDeskSettings {
         (b.contains('karachi') || b.contains('haji') || b.contains('saddar') || b.contains('kapaya'));
   }
 
+  /// Gujrat is the one branch where adding stock waits for approval (user, 2026-12-16:
+  /// "I asked the approval for adding meds to the Gujrat branch only"). Every other branch
+  /// adds straight onto the shelf, unless HQ switches it on in Branches management.
+  static bool stockAddApprovalDefault(String branchId) =>
+      const {'gujrat', 'grt'}.contains(_clean(branchId));
+
   /// Whether stock added on the desks of a branch / camp (Update Stock, Add Medicine)
-  /// waits for approval. Default off: stock goes straight onto the shelf, as before.
+  /// waits for approval: the switch, else [stockAddApprovalDefault].
   static bool isStockAddApprovalNeeded(String branchId, {String? camp}) {
     final b = _clean(branchId);
     if (!_isRealBranch(b)) return false;
     final rec = recordOf(b);
     final c = campModeIn(rec) == campsSeparate ? camp : null;
-    return campRuleValue(explicitStockAddApproval(rec), c, fallback: false);
+    return campRuleValue(explicitStockAddApproval(rec), c, fallback: stockAddApprovalDefault(b));
   }
 
   /// Whether the dispenser of a branch / camp sees medicine NAMES. Default ON (user,
@@ -564,6 +595,8 @@ class BranchDeskSettings {
         // One stored copy (top level): the whole per-camp map.
         map[setting.field] = Map<String, dynamic>.from(_plain(value) as Map);
       case DeskSetting.campMode:
+      case DeskSetting.newVisitRule:
+      case DeskSetting.injectionVisitRule:
         map[setting.field] = value;
       case DeskSetting.donationBox:
         map['allowDonationBox'] = value;
@@ -884,6 +917,8 @@ class BranchDeskSettings {
       case DeskSetting.sessionTimings:
         return {'sessionsConfig': Map<String, dynamic>.from(_plain(value) as Map)};
       case DeskSetting.campMode:
+      case DeskSetting.newVisitRule:
+      case DeskSetting.injectionVisitRule:
         return {setting.field: value};
     }
   }

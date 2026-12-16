@@ -9,6 +9,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:gmwf/services/stock/expiry_format.dart';
+import 'package:gmwf/services/stock/stock_open_requests.dart';
 import 'package:gmwf/services/stock/stock_removal.dart';
 import 'package:gmwf/utils/dispose_after_close.dart';
 import 'package:gmwf/widgets/gmwf_dialog.dart';
@@ -18,6 +19,7 @@ import 'package:gmwf_ui/gmwf_ui.dart';
 import 'package:intl/intl.dart';
 
 import 'medicine_icon_badge.dart';
+import 'stock_open_requests_view.dart';
 
 enum StockChangeMode { add, remove, count }
 
@@ -84,7 +86,9 @@ Future<StockChangeResult?> showStockChangeDialog(
   StockChangeMode initialMode = StockChangeMode.add,
   String? initialBatchId,
   bool needsApproval = true,
+  bool removeNeedsApproval = true,
   bool countNeedsApproval = true,
+  List<StockOpenRequest> alreadyRequested = const [],
   DateTime? now,
 }) {
   return showDialog<StockChangeResult>(
@@ -99,6 +103,8 @@ Future<StockChangeResult?> showStockChangeDialog(
       initialMode: initialMode,
       initialBatchId: initialBatchId,
       needsApproval: needsApproval,
+      removeNeedsApproval: removeNeedsApproval,
+      alreadyRequested: alreadyRequested,
       countNeedsApproval: countNeedsApproval,
       now: now,
     ),
@@ -110,7 +116,11 @@ class StockChangeDialog extends StatefulWidget {
   final List<StockChangeBatch> batches;
   final StockChangeMode initialMode;
   final String? initialBatchId;
+  /// Stock coming in waits for approval (the branch's switch; Gujrat by default).
   final bool needsApproval;
+  final bool removeNeedsApproval;
+  /// Requests about this medicine still waiting for approval, shown on top.
+  final List<StockOpenRequest> alreadyRequested;
   /// A shelf count is a direct correction for managers (no approval).
   final bool countNeedsApproval;
   final DateTime? now;
@@ -128,6 +138,8 @@ class StockChangeDialog extends StatefulWidget {
     this.initialMode = StockChangeMode.add,
     this.initialBatchId,
     this.needsApproval = true,
+    this.removeNeedsApproval = true,
+    this.alreadyRequested = const [],
     this.countNeedsApproval = true,
     this.now,
     this.onDone,
@@ -157,7 +169,11 @@ class _StockChangeDialogState extends State<StockChangeDialog> {
   String? _month;
 
   DateTime get _now => widget.now ?? DateTime.now();
-  bool get _approval => _mode == StockChangeMode.count ? widget.countNeedsApproval : widget.needsApproval;
+  bool get _approval => switch (_mode) {
+        StockChangeMode.add => widget.needsApproval,
+        StockChangeMode.remove => widget.removeNeedsApproval,
+        StockChangeMode.count => widget.countNeedsApproval,
+      };
 
   @override
   void initState() {
@@ -307,6 +323,29 @@ class _StockChangeDialogState extends State<StockChangeDialog> {
         mainAxisSize: MainAxisSize.min,
         children: [
           _header(c),
+          if (widget.alreadyRequested.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Container(
+              key: const ValueKey('stock-change-requested'),
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+              decoration: BoxDecoration(
+                color: c.warningBg,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: c.warning.withValues(alpha: 0.4)),
+              ),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+                Row(children: [
+                  Icon(Icons.hourglass_top_rounded, size: 15, color: c.warning),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text('Already requested, waiting for approval',
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: c.warning)),
+                  ),
+                ]),
+                StockRequestedLines(requests: widget.alreadyRequested),
+              ]),
+            ),
+          ],
           const SizedBox(height: 14),
           _modes(c, narrow),
           const SizedBox(height: 14),

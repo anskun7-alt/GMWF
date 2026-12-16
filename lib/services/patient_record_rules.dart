@@ -77,6 +77,22 @@ class PatientRecordRules {
     return v.isNotEmpty && DeletedRecords.anyDeleted(DeletedRecords.patient, v);
   }
 
+  /// True when a record HELD on this PC is a deleted patient: marked so itself, or its id is on
+  /// the deleted list and the record was not changed after that delete. A person registered or
+  /// fixed again under an old id is back, although the old id is still listed (2026-12-16).
+  static bool isGone(String? id, Map record) {
+    if (record['isDeleted'] == true || record['deleted'] == true) return true;
+    if ((record['status'] ?? '').toString().toLowerCase().trim() == 'deleted') return true;
+    if (!isDeleted(id)) return false;
+    DateTime? deleted;
+    for (final v in idVariants(id)) {
+      final t = DeletedRecords.deletedAt(DeletedRecords.patient, v);
+      if (t != null && (deleted == null || t.isAfter(deleted))) deleted = t;
+    }
+    final changed = updatedAtOf(record);
+    return deleted == null || changed == null || !changed.isAfter(deleted);
+  }
+
   static Future<void> markDeletedLocally(Iterable<String> ids, {DateTime? at}) =>
       DeletedRecords.addAll(DeletedRecords.patient, ids.expand(idVariants), at: at);
 
@@ -201,6 +217,25 @@ class PatientRecordRules {
     final ta = updatedAtOf(a);
     final tb = updatedAtOf(b);
     return ta != null && tb != null && ta.isBefore(tb);
+  }
+
+  /// Set on a CNIC holder's record when the CNIC passed to ANOTHER person (family fix,
+  /// 2026-12-16): the record keeps its key, the person under it is somebody else.
+  static const String holderChangedAt = 'holderChangedAt';
+
+  static String _holderAt(Map m) => (m[holderChangedAt] ?? '').toString().trim();
+
+  /// [incoming] is the new person under this key: taken whole, never joined with [existing]
+  /// (the daughter's blood group and allergies are not the mother's).
+  static bool isNewHolderCopy(Map existing, Map incoming) {
+    final a = _holderAt(existing), b = _holderAt(incoming);
+    return b.isNotEmpty && b.compareTo(a) > 0;
+  }
+
+  /// [incoming] is an old copy of the person who held this key before: not used.
+  static bool isOldHolderCopy(Map existing, Map incoming) {
+    final a = _holderAt(existing), b = _holderAt(incoming);
+    return a.isNotEmpty && b.compareTo(a) < 0 && isOlder(incoming, existing);
   }
 
   /// The upload copy: local-only flags removed.

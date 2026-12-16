@@ -226,22 +226,8 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
           return;
         }
 
-        final patientId = data?['patientId'] as String?;
-        final rawChanges = data?['changes'];
-        final changes = (rawChanges is Map) ? Map<String, dynamic>.from(rawChanges) : null;
-
-        if (patientId != null && changes != null && changes.isNotEmpty) {
-          await lss.LocalStorageService.updatePatientWithCnicMigration(
-            oldPatientId: patientId,
-            updatedPatient: {
-              ...changes,
-              'branchId': widget.branchId,
-            },
-            isFromSync: true,
-          );
-
-          if (mounted) setState(() {});
-        }
+        // Already stored here: by the LAN router, or by the approval itself on this PC.
+        _debouncedRebuild();
         return;
       }
 
@@ -294,7 +280,12 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
           type == RealtimeEvents.savePrescription ||
           type == 'dispense_completed' ||
           type == 'token_created' ||
-          type == 'prescription_created') {
+          type == 'prescription_created' ||
+          type == 'save_patient' ||
+          type == 'delete_patient' ||
+          type == 'migrate_patient_key' ||
+          type == 'request_approved' ||
+          type == 'request_rejected') {
         _debouncedRebuild();
       }
     });

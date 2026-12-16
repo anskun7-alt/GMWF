@@ -1,6 +1,6 @@
-# Dispenser Guide — Where to inject, shared injections, and families
+# Dispenser Guide — Where to inject and shared injections
 
-How to read the doctor's injection details, the pictures that show where to give each injection, how shared injections (two in one syringe) are shown, how syringes and needles are counted, and the family warnings you may see.
+Read the doctor's injection details at a glance.
 
 ---
 
@@ -13,4 +13,4 @@ How to read the doctor's injection details, the pictures that show where to give
 @include SHARED_FAMILY_EN.md
 
 ---
-Problems? Report them to your supervisor or IT straight away.
+Problems? Tell your supervisor or IT straight away.

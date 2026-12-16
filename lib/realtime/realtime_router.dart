@@ -23,6 +23,7 @@
 //       a Dart duplicate-case compile error). Each event type now maps to
 //       exactly ONE case clause in routeMessage().
 
+import 'package:gmwf/services/injection_visit.dart';
 import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 
@@ -31,6 +32,8 @@ import 'package:hive_flutter/hive_flutter.dart';
 import 'package:intl/intl.dart';
 
 import '../services/local_storage_service.dart';
+import '../services/medicine_block.dart';
+import '../services/serial_branch.dart';
 import '../services/patient_record_rules.dart';
 import '../services/master_proforma_service.dart';
 import '../services/cloud/sync_log.dart';
@@ -342,6 +345,12 @@ Branch: ${data['branchId'] ?? message['branchId'] ?? '?'}
 Serial: ${data['serial'] ?? 'N/A'}
 ════════════════════════════════════════
 ''');
+    }
+
+    // Another branch's token is not used, whatever branch the message says (see SerialBranch).
+    if (SerialBranch.isMisfiled({...message, 'data': data})) {
+      SerialBranch.note('LAN $type', data['serial'], data['branchId'] ?? message['branchId']);
+      return;
     }
 
     switch (type) {
@@ -897,8 +906,8 @@ Serial: ${data['serial'] ?? 'N/A'}
       'lanPushSig': LocalStorageService.lanPushSignature(data),
     });
 
-    // NEW: Handle medicine restriction for multi-day prescriptions
-    _handleMedicineRestriction(data, fullMessage);
+    // The block of a 2 / 3-day visit: made, changed, or ended when the doctor goes to one day.
+    if (branchId.isNotEmpty) await MedicineBlock.follow(data, branchId: branchId);
 
     // CRITICAL: Also update the entry status if we have branchId
     if (branchId.isNotEmpty) {
@@ -1184,32 +1193,6 @@ Serial: ${data['serial'] ?? 'N/A'}
       });
       if (kDebugMode) {
         vprint('[P2] Enqueued update_serial_status (dispense) for direct upload: $serial');
-      }
-    }
-  }
-
-  static void _handleMedicineRestriction(Map<String, dynamic> data, Map<String, dynamic> full) {
-    // Check for daysOfMedicine (1 is default, 2+ is multi-day)
-    final days = int.tryParse(data['daysOfMedicine']?.toString() ?? '1') ?? 1;
-    if (days <= 1) return;
-
-    final bId = (full['branchId']?.toString() ?? data['branchId']?.toString())
-        ?.toLowerCase().trim();
-    
-    // Resolve individual patient identity (child vs adult)
-    final pId = LocalStorageService.resolveIndividualPatientId(data);
-
-    if (bId != null && bId.isNotEmpty && pId.isNotEmpty) {
-      LocalStorageService.saveMedicineRestriction(
-        branchId:     bId,
-        patientId:    pId,
-        daysCovered:  days,
-        patientName:  (data['patientName'] ?? data['name'] ?? full['patientName'])?.toString(),
-        guardianCnic: (data['guardianCnic'] ?? full['guardianCnic'])?.toString(),
-        phone:        (data['phone'] ?? data['contactNumber'] ?? full['phone'])?.toString(),
-      );
-      if (kDebugMode) {
-        vprint('💊 [Router] Multi-day restriction applied: $pId ($days days)');
       }
     }
   }
@@ -1816,6 +1799,7 @@ Serial: ${data['serial'] ?? 'N/A'}
         reason: reason,
         approvedBy: approvedBy,
         requestId: requestId,
+        emergency: InjectionVisit.isEmergency(data),
       );
       if (kDebugMode) vprint('✅ TOKEN EXCEPTION APPROVED & GRANTED → $branchId-$patientId ($reason)');
     }

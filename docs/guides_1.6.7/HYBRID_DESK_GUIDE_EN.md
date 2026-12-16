@@ -1,18 +1,15 @@
-# Hybrid Desk Guide — Families, spouses and shared injections
+# Hybrid Desk Guide — Families and shared injections
 
-For hybrid desks, where one person does reception and dispensing on the same screen. Families, Fix family and spouse links on the reception side; the doctor's injection details and shared injections on the dispensing side.
+For hybrid desks: reception and dispensing on one screen.
 
 ---
 
 ## N. Your desk: three columns
 
-📷 **SCREENSHOT h1:** the hybrid desk with a patient selected and a prescription ready to dispense.
-**Mark:** (1) Today's Tokens, (2) Reception: search, register, family and Fix family, (3) Active Patient: what the doctor prescribed, ready to dispense.
+📷 **SCREENSHOT h1:** the hybrid desk.
+**Mark:** (1) Today's Tokens, (2) Reception, (3) Active Patient.
 
-- **Today's Tokens** (left): every token of today. Waiting tokens first, then **Dispensed**.
-- **Reception** (middle): search a CNIC, **Register**, **Token & Vitals**, the family list and **Fix family**. Everything in the reception part of this guide happens here.
-- **Active Patient** (right): the prescription from the doctor, the injection details and the shared injections, and **Dispense Medicine**. Everything in the dispensing part of this guide happens here.
-- On a narrower screen the right two columns are stacked; on a small screen they become tabs. The content is the same.
+@tiles: token | Today's Tokens | Waiting first, then Dispensed || family | Reception | Search, register, vitals, Fix family || syringe | Active Patient | Prescription, injections, Dispense
 
 ---
 
@@ -25,4 +22,4 @@ For hybrid desks, where one person does reception and dispensing on the same scr
 @include SHARED_DISPENSE_PART_EN.md
 
 ---
-Problems? Report them to your supervisor or IT straight away.
+Problems? Tell your supervisor or IT straight away.

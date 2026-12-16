@@ -14,6 +14,9 @@ import 'package:hive_flutter/hive_flutter.dart';
 import 'package:gmwf/design/components/flushbar_compat.dart';
 
 import 'package:gmwf/services/local_storage_service.dart';
+import 'package:gmwf/services/medicine_block.dart';
+import 'package:gmwf/services/injection_visit.dart';
+import 'package:gmwf/pages/dispensary/widgets/injection_visit_note.dart';
 import 'package:gmwf/services/cloud/cloud_db.dart';
 import 'package:gmwf/services/quota_service.dart';
 import 'package:gmwf/services/master_proforma_service.dart';
@@ -38,6 +41,7 @@ import '../widgets/injection_admin_dialog.dart';
 import '../widgets/syringe_link.dart';
 import 'package:gmwf/services/branch_desk_settings.dart';
 import 'package:gmwf/services/vitals/injection_admin.dart';
+import 'package:gmwf/pages/dispensary/widgets/allergy_strip.dart';
 
 class DoctorRightPanel extends StatefulWidget {
   final String branchId;
@@ -165,7 +169,9 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
     return (_daysOfMedicine - 1) * pricePerDay;
   }
 
-  // ── Rule: if any injection is prescribed, only 1 day is allowed ───────────
+  // ── Rule (user, 2026-12-16): the days may be 1-3 with an injection on the list; only
+  //    tablets, capsules and syrups follow them, injections / drips are given for 1 day
+  //    (StockMath.lineUnits). ───────────
   bool get _hasInjection => widget.prescriptions.any(_isInjectionOrDrip);
 
   // ── How to give (injections / drips), only where the care-details switch is on ──
@@ -897,9 +903,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
   static bool _isQtyItem(Map<String, dynamic> med) => PatientFormHelper.isQuantityOnly(med);
 
   bool _isInjectionOrDrip(Map<String, dynamic> med) {
-    final t = (med['type'] ?? '').toString().trim().toLowerCase();
-    if (t.contains('nebulization')) return true;
-    return PatientFormHelper.isInjectable(med);
+    return PatientFormHelper.isOneDayOnly(med);
   }
 
   static String _getMedicineDose(Map<String, dynamic> med) {
@@ -2211,6 +2215,12 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
               };
             }
 
+            if (InjectionVisit.isOn(widget.selectedPatientData) && !InjectionVisit.mayGive(newMed)) {
+              setStateDialog(() => stockError =
+                  '${InjectionVisit.takenText(widget.selectedPatientData)} ${InjectionVisit.rule}');
+              return;
+            }
+
             bool isNew = false;
             // Mutate widget.prescriptions (the parent's list) directly instead of inside
             // setState: if the panel State was disposed while this dialog was open,
@@ -2273,10 +2283,6 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                   widget.prescriptions.add(newMed);
                   isNew = true;
                 }
-              }
-
-              if (_isInjectionOrDrip(newMed) && _daysOfMedicine > 1) {
-                _daysOfMedicine = 1;
               }
             }
 
@@ -2989,6 +2995,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                   ),
+                                  AllergyMedTag(token: widget.selectedPatientData, medicine: m),
                                   if (twiceNames.contains(InjectionAdmin.labelOf(m)))
                                     Padding(
                                       padding: const EdgeInsets.only(top: 3),
@@ -3577,11 +3584,6 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
       widget.prescriptions
         ..clear()
         ..addAll(meds);
-
-      // Force 1 day if any injection is in template
-      if (widget.prescriptions.any(_isInjectionOrDrip)) {
-        _daysOfMedicine = 1;
-      }
 
       // Add template lab tests
       final tplLabs = (template['labResults'] as List<dynamic>?) ?? [];
@@ -4263,6 +4265,9 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
 
   // ── Days-of-medicine selector ──────────────────────────────────────────────
   Widget _buildDaysSelector(bool compact) {
+    if (InjectionVisit.isOn(widget.selectedPatientData)) {
+      return InjectionVisitNote(widget.selectedPatientData!);
+    }
     final pricePerDay = _baseDayPrice[widget.queueType] ?? 0;
     final tc          = context.comfort;
     final brand       = tc.brand;
@@ -4294,20 +4299,11 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                 child: Row(
                   children: [1, 2, 3].map((day) {
                     final isSelected = _daysOfMedicine == day;
-                    final isDisabled = _hasInjection && day > 1;
                     final extra = (pricePerDay > 0 && day > 1) ? (day - 1) * pricePerDay : 0;
 
                     return Expanded(
                       child: InkWell(
-                        onTap: isDisabled
-                            ? () {
-                                AppToast.showSnackBar(context, SnackBar(
-                                  content: Text('💉 Injection prescribed — only 1 day of medicine allowed'),
-                                  backgroundColor: context.comfort.warning,
-                                  duration: Duration(seconds: 2),
-                                ));
-                              }
-                            : () => setState(() => _daysOfMedicine = day),
+                        onTap: () => setState(() => _daysOfMedicine = day),
                         borderRadius: BorderRadius.circular(7),
                         child: AnimatedContainer(
                           duration: const Duration(milliseconds: 160),
@@ -4325,12 +4321,10 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                 style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                                  color: isDisabled
-                                      ? tc.textMuted.withValues(alpha: 0.55)
-                                      : (isSelected ? tc.onBrand : tc.textSecondary),
+                                  color: isSelected ? tc.onBrand : tc.textSecondary,
                                 ),
                               ),
-                              if (extra > 0 && !isDisabled) ...[
+                              if (extra > 0) ...[
                                 const SizedBox(width: 4),
                                 Text(
                                   '+$extra',
@@ -4366,7 +4360,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Injection prescribed — only 1 day of medicine allowed.',
+                  PatientFormHelper.oneDayNote(_daysOfMedicine),
                   style: TextStyle(
                       fontSize: compact ? 9.5 : 10.5,
                       color: tc.warning,
@@ -4375,7 +4369,8 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
               ),
             ]),
           ),
-        ] else if (_daysOfMedicine > 1) ...[
+        ],
+        if (_daysOfMedicine > 1) ...[
           const SizedBox(height: 6),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -4508,7 +4503,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'Injections are strictly restricted to 1 Day only.',
+                        PatientFormHelper.oneDayNote(_daysOfMedicine),
                         style: TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.bold,
@@ -4577,6 +4572,17 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
           backgroundColor: context.comfort.warning));
       return;
     }
+
+    final refusal = InjectionVisit.refusal(widget.selectedPatientData, widget.prescriptions);
+    if (refusal != null) {
+      AppToast.show(message: refusal, kind: GToastKind.error);
+      return;
+    }
+    if (InjectionVisit.isOn(widget.selectedPatientData)) _daysOfMedicine = 1;
+
+    // A medicine the patient is allergic to: the doctor decides (user, 2026-12-16).
+    if (!await confirmAllergyMedicines(context, widget.selectedPatientData, widget.prescriptions)) return;
+    if (!mounted) return;
 
     // ── FIX: Final stock check at save time to catch any race conditions
     // Refresh reserved quantities once before checking all medicines
@@ -4889,26 +4895,13 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
       // 1. Hive prescriptions box
       await LocalStorageService.saveLocalPrescription(fullPrescriptionData);
 
-      // Save medicine restriction for multi-day prescriptions
-      if (days > 1) {
-        final pId = LocalStorageService.resolveIndividualPatientId(patientData);
-        
-        if (pId.isNotEmpty) {
-          await LocalStorageService.saveMedicineRestriction(
-            branchId:    widget.branchId,
-            patientId:   pId,
-            daysCovered: days,
-            // Same fields the LAN receivers store, so this desk's record (the one synced to
-            // Firestore) matches theirs and the no-CNIC fallback can use it.
-            patientName: resolvedPatientName,
-            guardianCnic: patientData['guardianCnic']?.toString(),
-            phone: (patientData['phone'] ?? patientData['contactNumber'] ?? patientData['mobile'])?.toString(),
-          );
-          debugPrint('[DoctorPanel] ✅ Individual restriction saved for: $pId ($days days)');
-        } else {
-          debugPrint('[DoctorPanel] ⚠️ Cannot save restriction: No patientId found.');
-        }
-      }
+      // The block of a 2 / 3-day visit (ended again when the visit is changed to one day). Same
+      // fields the LAN receivers store, so the no-CNIC fallback can use it.
+      await MedicineBlock.follow(
+        fullPrescriptionData,
+        branchId: widget.branchId,
+        patient: {...patientData, 'patientName': resolvedPatientName},
+      );
 
       // 2. Embed into Hive entriesBox (updating exact matching serial keys)
       final entriesBox = await LocalStorageService.ensureBoxOpen(LocalStorageService.entriesBox);
@@ -5085,7 +5078,8 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
           fullPrescriptionData, medicalData);
 
       // 6. Enqueue extra-charge sync op
-      if (extraCharge > 0) {
+      // Also when an earlier charge is now 0 (the visit became one day).
+      if (extraCharge > 0 || LocalStorageService.intOf(existingRx?['extraCharge']) > 0) {
         _enqueueExtraChargeSync(
           branchId:    widget.branchId,
           serial:      serialClean,

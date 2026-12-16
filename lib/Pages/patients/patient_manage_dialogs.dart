@@ -4,6 +4,7 @@
 // person, move a patient into a family, the one-name-per-family clean-up, and Excel export
 // of the list or of one patient's visits. The work itself is in PatientManage.
 
+import 'package:gmwf/services/patient_allergies.dart';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -363,6 +364,8 @@ Future<void> showSameNameCleanupDialog(BuildContext context) async {
     return;
   }
   var busy = false;
+  final picked = <String>{for (final r in plan) r['key'].toString()};
+  String years(Object? v) => v is int && v > 0 ? '$v yrs' : 'no age';
   await showDialog<void>(
     context: context,
     builder: (ctx) => StatefulBuilder(builder: (ctx, setS) {
@@ -370,7 +373,7 @@ Future<void> showSameNameCleanupDialog(BuildContext context) async {
       return GmwfDialog(
         icon: Icons.merge_rounded,
         tone: c.warning,
-        title: 'Clean up ${plan.length} same-name children',
+        title: 'Same name twice in a family (${plan.length})',
         subtitle: 'One name per family: each is merged into the person it repeats.',
         maxWidth: 560,
         body: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -381,26 +384,31 @@ Future<void> showSameNameCleanupDialog(BuildContext context) async {
             style: GText.body2(c.textSecondary),
           ),
           const SizedBox(height: Gsp.sp3),
-          for (final r in plan.take(40))
-            Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child: Text(
-                '• ${r['name']} (${r['age']} yrs, ${r['branchId']}) → ${r['sameAs']}',
-                style: GText.caption(c.textPrimary),
-              ),
+          for (final r in plan)
+            CheckboxListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+              value: picked.contains(r['key'].toString()),
+              onChanged: busy
+                  ? null
+                  : (v) => setS(() => v == true ? picked.add(r['key'].toString()) : picked.remove(r['key'].toString())),
+              title: Text('${r['name']} · child ${years(r['age'])}, '
+                  '${r['reason'] == FamilyNameRules.reasonSameAsAdult ? 'adult' : 'older record'} ${years(r['keepAge'])}'),
+              subtitle: Text('${r['branchId']} · ${r['sameAs']}', style: GText.caption(c.textMuted)),
             ),
-          if (plan.length > 40) Text('…and ${plan.length - 40} more', style: GText.caption(c.textMuted)),
         ]),
         actions: [
           TextButton(onPressed: busy ? null : () => Navigator.pop(ctx), child: const Text('Cancel')),
           GmwfPrimaryButton(
-            label: 'Clean up ${plan.length}',
+            label: 'Clean up ${picked.length}',
             icon: Icons.merge_rounded,
             busy: busy,
             busyLabel: 'Cleaning up…',
-            onPressed: () async {
+            onPressed: picked.isEmpty ? null : () async {
               setS(() => busy = true);
-              final (done, failed) = await PatientManage.runSameNameCleanup();
+              final (done, failed) = await PatientManage.runSameNameCleanup(
+                  rows: plan.where((r) => picked.contains(r['key'].toString())).toList());
               if (ctx.mounted) Navigator.pop(ctx);
               if (context.mounted) {
                 _toast(context, 'Cleaned up: $done${failed > 0 ? ' · not done: $failed' : ''}', error: failed > 0);
@@ -446,6 +454,7 @@ Future<void> exportPatientsExcel(
     for (final h in const [
       'Name', 'Patient ID', 'Branch', 'Adult / Child', 'Gender', 'Age', 'CNIC', 'Guardian CNIC', 'Phone', 'Category',
       'Registered', 'Registered by', 'Visits', 'Last visit', 'Last doctor', 'Last diagnosis', 'Family size', 'Problems',
+      'Allergies', 'Long-term illness',
     ])
       _t(h),
   ]);
@@ -471,6 +480,8 @@ Future<void> exportPatientsExcel(
       _t(v.lastDiagnosis),
       xl.IntCellValue(insights.familyOf(p)?.size ?? 0),
       _t(insights.problemsOf(p).map((x) => x.label).join('; ')),
+      _t(PatientAllergies.of(p).map((a) => a.label).join('; ')),
+      _t(PatientAllergies.of(p, kind: HealthKind.illness).map((a) => a.label).join('; ')),
     ]);
   }
   await _saveExcel(context, excel, 'GMWF_Patients_${DateFormat('yyyyMMdd').format(DateTime.now())}.xlsx');

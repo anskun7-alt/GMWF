@@ -1,3 +1,4 @@
+import 'package:gmwf/services/queue_family_view.dart';
 import 'package:gmwf/pages/office/duty/my_tasks_panel.dart';
 import 'package:gmwf/widgets/gmwf_logout.dart';
 import 'package:gmwf/utils/debounced_box_listenable.dart';
@@ -1088,6 +1089,19 @@ class _SettingsPageState extends State<SettingsPage> {
                       },
                     ),
                   ),
+                  if (QueueFamilyView.offered)
+                    _row(
+                      label: 'Families together in the queue',
+                      help: 'The tokens of one family are one block that opens and closes.',
+                      icon: GIcons.guardian,
+                      control: Switch(
+                        value: QueueFamilyView.isOn,
+                        onChanged: (v) async {
+                          await QueueFamilyView.set(v);
+                          if (mounted) setState(() {});
+                        },
+                      ),
+                    ),
                   // Same per-PC choice as the desks' Appearance window.
                   _row(
                     label: 'Medicine icons',

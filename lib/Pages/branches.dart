@@ -30,6 +30,9 @@ import 'dispensary/patient_detail_screen.dart';
 import '../services/local_storage_service.dart';
 import '../services/dispensary_archive.dart';
 import '../services/branch_record_service.dart';
+import '../services/serial_branch.dart';
+import '../services/visit_number.dart';
+import '../services/vitals/vital_blank.dart';
 import '../utils/branch_labels.dart';
 import '../widgets/erp/office_erp.dart';
 import '../services/branch_day_report.dart';
@@ -402,7 +405,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
       }
 
       final idx = dateIndexMap[dk];
-      if (idx != null) {
+      if (idx != null && SerialBranch.fits(serial, targetB)) {
         tokensList[idx] += 1.0;
         final status = (val['status'] ?? '').toString().toLowerCase();
         final dStatus = (val['dispenseStatus'] ?? '').toString().toLowerCase();
@@ -914,7 +917,9 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
     String dateRangeLabel = 'Today';
     if (dateRange.start != null && dateRange.end != null) {
       final df = DateFormat('dd MMM');
-      dateRangeLabel = '${df.format(dateRange.start!)} - ${df.format(dateRange.end!)}';
+      dateRangeLabel = DateUtils.isSameDay(dateRange.start, dateRange.end)
+          ? df.format(dateRange.start!)
+          : '${df.format(dateRange.start!)} - ${df.format(dateRange.end!)}';
     }
 
     return LayoutBuilder(
@@ -1127,8 +1132,10 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
     final nonZakatTokens = data['v2'] ?? 0;
     final gmwfTokens = data['v3'] ?? 0;
 
-    final zakatAmount = zakatTokens * 20;
-    final nonZakatAmount = nonZakatTokens * 100;
+    // Money = one day's fee x the days of medicine of each token (a 3-day Zakat visit is
+    // Rs 60). Tokens x one day showed less than reception collected.
+    final zakatAmount = data['v1_sub'] ?? 0;
+    final nonZakatAmount = data['v2_sub'] ?? 0;
     final totalAmount = zakatAmount + nonZakatAmount;
     final fmtTotal = NumberFormat('#,###').format(totalAmount);
     final fmtZakat = NumberFormat('#,###').format(zakatAmount);
@@ -1152,6 +1159,14 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
         dateRange.end!.day == now.day
       ))
     );
+
+    final periodLabel = () {
+      if (isSingleDayToday) return 'Today';
+      final f = DateFormat('dd-MM-yyyy');
+      final from = dateRange.start!, to = dateRange.end ?? dateRange.start!;
+      if (DateUtils.isSameDay(from, to)) return f.format(from);
+      return '${DateFormat('dd-MM').format(from)} to ${DateFormat('dd-MM').format(to)}';
+    }();
 
     final subFilter = ref.watch(branchSubDispensaryFilterProvider);
     final effCamp = (_selectedCampFilter != 'all' && _selectedCampFilter.isNotEmpty)
@@ -1203,7 +1218,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                   child: _buildKpiCard(
                     title: "Total Tokens",
                     mainCount: NumberFormat('#,###').format(totalTokens),
-                    trendText: "Today",
+                    trendText: periodLabel,
                     isPositiveTrend: true,
                     badgeColor: tokensColor,
                     badgeIcon: GIcons.token,
@@ -1221,7 +1236,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                   child: _buildKpiCard(
                     title: "Total Prescriptions",
                     mainCount: NumberFormat('#,###').format(prescribed),
-                    trendText: "Today",
+                    trendText: periodLabel,
                     isPositiveTrend: true,
                     badgeColor: prescColor,
                     badgeIcon: GIcons.prescription,
@@ -1238,7 +1253,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                   child: _buildKpiCard(
                     title: "Total Dispensary",
                     mainCount: NumberFormat('#,###').format(dispensed),
-                    trendText: "Today",
+                    trendText: periodLabel,
                     isPositiveTrend: true,
                     badgeColor: dispColor,
                     badgeIcon: GIcons.pharmacy,
@@ -1261,7 +1276,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                     badgeIcon: GIcons.star,
                     subItems: [
                       {'label': 'Record Date', 'val': peakDate},
-                      {'label': 'Today Dealt', 'val': NumberFormat('#,###').format(totalTokens)},
+                      {'label': isSingleDayToday ? 'Today Dealt' : 'Tokens, $periodLabel', 'val': NumberFormat('#,###').format(totalTokens)},
                     ],
                     t: t,
                   ),
@@ -3011,13 +3026,12 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
     String? pickVital(String key, [List<String>? altKeys]) {
       for (final k in [key, ...?altKeys]) {
         final v = docVitals[k] ?? vitals[k] ?? recVitals[k] ?? p[k];
-        if (v != null && v.toString().trim().isNotEmpty && v.toString().trim() != 'N/A' && v.toString().trim() != '-') {
-          return v.toString().trim();
-        }
+        if (!vitalNotMeasured(v)) return v.toString().trim();
       }
       return null;
     }
 
+    final vitalsBy = LocalStorageService.firstRealValue([docVitals['addedBy'], recVitals['addedBy']]);
     final bpSys = pickVital('systolic', ['bp_sys', 'sys']);
     final bpDia = pickVital('diastolic', ['bp_dia', 'dia']);
     final rawBp = pickVital('bp');
@@ -3096,7 +3110,11 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
           ('Status', r.statusLabel),
           ('Facility & shift', r.campLabel),
           ('Date', (p['dispenseDate'] ?? '').toString()),
-          ('Visits', r.visitsText),
+          ('Visits', [
+            r.visitsText,
+            if (DateTime.tryParse('${p['lastVisitAt'] ?? ''}') case final last?)
+              'before this: ${DateFormat('dd-MM-yyyy').format(last)}',
+          ].join(' · ')),
         ]),
         Padding(
           padding: const EdgeInsets.only(top: Gsp.sp2),
@@ -3115,11 +3133,12 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
           ('Queue Category', BranchLabels.text(r.type.toUpperCase(), branchId)),
         ]),
         OfficeErpFacts(title: 'Recorded vitals', facts: [
-          ('Blood Pressure', bp != null ? '$bp mmHg' : ''),
+          ('Blood Pressure', bp != null && !vitalNotMeasured(bp) ? '$bp mmHg' : ''),
           ('Blood Sugar', sugar != null ? '$sugar mg/dL' : ''),
           ('Temperature', temp != null ? VitalsTempUnit.label(temp) : ''),
           ('Weight', weight != null ? '$weight kg' : ''),
           ('Pulse', pulse != null ? '$pulse bpm' : ''),
+          if (vitalsBy.isNotEmpty) ('Entered by', vitalsBy),
         ]),
         OfficeErpFacts(title: 'Doctor consultation', facts: [
           ('Condition', condition),
@@ -3253,8 +3272,9 @@ class _RecordRow {
       LocalStorageService.firstRealValue([p['displayCnic'], p['patientCnic'], p['cnic'], p['guardianCnic']]);
   late final bool hasCnic = rawCnic.isNotEmpty && rawCnic != 'N/A' && rawCnic != '0000000000000' && rawCnic != '-';
   late final String formattedCnic = hasCnic ? _formatCnic(rawCnic) : '—';
-  late final bool isChild = p['isChild'] == true ||
-      ((p['guardianCnic'] ?? '').toString().isNotEmpty && (p['patientCnic'] ?? p['cnic'] ?? '').toString().isEmpty);
+  // By the patient id / adult flag: a child's token also carries the guardian's CNIC in the
+  // CNIC field, which counted every child as an adult.
+  late final bool isChild = LocalStorageService.isChildPatientRecord(p);
   late final String type = () {
     final rawType = (p['queueType'] ?? p['type'] ?? p['category'] ?? '').toString().toLowerCase().trim();
     if (rawType.isEmpty || rawType == 'unknown') {
@@ -3275,7 +3295,7 @@ class _RecordRow {
   late final bool isFrequent = p['frequentFlag'] == true;
   late final String visitsText = isVitals
       ? 'Vitals only'
-      : [visits > 1 ? '$visits+ Visits' : '1st Visit', if (days > 1) '$days d course'].join(' · ');
+      : [if (p['totalVisits'] != null) VisitNumber.label(visits), if (days > 1) '$days d course'].join(' · ');
 }
 
 class _RecordsView {

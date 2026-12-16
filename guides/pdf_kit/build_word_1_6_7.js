@@ -13,6 +13,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const K = require('./build_staff_guide_1_6_7.js');
+const V = require('./visuals_1_6_7.js');
 
 const OUT = path.join(K.BUILD, 'word');
 const IMG = path.join(OUT, 'img');
@@ -92,6 +93,8 @@ function toWordHtml(L, key, G, md) {
     let m;
     if ((m = t.match(/^# (.+)$/))) { title = m[1]; continue; }
     if ((m = t.match(/^## (.+)$/))) { closeList(); out.push(`<h1 dir="${dir}">${inline(m[1])}</h1>`); continue; }
+    const vis = V.word(t, inline, rtl);
+    if (vis) { closeList(); out.push(vis); continue; }
     if ((m = t.match(L.slot))) {
       closeList();
       const slot = m[1];
@@ -159,6 +162,8 @@ function toWordHtml(L, key, G, md) {
   table.t th { background: #0B4D36; color: #fff; text-align: ${rtl ? 'right' : 'left'}; padding: 4pt 6pt; }
   table.t td { border-bottom: 0.5pt solid #D6E2DA; padding: 4pt 6pt; vertical-align: top; }
   table.t tr.z td { background: #F4F8F5; }
+  table.v { border-collapse: separate; border-spacing: 3pt; width: 100%; margin: 4pt 0 10pt; font-size: ${rtl ? '11pt' : '9.5pt'}; }
+  table.v td { padding: 5pt 7pt; vertical-align: middle; }
   table.tip, table.warn { border-collapse: collapse; width: 100%; margin: 6pt 0 10pt; }
   table.tip td { background: #E8F1FB; border-${rtl ? 'right' : 'left'}: 3pt solid #2F6FB3; padding: 6pt 8pt; }
   table.warn td { background: #FDF1E2; border-${rtl ? 'right' : 'left'}: 3pt solid #D98A1E; padding: 6pt 8pt; }

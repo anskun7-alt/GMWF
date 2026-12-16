@@ -10,7 +10,7 @@ import 'package:gmwf/services/master_proforma_service.dart';
 import 'package:gmwf/services/cloud/cloud_db.dart';
 import 'package:gmwf/services/cloud/lan_firestore_gate.dart';
 import 'package:gmwf/utils/debounced_box_listenable.dart';
-import 'package:gmwf_ui/gmwf_ui.dart' show GEmptyIllustration, GEmptyIllustrationKind;
+import 'package:gmwf_ui/gmwf_ui.dart' show GEmptyIllustration, GEmptyIllustrationKind, GIcons;
 import 'package:gmwf/pages/dispensary/widgets/tab_visibility.dart';
 import 'package:gmwf/utils/token_order.dart';
 import 'package:gmwf/utils/branch_labels.dart';
@@ -28,6 +28,9 @@ import 'package:intl/intl.dart';
 
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:gmwf/services/local_storage_service.dart';
+import 'package:gmwf/services/medicine_block.dart';
+import 'package:gmwf/services/injection_visit.dart';
+import 'package:gmwf/pages/dispensary/widgets/injection_visit_note.dart';
 import 'package:gmwf/services/camp_session_service.dart';
 import 'package:gmwf/services/today_tokens_cache.dart';
 import 'package:gmwf/services/stock/stock_pool.dart';
@@ -42,6 +45,10 @@ import 'package:gmwf/pages/dispensary/dispensar/patient_form_helper.dart';
 import 'package:gmwf/pages/dispensary/widgets/medicine_icon_badge.dart';
 import 'package:gmwf/pages/dispensary/widgets/doctor_medicine_fields.dart';
 import 'package:gmwf/pages/dispensary/doctor/doctor_right_panel.dart' show DoctorDeskDialog;
+import 'package:gmwf/pages/dispensary/widgets/allergy_strip.dart';
+import 'package:gmwf/services/family_tree.dart';
+import 'package:gmwf/services/queue_family_view.dart';
+import 'package:gmwf/pages/dispensary/widgets/family_strip.dart';
 
 class PatientQueue extends StatefulWidget {
   final String branchId;
@@ -454,6 +461,7 @@ class _PatientQueueState extends State<PatientQueue> {
       }
     }
     CampSessionService.activeCampNotifier.addListener(_onActiveCampChanged);
+    QueueFamilyView.revision.addListener(_onFamilyViewChanged);
     ConnectionManager().addReconnectListener(_onLanReconnected);
 
     _realtimeSub = RealtimeManager().messageStream.listen((event) {
@@ -699,6 +707,7 @@ class _PatientQueueState extends State<PatientQueue> {
     _realtimeSub.cancel();
     _connSub?.cancel();
     CampSessionService.activeCampNotifier.removeListener(_onActiveCampChanged);
+    QueueFamilyView.revision.removeListener(_onFamilyViewChanged);
     ConnectionManager().removeReconnectListener(_onLanReconnected);
     super.dispose();
   }
@@ -804,29 +813,46 @@ class _PatientQueueState extends State<PatientQueue> {
     final patientId = data['patientId'] as String;
     final requestId = data['id'] as String;
 
+    final injection = InjectionVisit.isRequest(data);
+    final emergency = InjectionVisit.isEmergency(data);
     final reasonCtrl = TextEditingController();
     final approved = await showDialog<bool>(
       context: context,
       builder: (ctx) => DoctorDeskDialog(
         icon: Icons.check_circle_outline_rounded,
         tone: ctx.comfort.success,
-        title: 'Approve Exception',
-        subtitle: 'A second token today for ${data['patientName']}',
+        title: injection
+            ? 'Approve injection only visit'
+            : (emergency ? 'Approve emergency visit' : 'Approve Exception'),
+        subtitle: injection || emergency ? '${data['patientName']}' : 'A second token today for ${data['patientName']}',
         content: SizedBox(
           width: 420,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('Why may this patient get a token again today?'),
+              if (injection) ...[
+                InjectionVisitNote(data),
+                const SizedBox(height: 12),
+                const Text('Which injection does the patient need?'),
+              ] else ...[
+                if (emergency) ...[
+                  Text('Reception says: ${InjectionVisit.emergencyReason(data)}',
+                      style: TextStyle(fontWeight: FontWeight.w700, color: ctx.comfort.danger)),
+                  const SizedBox(height: 4),
+                  const Text('This is a full new visit, with new medicine.'),
+                  const SizedBox(height: 12),
+                ],
+                const Text('Why may this patient get a token again today?'),
+              ],
               const SizedBox(height: 12),
               TextField(
                 controller: reasonCtrl,
                 autofocus: true,
-                decoration: const InputDecoration(
-                  labelText: 'Reason',
-                  hintText: 'For example: emergency, correction',
-                  border: OutlineInputBorder(),
+                decoration: InputDecoration(
+                  labelText: injection ? 'Injection or reason' : 'Reason',
+                  hintText: injection ? 'For example: second dose of Ceftriaxone' : 'For example: emergency, correction',
+                  border: const OutlineInputBorder(),
                   isDense: true,
                 ),
                 maxLines: 2,
@@ -893,6 +919,8 @@ class _PatientQueueState extends State<PatientQueue> {
           'doctorReason': doctorReason,
           'approvedBy':   RealtimeManager().role ?? 'Doctor',
           'approvedAt':   DateTime.now().toIso8601String(),
+          'dateKey':      CampSessionService.resolveShiftAndDateKey(null, widget.branchId).dateKey,
+          if (emergency) InjectionVisit.emergencyField: true,
         },
       });
 
@@ -904,6 +932,7 @@ class _PatientQueueState extends State<PatientQueue> {
         reason: doctorReason,
         approvedBy: RealtimeManager().role ?? 'Doctor',
         requestId: requestId,
+        emergency: emergency,
       );
       Hive.box('app_settings').delete('pending_exception_$requestId');
       _exceptionRequests.removeWhere((doc) => doc.id == requestId);
@@ -919,6 +948,7 @@ class _PatientQueueState extends State<PatientQueue> {
             'reason':     doctorReason,
             'approvedBy': RealtimeManager().role ?? 'Doctor',
             'approvedAt': nowIso,
+            if (emergency) InjectionVisit.emergencyField: true,
             // The day it is for: a re-sent approval never becomes another day's exception.
             'dateKey':    CampSessionService.resolveShiftAndDateKey(null, widget.branchId).dateKey,
           },
@@ -930,7 +960,9 @@ class _PatientQueueState extends State<PatientQueue> {
           _localExceptionRequests = _loadLocalExceptionRequests();
         });
         AppToast.showSnackBar(context, SnackBar(
-          content: Text('Exception approved. The patient can get a token again today.'),
+          content: Text(injection
+              ? 'Approved. Reception can give an injection only token today.'
+              : 'Exception approved. The patient can get a token again today.'),
           backgroundColor: context.comfort.success,
         ));
       }
@@ -1115,9 +1147,7 @@ class _PatientQueueState extends State<PatientQueue> {
 
   // ─── Injection / drip check ───────────────────────────────────────────────
   bool _isInjectionOrDrip(Map<String, dynamic> med) {
-    final type = (med['type'] ?? '').toString().toLowerCase();
-    if (type.contains('nebulization')) return true;
-    return PatientFormHelper.isInjectable(med);
+    return PatientFormHelper.isOneDayOnly(med);
   }
 
   // ─── Medicine abbreviation helper ─────────────────────────────────────────
@@ -1629,6 +1659,13 @@ class _PatientQueueState extends State<PatientQueue> {
     return result;
   }
 
+  /// True (and says why) when [med] may not be added to an injection only visit.
+  bool _notOnInjectionVisit(Map token, Map med) {
+    if (!InjectionVisit.isOn(token) || InjectionVisit.mayGive(med)) return false;
+    AppToast.show(message: '${InjectionVisit.takenText(token)} ${InjectionVisit.rule}', kind: GToastKind.warning);
+    return true;
+  }
+
   // ─── Days selector widget ──────────────────────────────────────────────────
   Widget _buildDaysSelectorDialog({
     required int selectedDays,
@@ -1667,20 +1704,11 @@ class _PatientQueueState extends State<PatientQueue> {
                 child: Row(
                   children: [1, 2, 3].map((day) {
                     final isSelected = selectedDays == day;
-                    final isDisabled = hasInjection && day > 1;
                     final extra = (pricePerDay > 0 && day > 1) ? (day - 1) * pricePerDay : 0;
 
                     return Expanded(
                       child: InkWell(
-                        onTap: isDisabled
-                            ? () {
-                                AppToast.showSnackBar(context, SnackBar(
-                                  content: Text('💉 Injection prescribed — only 1 day of medicine is allowed'),
-                                  backgroundColor: context.comfort.warning,
-                                  duration: Duration(seconds: 2),
-                                ));
-                              }
-                            : () => onChanged(day),
+                        onTap: () => onChanged(day),
                         borderRadius: BorderRadius.circular(7),
                         child: AnimatedContainer(
                           duration: const Duration(milliseconds: 160),
@@ -1703,14 +1731,12 @@ class _PatientQueueState extends State<PatientQueue> {
                                 style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                                  color: isDisabled
-                                      ? context.comfort.textMuted
-                                      : (isSelected
-                                          ? context.comfort.onBrand
-                                          : context.comfort.textPrimary),
+                                  color: isSelected
+                                      ? context.comfort.onBrand
+                                      : context.comfort.textPrimary,
                                 ),
                               ),
-                              if (extra > 0 && !isDisabled) ...[
+                              if (extra > 0) ...[
                                 const SizedBox(width: 4),
                                 Text(
                                   '+$extra',
@@ -1748,8 +1774,7 @@ class _PatientQueueState extends State<PatientQueue> {
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  'Injection prescribed — only 1 day of medicine is allowed. '
-                  'Multi-day selection is disabled.',
+                  PatientFormHelper.oneDayNote(selectedDays),
                   style: TextStyle(
                       fontSize: 11,
                       color: context.comfort.warning,
@@ -2733,6 +2758,9 @@ class _PatientQueueState extends State<PatientQueue> {
       'ECG', 'X-ray', 'Ultrasound Abdomen',
     ];
 
+    // Whose allergies: the token's own person (PatientAllergies.forToken).
+    final allergyToken = <String, dynamic>{...patient, ...entryData};
+
     await showDialog(
       context: context,
       barrierDismissible: false,
@@ -2760,6 +2788,10 @@ class _PatientQueueState extends State<PatientQueue> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    // Same allergy line as the doctor panel.
+                    AllergyStrip(token: allergyToken, margin: const EdgeInsets.only(bottom: 6)),
+                    FamilyStrip(
+                        token: allergyToken, branchId: widget.branchId, margin: const EdgeInsets.only(bottom: 10)),
                     // ── Side-by-side Condition & Diagnosis ──────────────────
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2856,7 +2888,9 @@ class _PatientQueueState extends State<PatientQueue> {
                     const SizedBox(height: 14),
 
                     // ── Days selector ───────────────────────────────────────
-                    _buildDaysSelectorDialog(
+                    if (InjectionVisit.isOn(allergyToken))
+                      InjectionVisitNote(allergyToken)
+                    else _buildDaysSelectorDialog(
                       selectedDays:  editDays,
                       queueType:     queueType,
                       hasInjection:  currentMeds.any(_isInjectionOrDrip),
@@ -2899,10 +2933,9 @@ class _PatientQueueState extends State<PatientQueue> {
                               currentMeds: currentMeds,
                               excludeSerial: serial,
                               onMedicineAdded: (med) {
+                                if (_notOnInjectionVisit(allergyToken, med)) return;
                                 setDialogState(() {
                                   currentMeds.add(med);
-                                  final isInj = _isInjectionOrDrip(med);
-                                  if (isInj && editDays > 1) editDays = 1;
                                 });
                               },
                             ),
@@ -2942,10 +2975,9 @@ class _PatientQueueState extends State<PatientQueue> {
                             currentMeds: currentMeds,
                             excludeSerial: serial,
                             onMedicineAdded: (med) {
+                              if (_notOnInjectionVisit(allergyToken, med)) return;
                               setDialogState(() {
                                 currentMeds.add(med);
-                                final isInj = _isInjectionOrDrip(med);
-                                if (isInj && editDays > 1) editDays = 1;
                               });
                             },
                           ),
@@ -2979,11 +3011,9 @@ class _PatientQueueState extends State<PatientQueue> {
                               patientCamp: patientCamp,
                               inventoryMed: null,
                             );
-                            if (newMed != null) {
+                            if (newMed != null && !_notOnInjectionVisit(allergyToken, newMed)) {
                               setDialogState(() {
                                 currentMeds.add(newMed);
-                                final isInj = _isInjectionOrDrip(newMed);
-                                if (isInj && editDays > 1) editDays = 1;
                               });
                             }
                           },
@@ -3192,6 +3222,7 @@ class _PatientQueueState extends State<PatientQueue> {
                                                 child: SyringeLink.tag(context, syringeNo, SyringeLink.tagText(med, currentMeds),
                                                     onUnlink: () => setDialogState(() => SyringeLink.unlink(currentMeds, med))),
                                               ),
+                                            AllergyMedTag(token: allergyToken, medicine: med),
                                             if (twice.contains(InjectionAdmin.labelOf(med)))
                                               Padding(
                                                 padding: const EdgeInsets.only(top: 3),
@@ -3442,6 +3473,13 @@ class _PatientQueueState extends State<PatientQueue> {
                     AppToast.show(message: mixBlock, kind: GToastKind.error);
                     return;
                   }
+                  final refusal = InjectionVisit.refusal(allergyToken, currentMeds);
+                  if (refusal != null) {
+                    AppToast.show(message: refusal, kind: GToastKind.error);
+                    return;
+                  }
+                  if (!await confirmAllergyMedicines(dialogContext, allergyToken, currentMeds)) return;
+                  if (!dialogContext.mounted) return;
                   Navigator.pop(dialogContext);
                   await _savePrescriptionUpdate(
                     serial:        serial,
@@ -3453,7 +3491,7 @@ class _PatientQueueState extends State<PatientQueue> {
                     diagnosis:     diagnosisCtrl.text.trim(),
                     medicines:     currentMeds,
                     labTests:      currentLabs,
-                    daysOfMedicine: editDays,
+                    daysOfMedicine: InjectionVisit.isOn(allergyToken) ? 1 : editDays,
                   );
                 },
               ),
@@ -3590,6 +3628,7 @@ class _PatientQueueState extends State<PatientQueue> {
       keysToUpdate.add(canonicalKey);
     }
 
+    final tokenBefore = entryBox.get(canonicalKey) ?? entryBox.get(keysToUpdate.first);
     for (final k in keysToUpdate) {
       final existing = entryBox.get(k) ?? entryBox.get(canonicalKey);
       if (existing is! Map) continue;
@@ -3606,12 +3645,51 @@ class _PatientQueueState extends State<PatientQueue> {
       debugPrint('[PrescEdit] ✅ Updated entry in Hive: $k');
     }
 
+    // The "still has medicine" block follows the new days (2 → 1 ends it, 1 → 2 makes it).
+    await MedicineBlock.follow(
+      updatedPresc,
+      branchId: branchId,
+      patient: tokenBefore is Map ? {...originalPresc, ...tokenBefore} : null,
+    );
+
     // 3. LAN broadcast
     RealtimeManager().sendMessage(RealtimeEvents.payload(
       type:     RealtimeEvents.savePrescription,
       branchId: branchId,
       data:     updatedPresc,
     ));
+    // The extra-charge record follows too (0 when the visit is now one day).
+    final chargeBefore = LocalStorageService.intOf(originalPresc['extraCharge']);
+    if (extraCharge != chargeBefore) {
+      final charge = <String, dynamic>{
+        'serial':         serial,
+        'branchId':       branchId,
+        'dateKey':        CampSessionService.getDateKeyFromSerial(serial),
+        'queueType':      queueType,
+        'patientCnic':    patientCnic,
+        'patientName':    (originalPresc['patientName'] ?? originalPresc['name'] ?? '').toString(),
+        'amount':         extraCharge,
+        'daysOfMedicine': daysOfMedicine,
+        'chargeType':     'extra_days',
+        'prescribedBy':   (originalPresc['doctorName'] ?? originalPresc['prescribedBy'] ?? '').toString(),
+        'createdAt':      now,
+      };
+      RealtimeManager().sendMessage(RealtimeEvents.payload(
+        type: 'save_dispensary_charge',
+        branchId: branchId,
+        data: charge,
+      ));
+      if (!RealtimeManager().hasServerLink) {
+        await LocalStorageService.enqueueSync({
+          'type':      'save_dispensary_charge',
+          'branchId':  branchId,
+          'serial':    serial,
+          'dateKey':   charge['dateKey'],
+          'queueType': queueType,
+          'data':      charge,
+        });
+      }
+    }
     debugPrint('[PrescEdit] ✅ Broadcasted save_prescription (days=$daysOfMedicine)');
 
     // 4. Firestore fire-and-forget or enqueue to sync if not a LAN client desk
@@ -3692,6 +3770,7 @@ class _PatientQueueState extends State<PatientQueue> {
         'prescription':   updatedPresc,
         'status':         'completed',
         'daysOfMedicine': daysOfMedicine,
+        'extraCharge':    updatedPresc['extraCharge'],
         'updatedAt':      FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
       debugPrint('[PrescEdit] ✅ Firestore serials/$campDocKey/$queueType/$serial updated '
@@ -3760,6 +3839,82 @@ class _PatientQueueState extends State<PatientQueue> {
       }
     }
     return false;
+  }
+
+  /// Families the doctor opened (true) or closed (false) by hand.
+  final Map<String, bool> _familyOpen = {};
+
+  /// One family in the queue: who, how many tokens in each state, and the tokens. Open while
+  /// someone still waits; closed once everybody is done.
+  Widget _familyBlock(String family, List<Map<String, dynamic>> tokens,
+      {required List<Map<String, dynamic>> waiting,
+      required String? nextSerial,
+      required Widget Function(Map<String, dynamic>) tokenCard}) {
+    final c = context.comfort;
+    String serialOf(Map t) => (t['serial'] ?? t['id'] ?? '').toString();
+    final waits = tokens.where(waiting.contains).toList();
+    final skips = tokens.where((t) => '${t['status']}'.toLowerCase() == 'skipped').length;
+    final done = tokens.length - waits.length - skips;
+    final selected = tokens.any((t) => serialOf(t) == serialOf(widget.selectedPatient ?? const {}));
+    final open = _queueSearchQuery.trim().isNotEmpty || (_familyOpen[family] ?? waits.isNotEmpty);
+    final tree = FamilyTree.of(tokens.first);
+    final parents = [for (final p in tree?.parents ?? const <FamilyPerson>[]) p.name];
+    final names = parents.isNotEmpty
+        ? parents
+        : {for (final t in tokens) (t['patientName'] ?? t['name'] ?? '').toString()}.take(2).toList();
+    return Container(
+      margin: const EdgeInsets.only(bottom: 6),
+      decoration: BoxDecoration(
+        color: c.surfaceSunken,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: selected && !open ? c.brand : c.borderStrong, width: selected && !open ? 1.6 : 1),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => setState(() => _familyOpen[family] = !open),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
+            child: Row(children: [
+              Icon(GIcons.guardian, size: 18, color: c.brand),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(names.where((n) => n.isNotEmpty).join(' & '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: c.textPrimary)),
+                  Text(
+                      [
+                        '${tokens.length} tokens',
+                        if (waits.isNotEmpty)
+                          '${waits.length} waiting (${[for (final t in waits) PatientInfo.formatDisplayToken(serialOf(t))].join(', ')})',
+                        if (skips > 0) '$skips skipped',
+                        if (done > 0) '$done done',
+                      ].join(' · '),
+                      style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: waits.any((t) => serialOf(t).trim().toUpperCase() == nextSerial) ? c.brand : c.textMuted)),
+                ]),
+              ),
+              const SizedBox(width: 6),
+              Text(open ? 'Hide' : 'Show', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: c.brand)),
+              Icon(open ? Icons.expand_less_rounded : Icons.expand_more_rounded, size: 18, color: c.brand),
+            ]),
+          ),
+        ),
+        if (open)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(6, 0, 6, 0),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final t in tokens) tokenCard(t)]),
+          ),
+      ]),
+    );
+  }
+
+  void _onFamilyViewChanged() {
+    if (mounted) setState(() {});
   }
 
   Widget _buildDispensedSectionHeader(BuildContext context, int count) {
@@ -3889,6 +4044,9 @@ class _PatientQueueState extends State<PatientQueue> {
           }
         }
         final finalExceptions = uniqueExceptions.values.toList();
+        // serial → family, for tokens of one family in today's list (user, 2026-12-16).
+        final families = FamilyTree.familiesIn([...waiting, ...skipped, ...effectiveCompleted]);
+        int familyCount(String? f) => families.values.where((x) => x == f).length;
 
         final c = context.comfort;
 
@@ -3902,6 +4060,9 @@ class _PatientQueueState extends State<PatientQueue> {
             return ser.contains(q) || dispTok.contains(q) || pName.contains(q);
           }).toList();
         }
+
+        final familyView = QueueFamilyView.isOn;
+        final groups = QueueFamilyView.group(list, familyView ? families : const {});
 
         return Column(children: [
           // ── Header ──────────────────────────────────────────────────────
@@ -4068,7 +4229,8 @@ class _PatientQueueState extends State<PatientQueue> {
           // ── Token / Name Search Box ─────────────────────────────────────────
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-            child: SizedBox(
+            child: Row(children: [
+              Expanded(child: SizedBox(
               height: 36,
               child: TextField(
                 controller: _queueSearchController,
@@ -4121,7 +4283,33 @@ class _PatientQueueState extends State<PatientQueue> {
                   ),
                 ),
               ),
-            ),
+            )),
+              const SizedBox(width: 6),
+              Tooltip(
+                message: familyView ? 'Families are together. Press to list every token.' : 'Press to put families together.',
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () => QueueFamilyView.set(!familyView),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
+                    decoration: BoxDecoration(
+                      color: familyView ? c.brandSoft : null,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: familyView ? c.brand.withValues(alpha: 0.25) : c.border),
+                    ),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(GIcons.guardian, size: 14, color: familyView ? c.brand : c.textMuted),
+                      const SizedBox(width: 4),
+                      Text('Families',
+                          style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: familyView ? c.brand : c.textMuted)),
+                    ]),
+                  ),
+                ),
+              ),
+            ]),
           ),
 
           // ── Exception requests ───────────────────────────────────────────
@@ -4152,34 +4340,40 @@ class _PatientQueueState extends State<PatientQueue> {
                   ]),
                   const SizedBox(height: 10),
                   ...finalExceptions.map((d) {
-                    return Card(
-                      elevation: 0,
-                      color: c.surface,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                      child: ListTile(
-                        dense: true,
-                        leading: CircleAvatar(
-                          radius: 14,
-                          backgroundColor: c.warning,
-                          child: Icon(Icons.person, color: c.onBrand, size: 16),
-                        ),
-                        title: Text(d['patientName'] ?? 'Unknown',
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 6),
+                      padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+                      decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(10)),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        Text(d['patientName'] ?? 'Unknown',
                             style: TextStyle(fontWeight: FontWeight.bold, color: c.textPrimary)),
-                        subtitle: Text('Restricted: ${d['restriction']?['remainingDays'] ?? '?'} days left'),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              icon: Icon(Icons.check_circle, color: c.success, size: 24),
-                              onPressed: () => _approveException(d),
-                            ),
-                            IconButton(
-                              icon: Icon(Icons.cancel, color: c.danger, size: 24),
-                              onPressed: () => _rejectException(d),
-                            ),
-                          ],
-                        ),
-                      ),
+                        const SizedBox(height: 2),
+                        Text(
+                            InjectionVisit.isRequest(d)
+                                ? 'Injection only? ${InjectionVisit.takenText(d)}'
+                                : InjectionVisit.isEmergency(d)
+                                    ? 'Emergency, new visit: ${InjectionVisit.emergencyReason(d)}'
+                                    : 'Another token today',
+                            style: TextStyle(fontSize: 12.5, color: c.textPrimary)),
+                        // A token of this patient in the list below is an earlier one: the one
+                        // asked for here exists only after Approve (user, 2026-12-16).
+                        Text('Reception can issue the new token only after you approve.',
+                            style: TextStyle(fontSize: 11.5, color: c.textSecondary)),
+                        Wrap(alignment: WrapAlignment.end, spacing: 8, children: [
+                          TextButton.icon(
+                            style: TextButton.styleFrom(foregroundColor: c.danger),
+                            onPressed: () => _rejectException(d),
+                            icon: const Icon(Icons.cancel_outlined, size: 18),
+                            label: const Text('Reject'),
+                          ),
+                          FilledButton.icon(
+                            style: FilledButton.styleFrom(backgroundColor: c.success, foregroundColor: c.onBrand),
+                            onPressed: () => _approveException(d),
+                            icon: const Icon(Icons.check_circle_outline, size: 18),
+                            label: const Text('Approve'),
+                          ),
+                        ]),
+                      ]),
                     );
                   }),
                 ],
@@ -4218,9 +4412,9 @@ class _PatientQueueState extends State<PatientQueue> {
                   )
                 : ListView.builder(
                     padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-                    itemCount: list.length,
+                    itemCount: groups.length,
                     itemBuilder: (context, index) {
-                final patient = list[index];
+                Widget tokenCard(Map<String, dynamic> patient, {bool inFamily = false}) {
                 final serial  = patient['serial']?.toString() ??
                     patient['id']?.toString() ?? 'N/A';
                 final rawName = (patient['patientName'] ?? patient['name'] ?? patient['fullName'])?.toString().trim();
@@ -4289,8 +4483,6 @@ class _PatientQueueState extends State<PatientQueue> {
                   (presc['isVitalsOnly'] == true && presc['completedAt'] != null)
                 );
                 final isDone = status == 'completed' || status == 'prescribed' || isDispensed || hasRealPresc;
-                final isFirstDispensed = isDispensed &&
-                    (index == 0 || !_isPatientDispensed(list[index - 1]));
                 final isSkipped = status == 'skipped';
                 final isWaiting = !isDone && !isSkipped;
                 final isVitalsOnly = patient['isVitalsOnly'] == true || patient['vitalsOnly'] == true;
@@ -4343,6 +4535,7 @@ class _PatientQueueState extends State<PatientQueue> {
                   if (pGenderShort.isNotEmpty) pGenderShort,
                   if (staffInfo != null) 'Staff',
                   qtLabel,
+                  if (!inFamily && families[serial] != null) 'Family: ${familyCount(families[serial])} tokens today',
                 ];
 
                 // Compute wait minutes from createdAt / timestamp if available
@@ -4525,8 +4718,25 @@ class _PatientQueueState extends State<PatientQueue> {
                     ),
                   ),
                 );
-                if (!isFirstDispensed) return card;
-                final dispensedSectionCount = list.where(_isPatientDispensed).length;
+                return card;
+                }
+
+                final group = groups[index];
+                final card = group.tokens.length == 1
+                    ? tokenCard(group.tokens.first)
+                    : _familyBlock(
+                        group.family!,
+                        group.tokens,
+                        waiting: waiting,
+                        nextSerial: smallestWaitingSerial,
+                        tokenCard: (p) => tokenCard(p, inFamily: true),
+                      );
+                // A family with someone still to see stays above the line with all its tokens.
+                final done = _isPatientDispensed(group.tokens.first);
+                if (!done || (index > 0 && _isPatientDispensed(groups[index - 1].tokens.first))) return card;
+                final dispensedSectionCount = [
+                  for (final g in groups.skip(index)) ...g.tokens,
+                ].length;
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   mainAxisSize: MainAxisSize.min,

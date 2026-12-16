@@ -172,6 +172,7 @@ class StockChangeStory {
     }
     switch (m.kind) {
       case StockMoveKind.restock:
+        if (req?['noApprovalNeeded'] == true) return 'New stock added to the shelf';
         if (req != null || ref.contains('approved stock request')) return 'New stock added after approval';
         return 'New stock added to the shelf';
       case StockMoveKind.dispense:
@@ -210,6 +211,15 @@ class StockChangeStory {
       return StockChangeStory(what: _what(m, null), doneBy: m.by, token: token, reason: reason);
     }
     final asked = _name([req['requesterName'], req['requestedByName'], req['requester'], req['requestedBy']]);
+    // Added in a branch that needs no approval: one person, no "approved by".
+    if (req['noApprovalNeeded'] == true) {
+      return StockChangeStory(
+        what: _what(m, req),
+        doneBy: asked.isNotEmpty ? asked : m.by,
+        reason: _s(req['reason']),
+        delivery: StockDelivery.ofRequest(req)?.describe() ?? '',
+      );
+    }
     final approved = _name([req['reviewedByName'], req['approvedByName'], req['reviewedBy'], req['approvedBy']]);
     return StockChangeStory(
       what: _what(m, req),

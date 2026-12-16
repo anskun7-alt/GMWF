@@ -18,10 +18,13 @@
 import 'package:gmwf/utils/quiet_log.dart';
 import 'package:hive/hive.dart';
 
+import 'branch_scope.dart';
+import 'cloud/lan_firestore_gate.dart';
 import 'family_name_rules.dart';
 import 'local_storage_service.dart';
 import 'patient_merge.dart';
 import 'patient_record_rules.dart';
+import 'patient_allergies.dart';
 
 class PatientManage {
   PatientManage._();
@@ -93,6 +96,8 @@ class PatientManage {
     for (final f in fillFields) {
       if (_blank(keep[f]) && !_blank(other[f])) updates[f] = other[f];
     }
+    final allergies = PatientAllergies.join(keep[PatientAllergies.field], other[PatientAllergies.field]);
+    if (allergies != null) updates[PatientAllergies.field] = allergies;
     final from = <String>{
       ...((keep['mergedFrom'] is List) ? (keep['mergedFrom'] as List).map((e) => e.toString()) : const <String>[]),
       otherId,
@@ -136,13 +141,17 @@ class PatientManage {
     var n = 0;
     final isChild = toId.contains('_child_');
     final name = FamilyNameRules.nameOf(toRecord);
+    final fromPlain = fromId.trim().replaceAll('-', '');
     for (final boxName in [LocalStorageService.entriesBox, LocalStorageService.prescriptionsBox]) {
       final box = await LocalStorageService.ensureBoxOpen(boxName);
       for (final k in box.keys.toList()) {
         final v = box.get(k);
         if (v is! Map) continue;
         final pid = (v['patientId'] ?? '').toString().trim();
-        if (pid.isEmpty || !LocalStorageService.samePatientId(pid, fromId)) continue;
+        if (pid.isEmpty) continue;
+        // Cheap look first (both ids without dashes); the exact rule decides.
+        if (pid != fromId && pid.replaceAll('-', '') != fromPlain) continue;
+        if (!LocalStorageService.samePatientId(pid, fromId)) continue;
         final m = Map<String, dynamic>.from(v.map((a, b) => MapEntry(a.toString(), b)));
         m['patientIdBeforeMerge'] = pid;
         m['patientId'] = toId;
@@ -299,19 +308,75 @@ class PatientManage {
 
   /// Option A (user, 2026-12-07): the children with the same name as the family's adult or
   /// an older sibling record, from this PC's patients. Read only.
+  /// The same name in one family is always the same person, whatever the ages (user,
+  /// 2026-12-16). Each row also carries `keepAge`, the age of the record that stays.
   static Future<List<Map<String, dynamic>>> sameNamePlan() async {
     final pBox = await LocalStorageService.ensureBoxOpen(LocalStorageService.patientsBox);
-    return FamilyNameRules.planCleanup(pBox.toMap())
-        .where((r) => r['reason'] == FamilyNameRules.reasonSameAsAdult || r['reason'] == FamilyNameRules.reasonSameAsSibling)
-        .where((r) => (r['sameAs'] ?? '').toString().isNotEmpty)
-        .toList();
+    final out = <Map<String, dynamic>>[];
+    for (final r in FamilyNameRules.planCleanup(pBox.toMap())) {
+      if (r['reason'] != FamilyNameRules.reasonSameAsAdult && r['reason'] != FamilyNameRules.reasonSameAsSibling) continue;
+      final keepId = (r['sameAs'] ?? '').toString();
+      if (keepId.isEmpty) continue;
+      final child = _get(pBox, r['patientId'].toString());
+      final keep = _get(pBox, keepId);
+      if (child == null || keep == null) continue;
+      final a = FamilyNameRules.ageInYears(child), b = FamilyNameRules.ageInYears(keep);
+      out.add({...r, 'age': a, 'keepAge': b});
+    }
+    return out;
   }
 
-  /// Runs option A: each same-name child is merged into the person it repeats.
-  /// Returns (done, failed).
-  static Future<(int, int)> runSameNameCleanup({String? by}) async {
+  static const String autoRule = 'adult_and_child_auto';
+  static bool _autoRunning = false;
+
+  /// Every start (user, 2026-12-16: "if an Ahmed is shown in a family as child and adult we
+  /// will remove the child and only keep the adult"): the child record goes, the adult stays
+  /// (of two children with one name the older record stays), through [mergeInto] (copy kept,
+  /// details filled, visits follow, all PCs told). Only branches this PC may change. LAN desks leave it to their server PC. A child put back afterwards is left alone.
+  static Future<int> runAdultChildCleanup() async {
+    if (_autoRunning || LanFirestoreGate.isLanDesk) return 0;
+    _autoRunning = true;
+    var done = 0;
+    try {
+      final rows = (await sameNamePlan())
+          .where((r) => BranchScope.canAccessOtherBranches() || BranchScope.isHomeBranch(r['branchId'].toString()))
+          .toList();
+      if (rows.isEmpty) return 0;
+      final merged = await LocalStorageService.ensureBoxOpen(PatientMerge.mergedBox);
+      final before = <String>{
+        for (final v in merged.values)
+          if (v is Map && v['mergedRule'] == autoRule) (v['originalKey'] ?? '').toString(),
+      };
+      for (final r in rows) {
+        final id = r['patientId'].toString();
+        if (before.contains(id)) continue;
+        try {
+          await mergeInto(
+            keepId: r['sameAs'].toString(),
+            otherId: id,
+            reason: r['reason'] == FamilyNameRules.reasonSameAsAdult
+                ? 'Saved twice, as the adult and as a child'
+                : 'The same child saved twice',
+            by: 'Automatic clean-up',
+            rule: autoRule,
+          );
+          done++;
+        } catch (e, st) { logQuiet(e, st, 'patient_manage#auto'); }
+        await Future<void>.delayed(const Duration(milliseconds: 16));
+      }
+    } catch (e, st) {
+      logQuiet(e, st, 'patient_manage#auto-plan');
+    } finally {
+      _autoRunning = false;
+    }
+    return done;
+  }
+
+  /// Runs option A for [rows] (from [sameNamePlan]; null = all): each same-name
+  /// child is merged into the person it repeats. Returns (done, failed).
+  static Future<(int, int)> runSameNameCleanup({String? by, List<Map<String, dynamic>>? rows}) async {
     var done = 0, failed = 0;
-    for (final r in await sameNamePlan()) {
+    for (final r in rows ?? await sameNamePlan()) {
       try {
         await mergeInto(
           keepId: r['sameAs'].toString(),

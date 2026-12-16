@@ -12,6 +12,8 @@
 //   so stock totals, batches, expiry alerts, low-stock counts, Medicine Ledger,
 //   and Log/History tabs behave identically to before.
 
+import 'package:gmwf/services/stock/stock_open_requests.dart';
+import 'package:gmwf/pages/dispensary/widgets/stock_open_requests_view.dart';
 import 'package:gmwf/services/branch_lock.dart';
 import 'package:gmwf/widgets/gmwf_dialog.dart';
 import 'package:gmwf/widgets/gmwf_select.dart';
@@ -1278,11 +1280,12 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
       final committed = <_SessionAddedRecord>[];
       var seq = 0;
 
-      // Branch setting "New stock needs approval" (user, 2026-12-09): for a user who cannot
-      // approve, every line with a quantity goes as ONE request; nothing is added to the
-      // shelf until an approver says yes. Lines that only set an expiry go on as before.
-      if (StockAddApproval.mustAsk(activeBranch, camp: pool.camp)) {
+      // Every line with a quantity goes through StockAddApproval.submit: ONE request where
+      // the branch asks for approval (Gujrat), straight onto the shelf everywhere else (user,
+      // 2026-12-16). Lines that only set an expiry go on below, as before.
+      {
         final lines = <StockAddLine>[];
+        final added = <_SessionAddedRecord>[];
         for (final entry in entries.where((e) => e.qty > 0)) {
           final prof = Map<String, dynamic>.from(entry.catalogItem);
           final String name = (prof['name'] as String? ?? _itemName(prof));
@@ -1324,6 +1327,41 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
               if (packBarcode.isNotEmpty) 'packBarcode': packBarcode,
             },
           ));
+          final before = (target?['quantity'] as num?)?.toInt() ?? 0;
+          added.add(_SessionAddedRecord(
+            barcode: _itemBarcode(prof),
+            name: _shownName(prof),
+            dose: dose,
+            type: type,
+            qtyAdded: entry.qty,
+            previousStock: before,
+            newStock: before + entry.qty,
+            expiryDate: exp,
+            addedAt: DateTime.now(),
+          ));
+        }
+        // A medicine that already has new stock waiting: ask before it is entered again.
+        final waiting = StockOpenRequests.waiting([pool]).where((r) => r.kind == StockRequestKind.add).toList();
+        final again = <String>[
+          for (final l in lines)
+            for (final r in StockOpenRequests.forMedicine(
+                waiting, {'name': l.name, 'formula': l.formula, 'type': l.type, 'dose': l.dose, 'pool': pool.key}))
+              '${_shownName({...l.codes, 'name': l.name, 'type': l.type, 'dose': l.dose})}: '
+                  '${r.what} (${StockRequestedLines.whoWhen(r)})',
+        ];
+        if (again.isNotEmpty) {
+          final goOn = mounted &&
+              await confirmGmwf(
+                context,
+                icon: Icons.hourglass_top_rounded,
+                title: 'Already requested',
+                message: 'This is still waiting for approval:\n• ${again.join('\n• ')}\n\nAdd it once more?',
+                confirmLabel: 'Add once more',
+              );
+          if (!goOn) {
+            if (mounted) setState(() => _isSaving = false);
+            return null;
+          }
         }
         if (lines.isNotEmpty) {
           // Delivery details for every addition (stock audit plan part 2).
@@ -1344,7 +1382,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
             if (mounted) setState(() => _isSaving = false);
             return null;
           }
-          await StockAddApproval.sendRequest(
+          final sent = await StockAddApproval.submit(
             pool: pool,
             lines: asked,
             branchId: activeBranch,
@@ -1353,7 +1391,11 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
             delivery: answer.delivery,
             deliveryPhoto: answer.photo,
           );
-          _lastSentForApproval = lines.length;
+          if (sent.added) {
+            committed.addAll(added);
+          } else {
+            _lastSentForApproval = lines.length;
+          }
         }
         entries = entries.where((e) => e.qty <= 0).toList();
       }

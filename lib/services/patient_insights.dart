@@ -91,6 +91,16 @@ class PatientVisitIndex {
 
   static bool get ready => _ready;
 
+  static Future<void>? _job;
+
+  /// Waits until the index holds the tokens as they are now.
+  static Future<void> whenFresh() async {
+    ensureFresh();
+    await _job;
+    ensureFresh(); // tokens that came in while it was being built
+    await _job;
+  }
+
   /// One comparable key per patient id: adults by CNIC digits (dashed or plain is one
   /// patient), children by guardian digits + name key, anything else lower-cased.
   static String keyFor(String patientId) {
@@ -181,6 +191,10 @@ class PatientVisitIndex {
             ..sort((a, b) => (b.at ?? DateTime(1900)).compareTo(a.at ?? DateTime(1900)))),
       };
 
+  /// The visits as last indexed, without starting a new pass over the tokens.
+  static PatientVisitSummary peek(String patientId) =>
+      _byPatient[keyFor(patientId)] ?? PatientVisitSummary(const []);
+
   /// The visits of [patientId] (empty summary until the index is ready).
   static PatientVisitSummary of(String patientId) {
     ensureFresh();
@@ -194,7 +208,7 @@ class PatientVisitIndex {
     final stamp = '${LocalStorageService.entriesGeneration}|${box.length}';
     if (stamp == _stamp) return;
     _building = true;
-    unawaited(_rebuild(box, stamp));
+    unawaited(_job = _rebuild(box, stamp));
   }
 
   static Future<void> _rebuild(Box box, String stamp) async {

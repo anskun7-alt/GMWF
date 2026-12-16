@@ -1,4 +1,5 @@
 import 'package:gmwf/utils/quiet_log.dart';
+import 'package:gmwf/services/injection_visit.dart';
 import 'dart:async';
 import 'package:gmwf/utils/ui_stall_monitor.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -387,6 +388,10 @@ class NotificationBellHelper {
       'add_stock' => _describeStockTitle('Medicine Stock Request', data),
       'edit_medicine' => _describeStockTitle('Edit Medicine', data),
       'delete_medicine' => _describeStockTitle('Delete Medicine', data),
+      'token_exception' when InjectionVisit.isEmergency(data) =>
+        'Emergency New Visit: ${patientName.isEmpty ? '—' : patientName}',
+      'token_exception' when InjectionVisit.isRequest(data) =>
+        'Injection Only Visit: ${patientName.isEmpty ? '—' : patientName}',
       'token_exception' =>
         patientName.isNotEmpty ? 'Token Exception: $patientName' : 'Token Exception Request',
       'dispense' || 'change_prescription' =>

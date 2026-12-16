@@ -1508,11 +1508,11 @@ class FinancialSourcesRow extends StatelessWidget {
           final isWide = c.maxWidth > 480;
           final items = [
             _SrcTile(color: t.zakat, label: BranchLabels.zakat(),
-                count: s.zakat, revenue: s.zakat * 20,
-                rateLabel: '@ PKR 20', total: total),
+                count: s.zakat, revenue: s.zakatRevenue,
+                rateLabel: '@ PKR 20 a day', total: total),
             _SrcTile(color: t.nonZakat, label: BranchLabels.nonZakat(),
-                count: s.nonZakat, revenue: s.nonZakat * 100,
-                rateLabel: '@ PKR 100', total: total),
+                count: s.nonZakat, revenue: s.nonZakatRevenue,
+                rateLabel: '@ PKR 100 a day', total: total),
             _SrcTile(color: t.gmwf, label: 'GMWF',
                 count: s.gmwf, revenue: 0,
                 rateLabel: 'Free', total: total),
@@ -2177,9 +2177,9 @@ class _BranchDetailPanel extends StatelessWidget {
           Text('Clinical Breakdown:', style: TextStyle(color: context.comfort.textMuted, fontSize: 11, fontWeight: FontWeight.bold)),
           const SizedBox(height: 8),
           Row(children: [
-            _detailChip(t.zakat, BranchLabels.text('Zakat Patients', branchId), s.zakat, 'PKR ${fmtNum(s.zakat * 20)}'),
+            _detailChip(t.zakat, BranchLabels.text('Zakat Patients', branchId), s.zakat, 'PKR ${fmtNum(s.zakatRevenue)}'),
             const SizedBox(width: DS.s1),
-            _detailChip(t.nonZakat, BranchLabels.nonZakat(branchId), s.nonZakat, 'PKR ${fmtNum(s.nonZakat * 100)}'),
+            _detailChip(t.nonZakat, BranchLabels.nonZakat(branchId), s.nonZakat, 'PKR ${fmtNum(s.nonZakatRevenue)}'),
             const SizedBox(width: DS.s1),
             _detailChip(t.gmwf, 'GMWF', s.gmwf, 'Free'),
           ]),
@@ -2259,9 +2259,9 @@ class _BranchDetailPanel extends StatelessWidget {
       color: context.comfort.infoBg.withValues(alpha: 0.25),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          _detailChip(t.zakat, BranchLabels.zakat(branchId), s.zakat, 'PKR ${fmtNum(s.zakat * 20)}'),
+          _detailChip(t.zakat, BranchLabels.zakat(branchId), s.zakat, 'PKR ${fmtNum(s.zakatRevenue)}'),
           const SizedBox(width: DS.s1),
-          _detailChip(t.nonZakat, BranchLabels.nonZakat(branchId), s.nonZakat, 'PKR ${fmtNum(s.nonZakat * 100)}'),
+          _detailChip(t.nonZakat, BranchLabels.nonZakat(branchId), s.nonZakat, 'PKR ${fmtNum(s.nonZakatRevenue)}'),
           const SizedBox(width: DS.s1),
           _detailChip(t.gmwf, 'GMWF', s.gmwf, 'Free'),
         ]),
@@ -2704,9 +2704,9 @@ class PatientDistributionCard extends StatelessWidget {
             );
 
             final legend = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              _legendItem(context, t.zakat, BranchLabels.zakat(), s.zakat, zPct, 'PKR ${fmtNum(s.zakat * 20)}', '@ PKR 20'),
+              _legendItem(context, t.zakat, BranchLabels.zakat(), s.zakat, zPct, 'PKR ${fmtNum(s.zakatRevenue)}', '@ PKR 20 a day'),
               const SizedBox(height: DS.s1 + 4),
-              _legendItem(context, t.nonZakat, BranchLabels.nonZakat(), s.nonZakat, nPct, 'PKR ${fmtNum(s.nonZakat * 100)}', '@ PKR 100'),
+              _legendItem(context, t.nonZakat, BranchLabels.nonZakat(), s.nonZakat, nPct, 'PKR ${fmtNum(s.nonZakatRevenue)}', '@ PKR 100 a day'),
               const SizedBox(height: DS.s1 + 4),
               _legendItem(context, t.gmwf, 'GMWF', s.gmwf, gPct, 'Free', 'No charge'),
             ]);

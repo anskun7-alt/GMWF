@@ -17,6 +17,9 @@ import 'package:gmwf/services/dispensary_archive.dart';
 import 'package:gmwf/services/camp_session_service.dart';
 import 'package:gmwf/services/staff_patient_link_service.dart';
 import 'package:gmwf/widgets/app_skeleton.dart';
+import '../widgets/allergy_strip.dart';
+import '../widgets/family_strip.dart';
+import 'package:gmwf/services/family_tree.dart';
 import '../widgets/medicine_icon_badge.dart';
 
 // Alias kept for backwards compatibility with existing call sites
@@ -693,7 +696,13 @@ class _PatientHistoryPanelState extends State<PatientHistoryPanel> {
         widget.patientCnic ?? 'Patient';
 
     if (widget.compactMode) {
-      return _buildCompactLatestVisit(patientName);
+      return Column(children: [
+        // What the doctor must see before the old visits (user, 2026-12-16). The family is on
+        // the patient card beside it.
+        if (widget.patientData != null)
+          AllergyStrip(token: widget.patientData, margin: const EdgeInsets.fromLTRB(14, 10, 14, 0)),
+        Expanded(child: _buildCompactLatestVisit(patientName)),
+      ]);
     }
 
     final tealColor = context.comfort.brand;
@@ -816,15 +825,7 @@ class _PatientHistoryPanelState extends State<PatientHistoryPanel> {
     final firstVisitStr = DateFormat('dd-MM-yyyy').format(_entries.last.date);
     final totalMeds = _entries.fold<int>(0, (sum, e) => sum + e.medicines.length);
     final totalLabs = _entries.fold<int>(0, (sum, e) => sum + e.labTests.length);
-    final pData = widget.patientData ?? const <String, dynamic>{};
-    final gCnic = (pData['guardianCnic'] ?? '').toString().replaceAll(RegExp(r'\D'), '');
-    final pCnic = (pData['cnic'] ?? pData['patientCnic'] ?? '').toString().replaceAll(RegExp(r'\D'), '');
-    final allLocal = LocalStorageService.getAllLocalPatients();
-    final int familyCount = gCnic.isNotEmpty
-        ? allLocal.where((p) => (p['guardianCnic'] ?? '').toString().replaceAll(RegExp(r'\D'), '') == gCnic).length
-        : (pCnic.length == 13
-            ? allLocal.where((p) => (p['guardianCnic'] ?? '').toString().replaceAll(RegExp(r'\D'), '') == pCnic).length
-            : 0);
+    final int familyCount = FamilyTree.of(widget.patientData)?.everyone.length ?? 0;
 
     return LayoutBuilder(builder: (ctx, constraints) {
       return SingleChildScrollView(
@@ -1151,8 +1152,6 @@ class _PatientHistoryPageState extends State<PatientHistoryPage> {
   bool                _showAllMiddle = false;
 
   Map<String, dynamic> _profileData = {};
-  Map<String, dynamic>? _guardianData;
-  List<Map<String, dynamic>> _familyChildren = [];
   List<String> _historicalNames = [];
 
   void _resolveFamilyAndNames(Map<String, dynamic>? fsPatient, List<_HistoryEntry> entries) {
@@ -1189,34 +1188,6 @@ class _PatientHistoryPageState extends State<PatientHistoryPage> {
     }
     _historicalNames = nameSet.toList();
 
-    // Resolve Guardian & Children from local storage
-    final allLocal = LocalStorageService.getAllLocalPatients();
-    final cnic = (merged['cnic'] ?? merged['patientCnic'] ?? '').toString().replaceAll(RegExp(r'\D'), '');
-    final gCnic = (merged['guardianCnic'] ?? '').toString().replaceAll(RegExp(r'\D'), '');
-    final isAdult = merged['isAdult'] == true || (gCnic.isEmpty && cnic.length == 13);
-
-    if (isAdult && cnic.isNotEmpty) {
-      _guardianData = null;
-      _familyChildren = allLocal.where((p) {
-        if (p['isAdult'] == true) return false;
-        final pg = (p['guardianCnic'] ?? '').toString().replaceAll(RegExp(r'\D'), '');
-        return pg == cnic;
-      }).toList();
-    } else if (gCnic.isNotEmpty) {
-      _guardianData = LocalStorageService.getLocalPatientByCnic(
-        (merged['guardianCnic'] ?? '').toString(),
-      );
-      _familyChildren = allLocal.where((p) {
-        if (p['isAdult'] == true) return false;
-        final pg = (p['guardianCnic'] ?? '').toString().replaceAll(RegExp(r'\D'), '');
-        final pId = (p['id'] ?? p['patientId'] ?? '').toString();
-        final myId = (merged['id'] ?? merged['patientId'] ?? '').toString();
-        return pg == gCnic && (myId.isEmpty || pId != myId);
-      }).toList();
-    } else {
-      _guardianData = null;
-      _familyChildren = [];
-    }
   }
 
   @override
@@ -1656,117 +1627,14 @@ class _PatientHistoryPageState extends State<PatientHistoryPage> {
       );
     }
 
-    Widget treeNode({
-      required String title,
-      required String subtitle,
-      required IconData icon,
-      required bool isCurrent,
-      bool isRoot = false,
-      bool isLast = false,
-    }) {
-      return IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (!isRoot)
-              SizedBox(
-                width: 22,
-                child: Column(
-                  children: [
-                    Container(
-                      width: 1.5,
-                      height: 14,
-                      color: context.comfort.borderStrong,
-                    ),
-                    Row(
-                      children: [
-                        const SizedBox(width: 10),
-                        Container(
-                          width: 11,
-                          height: 1.5,
-                          color: context.comfort.borderStrong,
-                        ),
-                      ],
-                    ),
-                    if (!isLast)
-                      Expanded(
-                        child: Container(
-                          width: 1.5,
-                          color: context.comfort.borderStrong,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            Expanded(
-              child: Container(
-                margin: EdgeInsets.only(bottom: isLast ? 0 : 8),
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                decoration: BoxDecoration(
-                  color: isCurrent
-                      ? brand.withValues(alpha: 0.13)
-                      : (context.comfort.surfaceSunken),
-                  borderRadius: BorderRadius.circular(9),
-                  border: Border.all(
-                    color: isCurrent ? brand.withValues(alpha: 0.55) : borderColor,
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Icon(icon, size: 15, color: isCurrent ? brand : muted),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            title,
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: isCurrent ? FontWeight.w700 : FontWeight.w600,
-                              color: context.comfort.textPrimary,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          if (subtitle.isNotEmpty)
-                            Text(
-                              subtitle,
-                              style: TextStyle(fontSize: 11, color: muted),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                        ],
-                      ),
-                    ),
-                    if (isCurrent)
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: brand,
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text(
-                          'CURRENT',
-                          style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.w800, color: context.comfort.onBrand),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
     final hasRenames = _historicalNames.length > 1;
-    final hasGuardian = _guardianData != null || gCnic.isNotEmpty;
-    final hasChildren = _familyChildren.isNotEmpty;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        // Allergies and long-term illnesses first (user, 2026-12-16).
+        AllergyStrip(token: p, margin: const EdgeInsets.only(bottom: 12)),
+
         // 1. Patient Profile Card
         _buildSidebarCard(
           isDark: isDark,
@@ -1883,72 +1751,8 @@ class _PatientHistoryPageState extends State<PatientHistoryPage> {
           brand: brand,
           borderColor: borderColor,
           icon: Icons.account_tree_outlined,
-          title: 'Family Tree',
-          children: [
-            if (!hasGuardian && !hasChildren)
-              Text(
-                'No linked guardian or dependents found in local records.',
-                style: TextStyle(fontSize: 12, color: muted),
-              )
-            else if (hasGuardian) ...[
-              treeNode(
-                title: (_guardianData?['name'] ?? 'Guardian').toString(),
-                subtitle: [
-                  if (_guardianData?['age'] != null) '${_guardianData!['age']} yrs',
-                  if (_guardianData?['gender'] != null) _guardianData!['gender'].toString(),
-                  if (gCnic.isNotEmpty) 'CNIC $gCnic',
-                ].join(' · '),
-                icon: Icons.shield_outlined,
-                isCurrent: false,
-                isRoot: true,
-              ),
-              treeNode(
-                title: pName,
-                subtitle: [if (age.isNotEmpty) '$age yrs', if (gender.isNotEmpty) gender].join(' · '),
-                icon: Icons.person_rounded,
-                isCurrent: true,
-                isLast: _familyChildren.isEmpty,
-              ),
-              ...List.generate(_familyChildren.length, (i) {
-                final c = _familyChildren[i];
-                return treeNode(
-                  title: (c['name'] ?? 'Dependent').toString(),
-                  subtitle: [
-                    if (c['age'] != null) '${c['age']} yrs',
-                    if (c['gender'] != null) c['gender'].toString(),
-                  ].join(' · '),
-                  icon: Icons.child_care_rounded,
-                  isCurrent: false,
-                  isLast: i == _familyChildren.length - 1,
-                );
-              }),
-            ] else ...[
-              treeNode(
-                title: pName,
-                subtitle: [
-                  if (age.isNotEmpty) '$age yrs',
-                  if (gender.isNotEmpty) gender,
-                  'Head / Guardian',
-                ].join(' · '),
-                icon: Icons.person_rounded,
-                isCurrent: true,
-                isRoot: true,
-              ),
-              ...List.generate(_familyChildren.length, (i) {
-                final c = _familyChildren[i];
-                return treeNode(
-                  title: (c['name'] ?? 'Dependent').toString(),
-                  subtitle: [
-                    if (c['age'] != null) '${c['age']} yrs',
-                    if (c['gender'] != null) c['gender'].toString(),
-                  ].join(' · '),
-                  icon: Icons.child_care_rounded,
-                  isCurrent: false,
-                  isLast: i == _familyChildren.length - 1,
-                );
-              }),
-            ],
-          ],
+          title: 'Family',
+          children: [FamilyPanel(token: p, branchId: widget.branchId)],
         ),
 
         // 4. Branches & Doctors Visited Card
@@ -2128,6 +1932,7 @@ class _PatientHistoryPageState extends State<PatientHistoryPage> {
           ? GmwfLoading(message: 'Loading patient history…')
           : _entries.isEmpty
               ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  AllergyStrip(token: widget.patientData, margin: const EdgeInsets.fromLTRB(16, 0, 16, 20)),
                   const GEmptyIllustration(
                     GEmptyIllustrationKind.activity,
                     size: 140,

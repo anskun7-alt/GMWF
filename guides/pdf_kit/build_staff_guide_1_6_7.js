@@ -18,6 +18,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
+const V = require('./visuals_1_6_7.js');
 
 const KIT = path.resolve(__dirname, 'kit');
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -59,6 +60,12 @@ const GUIDES = {
     name: 'DISPENSER_INJECTION_GUIDE', tag: 'Dispenser Guide',
     dept: { en: 'Dispensary · Dispensers', ur: 'ڈسپنسری · ڈسپنسر' },
   },
+};
+
+// What is new + what to avoid, for everybody (1.6.8).
+GUIDES.whatsnew = {
+  name: 'WHATS_NEW', ver: '1.6.8', tag: 'What is new',
+  dept: { en: 'Dispensary · All staff', ur: 'ڈسپنسری · تمام عملہ' },
 };
 
 const LANG = {
@@ -245,6 +252,8 @@ function render(L, md) {
       sections.push(cur);
       continue;
     }
+    const vis = V.html(t, inline, L.rtl);
+    if (vis) { closeList(); out().push(vis); continue; }
     const slot = t.match(L.slot);
     if (slot) {
       closeList();
@@ -304,9 +313,9 @@ function render(L, md) {
   const header = `<header class="hdr">
   <div class="logo"><img src="../kit/img/logo.png"></div>
   <div class="org"><b>${L.org}</b><span>${L.dept}</span></div>
-  <div class="meta"><b>GMWF 1.6.7</b><br><span class="tag">${L.tag}</span></div>
+  <div class="meta"><b>GMWF ${L.ver}</b><br><span class="tag">${L.tag}</span></div>
 </header>`;
-  const footer = `<footer class="ftr"><span><b>GMWF 1.6.7</b> · ${esc(title)}</span><span class="pg" dir="ltr"></span></footer>`;
+  const footer = `<footer class="ftr"><span><b>GMWF ${L.ver}</b> · ${esc(title)}</span><span class="pg" dir="ltr"></span></footer>`;
 
   return `<!DOCTYPE html><html lang="${L.rtl ? 'ur' : 'en'}" dir="${L.rtl ? 'rtl' : 'ltr'}"><head><meta charset="utf-8">
 <title>${esc(title)}</title>
@@ -372,6 +381,7 @@ function render(L, md) {
   .toc-i{display:flex;align-items:center;gap:2.4mm;padding:1.6mm 0;border-bottom:1px solid var(--line);font-size:10.2pt;font-weight:600;color:var(--g9)}
   .toc-n{flex:none;min-width:8mm;height:6.4mm;padding:0 1.4mm;border-radius:1.6mm;background:var(--g1);color:var(--g7);font-weight:800;font-size:8.6pt;display:flex;align-items:center;justify-content:center;font-family:'Inter';direction:ltr}
   .pg{font-weight:700;color:var(--g7)}
+${V.CSS}
   #src{position:absolute;left:-10000px;top:0;width:182mm}
   /* Urdu */
   .rtl .scard .sc .en,.rtl .tcard .tx,.rtl .tcard .tt,.rtl .sl,.rtl .para,.rtl .shotcap,.rtl .legend .li,.rtl .co .x,.rtl h3,.rtl .ph,.rtl .toc-i .toc-l,.rtl .sechead h2,.rtl .contd,.rtl .ftr span:first-child{font-family:'Nastaliq','Inter',sans-serif;line-height:2.1;text-align:right}
@@ -403,10 +413,11 @@ function render(L, md) {
       if (!fits() && body.children.length > 1) {
         body.removeChild(blk);
         // A heading never stays alone at the foot of a page: it moves with its block.
-        const prev = body.lastElementChild;
         const isHead = (el) => el && (el.classList.contains('sechead') || (el.firstElementChild && el.firstElementChild.tagName === 'H3'));
-        const carry = isHead(prev) && body.children.length > 1 ? prev : null;
-        if (carry) body.removeChild(carry);
+        // Headings at the foot (a section title and its first sub-heading) all move together.
+        const carried = [];
+        while (isHead(body.lastElementChild) && body.children.length > 1) carried.unshift(body.removeChild(body.lastElementChild));
+        const carry = carried.length ? carried[0] : null;
         newPage();
         if (sec.dataset.title && !(carry && carry.classList.contains('sechead')) && !blk.classList.contains('sechead')) {
           const c = document.createElement('div');
@@ -414,7 +425,7 @@ function render(L, md) {
           c.textContent = sec.dataset.title + ' ${L.rtl ? '(جاری)' : '(continued)'}';
           body.appendChild(c);
         }
-        if (carry) body.appendChild(carry);
+        carried.forEach((c) => body.appendChild(c));
         body.appendChild(blk);
       }
     }
@@ -458,18 +469,20 @@ for (const [gKey, G] of Object.entries(GUIDES)) {
  for (const [key, base] of Object.entries(LANG)) {
   if (onlyLang && onlyLang !== key) continue;
   const KEY = key.toUpperCase();
-  const L = { ...base, tag: G.tag, dept: G.dept[key] };
+  const ver = G.ver || '1.6.7';
+  const docs = path.join(ROOT, 'docs', `guides_${ver}`);
+  const L = { ...base, ver, kicker: base.kicker.replace('1.6.7', ver), tag: G.tag, dept: G.dept[key] };
   // Sections shared by every guide (connection, appearance) live once in SHARED_*.md;
   // a line "@include SHARED_X_EN.md" in a guide is replaced by that file's text.
   // "## N. Title" headings are numbered in order after the includes, so one shared part
   // (SHARED_RECEPTION_PART…) can sit in several guides with the right numbers.
   let secNo = 0;
-  const md = fs.readFileSync(path.join(DOCS, `${G.name}_${KEY}.md`), 'utf8')
+  const md = fs.readFileSync(path.join(docs, `${G.name}_${KEY}.md`), 'utf8')
     .replace(/^@include\s+(SHARED_[\w.]+\.md)\s*$/gm, (_, f) => fs.readFileSync(path.join(DOCS, f), 'utf8'))
     .replace(/^## N\./gm, () => `## ${++secNo}.`);
-  const htmlPath = path.join(BUILD, `${G.name}_1.6.7_${KEY}.html`);
+  const htmlPath = path.join(BUILD, `${G.name}_${ver}_${KEY}.html`);
   fs.writeFileSync(htmlPath, render(L, md), 'utf8');
-  const pdf = path.join(DOCS, `${G.name}_${KEY}.pdf`);
+  const pdf = path.join(docs, `${G.name}_${KEY}.pdf`);
   // The page script lays the guide out into A4 pages after fonts and pictures load;
   // the virtual-time budget lets it finish before printing.
   execFileSync(CHROME, [

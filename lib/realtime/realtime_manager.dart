@@ -58,7 +58,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show File, Platform;
 
-import 'package:flutter/foundation.dart' show kDebugMode, kIsWeb, ValueNotifier, VoidCallback, debugPrint;
+import 'package:flutter/foundation.dart' show kDebugMode, visibleForTesting, kIsWeb, ValueNotifier, VoidCallback, debugPrint;
 import 'package:cloud_firestore/cloud_firestore.dart' show Timestamp;
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:uuid/uuid.dart';
@@ -73,6 +73,7 @@ import 'lan_branch_gate.dart';
 import 'realtime_events.dart';
 import 'realtime_router.dart';
 import '../services/local_storage_service.dart';
+import '../services/serial_branch.dart';
 
 class RealtimeManager {
   static final RealtimeManager _instance = RealtimeManager._internal();
@@ -2189,6 +2190,11 @@ class RealtimeManager {
     if (!isUniversalBranch) {
       return;
     }
+    // Catch-ups skip the branch check above; the token's own number still decides.
+    if (myBranch != null && !SerialBranch.fits(data['serial'] ?? decoded['serial'], myBranch)) {
+      SerialBranch.note('LAN in', data['serial'] ?? decoded['serial'], myBranch);
+      return;
+    }
 
     UiStallMonitor.mark("lan in: ${decoded['event_type'] ?? '?'}");
     // One message at a time, in arrival order. Unserialized, a catch-up burst ran the entry,
@@ -2271,7 +2277,7 @@ class RealtimeManager {
       }
     }
 
-    _messageController.add({
+    final event = <String, dynamic>{
       'event_type': type,
       'data':       data,
       'decoded':    decoded,
@@ -2281,8 +2287,38 @@ class RealtimeManager {
       // replayed old prescription replaced the doctor's on-screen medicines.
       for (final k in const ['_clientId', '_serverPush', 'isCatchUp', '_isReplay', '_resent', '_outboxResend'])
         if (decoded[k] != null) k: decoded[k],
-    });
+    };
+    // Approvals and patient changes: the screens are told once the change is STORED here. They
+    // read Hive on the event; told on arrival (before the router had written it) they redrew
+    // with the old data and stayed so until something else refreshed them.
+    if (tellScreensAfterStored.contains(type)) {
+      unawaited(routed.then((_) => _tellScreens(event)));
+    } else {
+      _tellScreens(event);
+    }
   }
+
+  void _tellScreens(Map<String, dynamic> event) {
+    if (!_messageController.isClosed) _messageController.add(event);
+  }
+
+  /// Events whose screens read the stored result (see [_routeIncoming]). All other events
+  /// (tokens, prescriptions, dispenses, stock) reach the screens on arrival, as before.
+  static const Set<String> tellScreensAfterStored = {
+    'request_approved',
+    'request_rejected',
+    'patient_edit_approved',
+    'save_patient',
+    'delete_patient',
+    'migrate_patient_key',
+    'token_exception_approved',
+    'token_reversal_approved',
+    'token_reversal_rejected',
+  };
+
+  /// Tests: one message as if it had just arrived from the LAN server.
+  @visibleForTesting
+  void debugReceive(Map<String, dynamic> decoded) => _routeIncoming(decoded);
 
   // ── Dispose ────────────────────────────────────────────────────────────────
   Future<void> dispose() async {

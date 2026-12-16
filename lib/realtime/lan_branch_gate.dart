@@ -21,6 +21,7 @@
 
 import '../services/branch_scope.dart';
 import '../services/request_cloud_feed.dart';
+import '../services/serial_branch.dart';
 
 enum LanBranchVerdict {
   /// This branch's record: saved, forwarded and uploaded as before.
@@ -117,6 +118,12 @@ class LanBranchGate {
     return '';
   }
 
+  static Object? _serialOf(Map m) => m['serial'] ?? (m['data'] is Map ? (m['data'] as Map)['serial'] : null);
+
+  static bool _tokenFits(Map m, String branch) => SerialBranch.fits(_serialOf(m), branch);
+
+  static String _innerBranch(Map m) => m['data'] is Map ? _norm((m['data'] as Map)['branchId']?.toString()) : '';
+
   /// May a desk logged in to [deskBranch] with [role] use this server?
   /// A server with no branch set, an HQ account, or a desk whose branch is not known yet (no
   /// login) is let in; its records are still gated one by one.
@@ -145,6 +152,17 @@ class LanBranchGate {
       return LanBranchDecision(LanBranchVerdict.accept, msgBranch.isEmpty ? s : msgBranch, 'not gated');
     }
     final hq = BranchScope.canAccessOtherBranches(role ?? '');
+    // The branch written on the outside is the screen's; the record inside and the token's own
+    // number say whose it really is (2026-12-16: Jalal Pur Jattan tokens were taken as Gujrat's).
+    if (!_tokenFits(message, s)) {
+      return LanBranchDecision(LanBranchVerdict.hold, SerialBranch.ownerOf(_serialOf(message)) ?? '',
+          'token ${_serialOf(message)} is not a $s token');
+    }
+    final inner = _innerBranch(message);
+    if (!BranchScope.crossBranchTypes.contains(type) &&
+        !_wild(inner) && sameBranch(msgBranch, s) && !sameBranch(inner, s)) {
+      return LanBranchDecision(LanBranchVerdict.hold, inner, 'sent as $msgBranch but the record is $inner');
+    }
     if (msgBranch == 'all' || msgBranch == 'global') {
       // App-wide messages (proforma access, catalogue…): unchanged, not a branch record.
       return LanBranchDecision(LanBranchVerdict.accept, msgBranch, 'app-wide');
@@ -173,6 +191,7 @@ class LanBranchGate {
   static bool forwardTo({required String? serverBranch, required Map message, String? deskBranch}) {
     final s = _norm(serverBranch);
     final b = messageBranch(message);
+    if (!_wild(s) && !_tokenFits(message, s)) return false;
     if (_wild(s) || _wild(b)) return true;
     return sameBranch(b, s);
   }

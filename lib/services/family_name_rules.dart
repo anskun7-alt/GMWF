@@ -161,12 +161,7 @@ class FamilyNameRules {
     return (p['name'] ?? p['patientName'] ?? p['fullName'] ?? '').toString().trim();
   }
 
-  static bool _isRemoved(Map<String, dynamic> p, String id) {
-    if (p['isDeleted'] == true || p['deleted'] == true) return true;
-    final st = (p['status'] ?? '').toString().toLowerCase().trim();
-    if (st == 'deleted') return true;
-    return PatientRecordRules.isDeleted(id);
-  }
+  static bool _isRemoved(Map<String, dynamic> p, String id) => PatientRecordRules.isGone(id, p);
 
   /// Checks [name] against everyone else in the family of [familyCnic].
   /// [selfId] is the record being edited (never a clash with itself).

@@ -215,7 +215,7 @@ class LedgerExport {
           ),
         );
 
-    pw.Widget table(LedgerTable t) {
+    List<pw.Widget> table(LedgerTable t) {
       final cols = t.headers.length;
       final numeric = <int>{};
       for (var i = 0; i < cols; i++) {
@@ -252,8 +252,10 @@ class LedgerExport {
           top: pw.BorderSide(color: GmwfPdfColors.borderStrong, width: 0.6),
         ),
       );
-      if (t.totals == null) return main;
+      if (t.totals == null) return [main];
       // Totals on their own bold, tinted line under the table, so they never read as a day.
+      // Kept as a separate widget (not in a Column with the table): a long table must be able
+      // to run onto the next page (a Column cannot split; 2026-12-14 TooManyPagesException).
       final totals = pw.TableHelper.fromTextArray(
         headers: null,
         headerCount: 0,
@@ -267,7 +269,7 @@ class LedgerExport {
         cellDecoration: (_, _, _) => const pw.BoxDecoration(color: GmwfPdfColors.accentSoft),
         border: const pw.TableBorder(bottom: pw.BorderSide(color: GmwfPdfColors.accent, width: 0.8)),
       );
-      return pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [main, totals]);
+      return [main, totals];
     }
 
     doc.addPage(
@@ -292,7 +294,7 @@ class LedgerExport {
             if (t.rows.isEmpty && t.totals == null)
               pw.Text('Nothing in this period.', style: f.style(8.5, color: GmwfPdfColors.muted))
             else
-              table(t),
+              ...table(t),
             pw.SizedBox(height: 10),
           ],
         ],

@@ -26,8 +26,9 @@ import 'package:gmwf/services/stock/stock_ledger.dart';
 import 'package:gmwf/services/stock/stock_movement.dart';
 import 'package:gmwf/services/stock/stock_pool.dart';
 import 'package:gmwf/pages/dispensary/widgets/cannula_size_picker.dart';
-import 'package:gmwf/pages/dispensary/widgets/days_given_picker.dart';
 import 'package:gmwf/services/stock/days_given.dart';
+import 'package:gmwf/services/injection_visit.dart';
+import 'package:gmwf/pages/dispensary/widgets/injection_visit_note.dart';
 import 'package:gmwf/services/stock/stock_reader.dart';
 import 'package:gmwf/services/stock/medicine_name_gate.dart';
 import 'package:gmwf/services/branch_desk_settings.dart';
@@ -46,6 +47,7 @@ import '../../../widgets/whatsapp_send_confirm.dart';
 import '../widgets/desk_theme.dart';
 import '../doctor/patient_info.dart';
 import 'package:gmwf/services/vitals/sugar_rules.dart';
+import 'package:gmwf/services/vitals/vital_blank.dart';
 import 'package:gmwf/services/vitals/injection_admin.dart';
 import '../widgets/vitals_strip.dart';
 import '../widgets/injection_body_map.dart';
@@ -994,36 +996,37 @@ class _PatientFormState extends State<PatientForm> {
   /// Cannula size the dispenser picked for this dispense (null = first to expire).
   String? _cannulaSizeChoice;
 
-  // Days actually given (stock audit plan part 1): null = the doctor's days.
-  int? _daysGivenChoice;
-  String _daysGivenReason = '';
-
-  /// Days the stock is taken for: once dispensed, what the token recorded; before that the
-  /// dispenser's pick, else the doctor's days.
+  /// Days the stock is taken for: the doctor's days, never chosen at the dispense desk (user,
+  /// 2026-12-16: it can be misused). Once dispensed, what the token recorded: visits of
+  /// 11-16 December may carry another number.
   int get _daysGiven {
     if (_isDispensed) {
       final rec = DaysGiven.recorded(_data) ?? DaysGiven.recorded(widget.queueEntry);
       if (rec != null) return rec;
     }
-    return _daysGivenChoice ?? _daysOfMedicine;
+    return _daysOfMedicine;
   }
 
-  String get _daysGivenReasonShown {
-    if (_daysGivenChoice != null) return _daysGivenReason;
-    return (_data['daysGivenReason'] ?? widget.queueEntry['daysGivenReason'] ?? '').toString();
+  /// The line under the days: what is given once on a visit of more days, or an old visit
+  /// given for other days.
+  List<Widget> _daysNote() {
+    if (InjectionVisit.isOn(widget.queueEntry)) {
+      return [const SizedBox(height: 6), InjectionVisitNote(widget.queueEntry)];
+    }
+    final c = context.comfort;
+    final rec = DaysGiven.recorded(_data) != null ? _data : widget.queueEntry;
+    final text = !_isDispensed && _daysOfMedicine > 1 &&
+            _getPrescriptionsList().any((m) => m is Map && PatientFormHelper.isOneDayOnly(m))
+        ? PatientFormHelper.oneDayNote(_daysOfMedicine)
+        : _isDispensed && DaysGiven.recorded(rec) != null && _daysGiven != _daysOfMedicine
+            ? 'Given: ${DaysGiven.describe({...rec, 'daysOfMedicine': _daysOfMedicine})}'
+            : '';
+    if (text.isEmpty) return const [];
+    return [
+      const SizedBox(height: 6),
+      Text(text, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.warning)),
+    ];
   }
-
-  Widget _daysGivenPicker({bool compact = false}) => DaysGivenPicker(
-        prescribed: _daysOfMedicine,
-        given: _daysGiven,
-        reason: _daysGivenReasonShown,
-        locked: _isDispensed || _isDispensing,
-        compact: compact,
-        onChanged: (d, why) => setState(() {
-          _daysGivenChoice = d;
-          _daysGivenReason = why;
-        }),
-      );
 
   /// Movements made by the last dispense on this PC (sent with dispense_completed).
   final List<StockMovement> _lastStockMoves = [];
@@ -1346,15 +1349,12 @@ class _PatientFormState extends State<PatientForm> {
 
   Future<void> _dispenseOnlyBody() async {
     if (_isDispensed || _isDispensing) return;
-    final prescribedDays = _daysOfMedicine;
-    var days = _daysGiven;
-    // Days differ from the doctor's: a reason is required (asked again if missing).
-    if (DaysGiven.check(prescribed: prescribedDays, given: days, reason: _daysGivenReason) != null) {
-      final why = await askDaysGivenReason(context, prescribed: prescribedDays, given: days);
-      if (!mounted || why == null) return;
-      setState(() => _daysGivenReason = why);
+    final days = _daysOfMedicine;
+    final refusal = InjectionVisit.refusal(widget.queueEntry, _getPrescriptionsList());
+    if (refusal != null) {
+      AppToast.show(message: '$refusal Ask the doctor to correct it.', kind: GToastKind.error);
+      return;
     }
-    days = _daysGiven;
 
     // The list the stock check and the dispenser's confirmation are based on. If the doctor's
     // edit lands while the dialogs below are open, we stop instead of dispensing a list the
@@ -1531,14 +1531,8 @@ class _PatientFormState extends State<PatientForm> {
               : DateFormat('ddMMyy').format(now));
       final nowIso = now.toIso8601String();
       final dispenserName = widget.dispenserName ?? 'Unknown Dispenser';
-      // Days actually given (stock is taken for these; money keeps the doctor's days).
-      final daysGivenFields = DaysGiven.fields(
-        prescribed: prescribedDays,
-        given: days,
-        reason: _daysGivenReason,
-        by: dispenserName,
-        at: now,
-      );
+      // The days given stay on record, so a later edit of the prescription cannot hide them.
+      final daysGivenFields = DaysGiven.fields(days: days, by: dispenserName, at: now);
 
       // 1. Update local entries box immediately (preserve existing patient & prescription data)
       final entriesBox = Hive.box(LocalStorageService.entriesBox);
@@ -1672,7 +1666,7 @@ class _PatientFormState extends State<PatientForm> {
         'dateKey': dateKey,
         'queueType': queueType,
         'branchId': widget.branchId,
-        'daysOfMedicine': prescribedDays,
+        'daysOfMedicine': days,
         ...daysGivenFields,
       };
 
@@ -1732,7 +1726,7 @@ class _PatientFormState extends State<PatientForm> {
             'branchId': widget.branchId,
             'serial': normSerial,
             'dateKey': dateKey,
-            'daysOfMedicine': prescribedDays,
+            'daysOfMedicine': days,
             ...daysGivenFields,
             if ((fullEntry['entryUid'] ?? widget.queueEntry['entryUid'] ?? _data['entryUid']) != null)
               'entryUid': (fullEntry['entryUid'] ?? widget.queueEntry['entryUid'] ?? _data['entryUid']),
@@ -1793,7 +1787,7 @@ class _PatientFormState extends State<PatientForm> {
         'prescribedBy': doctorName.isNotEmpty ? doctorName : 'Unknown',
         'tokenBy': tokenBy.isNotEmpty ? tokenBy : 'Unknown',
         'createdByName': tokenBy.isNotEmpty ? tokenBy : 'Unknown',
-        'daysOfMedicine': prescribedDays,
+        'daysOfMedicine': days,
         ...daysGivenFields,
       };
       await LocalStorageService.saveLocalDispensaryRecord(dispensaryRecord);
@@ -2282,8 +2276,7 @@ class _PatientFormState extends State<PatientForm> {
             ],
           ),
         ),
-        const SizedBox(height: 10),
-        _daysGivenPicker(compact: isMobile),
+        ..._daysNote(),
         if (refundAmt > 0) ...[
           const SizedBox(height: 8),
           Container(
@@ -3058,7 +3051,7 @@ class _PatientFormState extends State<PatientForm> {
     String cleanVal(dynamic v) {
       if (v == null) return '';
       final s = v.toString().trim();
-      if (s == 'N/A' || s == 'null') return '';
+      if (vitalNotMeasured(s)) return '';
       return s;
     }
 
@@ -3135,10 +3128,7 @@ class _PatientFormState extends State<PatientForm> {
     final temp = (vitals['temp'] ?? '').toString();
     final weight = (vitals['weight'] ?? '').toString();
     final sugar = (vitals['sugar'] ?? '').toString();
-    final hasAnyVitals = (bp.isNotEmpty && bp != 'N/A') ||
-        (temp.isNotEmpty && temp != 'N/A') ||
-        (weight.isNotEmpty && weight != 'N/A') ||
-        (sugar.isNotEmpty && sugar != 'N/A');
+    final hasAnyVitals = [bp, temp, weight, sugar].any((v) => !vitalNotMeasured(v));
 
     final inventoryMeds = prescriptions.where((m) => PatientFormHelper.isInventoryMed(m) && !PatientFormHelper.isInjectable(m)).toList();
     final inventoryInjectables = prescriptions.where((m) => PatientFormHelper.isInventoryMed(m) && PatientFormHelper.isInjectable(m)).toList();
@@ -3633,7 +3623,7 @@ class _PatientFormState extends State<PatientForm> {
     String cleanVal(dynamic v) {
       if (v == null) return '';
       final s = v.toString().trim();
-      if (s == 'N/A' || s == 'null') return '';
+      if (vitalNotMeasured(s)) return '';
       return s;
     }
 
@@ -3991,8 +3981,7 @@ class _PatientFormState extends State<PatientForm> {
                 const Spacer(),
             ],
           ),
-          const SizedBox(height: 6),
-          _daysGivenPicker(compact: true),
+          ..._daysNote(),
           if (labTests.isNotEmpty) ...[
             const SizedBox(height: 6),
             Wrap(

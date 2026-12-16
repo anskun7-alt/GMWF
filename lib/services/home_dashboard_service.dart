@@ -611,11 +611,15 @@ Future<CloudDayCounts> _fetchCloudDayCounts(String branchId, String dmyy, {void 
 }
 
 final Map<String, (DateTime, Future<CloudDayCounts?>)> _cloudDayCountsCache = {};
+final Set<String> _partialCloudDays = {};
+
+/// Whether the last count of that branch day missed a queue (its figures are too low).
+bool cloudDayCountsWerePartial(String branchId, DateTime date) =>
+    _partialCloudDays.contains('${branchId.toLowerCase().trim()}|${DateFormat('ddMMyy').format(date)}');
 
 /// How long a branch-day's cloud counts are reused. Uploads can arrive days late (a PC that
 /// was offline, or the daily Firestore quota holding the backlog), so only days older than a
 /// week are treated as settled.
-@visibleForTesting
 Duration cloudDayCountsTtl(DateTime date, DateTime now) {
   final day = DateTime(date.year, date.month, date.day);
   final today = DateTime(now.year, now.month, now.day);
@@ -639,7 +643,9 @@ Future<CloudDayCounts?> fetchCloudDayCountsCached(String branchId, DateTime date
 
   var partial = false;
   final future = _fetchCloudDayCounts(branchId, dmyy, onPartial: () => partial = true).then<CloudDayCounts?>((v) {
+    if (!partial) _partialCloudDays.remove(key);
     if (partial) {
+      _partialCloudDays.add(key);
       // Shown this once, then asked again next time.
       final entry = _cloudDayCountsCache[key];
       if (entry != null && entry.$1 == now) _cloudDayCountsCache.remove(key);

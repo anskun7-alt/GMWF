@@ -1,5 +1,10 @@
 // lib/pages/patient_detail_screen.dart — Role-Theme Aware + Full Mobile Responsive
 
+import 'package:gmwf/pages/dispensary/widgets/allergy_strip.dart';
+import 'package:gmwf/pages/dispensary/widgets/family_strip.dart';
+import 'package:gmwf/pages/dispensary/widgets/family_fix_dialog.dart';
+import 'package:gmwf/services/patient_record_rules.dart';
+import 'package:gmwf/services/family_tree.dart';
 import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/utils/dispose_after_close.dart';
 import 'package:gmwf/services/branch_records.dart';
@@ -324,6 +329,19 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
     _nameController.text = LocalStorageService.resolveCanonicalPatientName(data);
     _cnicController.text = data['cnic'] ?? '';
     _guardianCnicController.text = data['guardianCnic'] ?? '';
+    // The CNIC is changed in one place only: Fix family.
+    final locked = cnicLockedInEdit({'patientId': _currentPatientId, ...data});
+    final shown = isAdult ? _cnicController : _guardianCnicController;
+    if (locked.isNotEmpty && shown.text.trim().isEmpty) shown.text = PatientRecordRules.dashedCnic(locked);
+    final changeCnic = ChangeCnicButton(onPressed: () async {
+      Navigator.of(context, rootNavigator: true).pop();
+      final sent = await showFamilyFixDialog(context,
+          cnic: locked,
+          branchId: (data['branchId'] ?? widget.branchId).toString(),
+          seed: [{'patientId': _currentPatientId, ...data}],
+          changeCnic: true);
+      if (sent && mounted) setState(() {});
+    });
     _phoneController.text = data['phone'] ?? '';
     _ageController.text = data['age']?.toString() ?? '';
     _selectedGender = data['gender'];
@@ -349,21 +367,27 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
                   _editField(t, _nameController, 'Full Name', Icons.person_outline_rounded,
                       validator: (v) => v?.isEmpty ?? true ? 'Required' : null),
                   _editField(t, _cnicController, 'CNIC (XXXXX-XXXXXXX-X)', Icons.credit_card_outlined,
+                      readOnly: isAdult && locked.isNotEmpty,
                       maxLen: 15, formatters: [CNICInputFormatter()], validator: (v) {
                         final r = RegExp(r'^\d{5}-\d{7}-\d{1}$');
+                        if (isAdult && locked.isNotEmpty) return null;
                         if (!isAdult && (v?.isEmpty ?? true)) return null;
                         if (v?.isEmpty ?? true) return 'Required';
                         if (!r.hasMatch(v!)) return 'Format: 12345-1234567-1';
                         return null;
                       }),
+                  if (isAdult && locked.isNotEmpty) changeCnic,
                   if (!isAdult)
                     _editField(t, _guardianCnicController, 'Guardian CNIC', Icons.credit_card_outlined,
+                        readOnly: locked.isNotEmpty,
                         maxLen: 15, formatters: [CNICInputFormatter()], validator: (v) {
                           final r = RegExp(r'^\d{5}-\d{7}-\d{1}$');
+                          if (locked.isNotEmpty) return null;
                           if (v?.isEmpty ?? true) return 'Required';
                           if (!r.hasMatch(v!)) return 'Format: 12345-1234567-1';
                           return null;
                         }),
+                  if (!isAdult && locked.isNotEmpty) changeCnic,
                   _editField(t, _phoneController, 'Phone (11 digits)', Icons.phone_outlined,
                       type: TextInputType.phone, maxLen: 11,
                       formatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(11)], validator: (v) {
@@ -1091,6 +1115,8 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
     final joined = _parseDate(data['createdAt']);
 
     return [
+      AllergyStrip(
+          token: {...data, 'patientId': _currentPatientId}, margin: const EdgeInsets.only(bottom: 12)),
       _card(
         t,
         'Patient Information',
@@ -1138,6 +1164,12 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
   }
 
   Widget _buildFamilySection(Map<String, dynamic> data, RoleThemeData t) {
+    // Both parents, the children of both, their allergies and illnesses (user, 2026-12-16).
+    final token = {...data, 'patientId': _currentPatientId};
+    if (FamilyTree.of(token) != null) {
+      return _card(t, 'Family', Icons.family_restroom_rounded, context.comfort.info,
+          [FamilyPanel(token: token, branchId: widget.branchId)]);
+    }
     final isAdult = data['isAdult'] == true;
     if (isAdult) {
       final cnic = data['cnic']?.toString();
@@ -1379,12 +1411,12 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
 
   Widget _editField(RoleThemeData t, TextEditingController ctrl, String label, IconData icon,
       {TextInputType? type, List<TextInputFormatter>? formatters, int? maxLen,
-        int maxLines = 1, String? Function(String?)? validator, ValueChanged<String>? onChanged}) {
+        int maxLines = 1, bool readOnly = false, String? Function(String?)? validator, ValueChanged<String>? onChanged}) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: TextFormField(
         controller: ctrl, keyboardType: type, inputFormatters: formatters,
-        maxLength: maxLen, maxLines: maxLines, onChanged: onChanged,
+        readOnly: readOnly, maxLength: maxLen, maxLines: maxLines, onChanged: onChanged,
         decoration: InputDecoration(
           labelText: label,
           prefixIcon: Icon(icon, size: 20),

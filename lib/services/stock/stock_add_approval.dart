@@ -4,14 +4,15 @@
 //
 //   • The switch is a branch desk setting (`stockAddNeedsApproval`, BranchDeskSettings):
 //     set in Branches management, it reaches the branch's desks through the LAN server and
-//     the cloud like dual tokens, so it works without a restart. Default OFF = stock goes
-//     straight onto the shelf, as before.
-//   • ON: a user who may NOT approve stock requests (ExpiryService.canApprove: everyone
-//     except Supervisor, Branch Manager, HQ level and a Doctor where the branch lets
-//     doctors approve) does not add stock. Update Stock and Add Medicine send ONE
-//     `add_stock` request with the lines instead. It travels like every stock request
+//     the cloud like dual tokens, so it works without a restart. Default: ON in Gujrat,
+//     OFF in every other branch (user, 2026-12-16).
+//   • ON: nobody adds stock alone, whatever the role. Update Stock and Add Medicine send
+//     ONE `add_stock` request with the lines instead. It travels like every stock request
 //     (saved on this PC, queued as save_inventory_edit_request, sent over the LAN as
 //     request_created) and is decided on the Requests screen (Med Inventory lists it).
+//   • OFF: the same lines go onto the shelf at once ([submit]). The record with the delivery
+//     details is kept too, already marked approved (`noApprovalNeeded`), so every report
+//     still says where the stock came from.
 //   • Approving adds each line as one stock movement whose id comes from the request id
 //     and the line number, so approving twice (or on two PCs) adds the stock once.
 //     Nothing is written to the shelf before that; rejecting changes nothing.
@@ -100,13 +101,38 @@ class StockAddApproval {
   static bool neededIn(String? branchId, {String? camp}) =>
       BranchDeskSettings.isStockAddApprovalNeeded(branchId ?? '', camp: StockPool.normalizeCamp(camp));
 
-  /// Whether THIS user's new stock in [branchId] / [camp] goes as a request: that place
-  /// asks for approval and the user is not one of the roles that approve stock requests.
-  ///
-  /// Stock audit plan D3 (user, 2026-12-11: "every addition"): EVERY addition, by any role,
-  /// goes as a request with its delivery details and waits for a second person. The branch
-  /// switch no longer turns this off; nobody approves their own request ([isOwnRequest]).
-  static bool mustAsk(String? branchId, {String? camp}) => true;
+  /// Whether new stock in [branchId] / [camp] goes as a request: where the branch switch is
+  /// on (Gujrat by default), for every role. Nobody approves their own request
+  /// ([isOwnRequest]).
+  static bool mustAsk(String? branchId, {String? camp}) => neededIn(branchId, camp: camp);
+
+  /// On the record of stock added without approval (the branch does not ask for it).
+  static const String noApprovalMark = 'noApprovalNeeded';
+
+  /// Adds new stock the way the place asks for it: a request where approval is needed, else
+  /// straight onto the shelf. `added` = it is on the shelf now.
+  static Future<({String id, bool added})> submit({
+    required StockPool pool,
+    required List<StockAddLine> lines,
+    String? branchId,
+    String? month,
+    String source = 'Update Stock',
+    StockDelivery? delivery,
+    String? deliveryPhoto,
+  }) async {
+    final direct = !mustAsk(pool.branch, camp: pool.camp);
+    final id = await sendRequest(
+      pool: pool,
+      lines: lines,
+      branchId: branchId,
+      month: month,
+      source: source,
+      delivery: delivery,
+      deliveryPhoto: deliveryPhoto,
+      direct: direct,
+    );
+    return (id: id, added: direct);
+  }
 
   /// True when [request] was sent by the signed-in user (they may not approve it).
   static bool isOwnRequest(Map request) {
@@ -212,20 +238,22 @@ class StockAddApproval {
   static String _fmt(num v) => v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(1);
 
   /// One plain line for the approver: what approving does.
-  static String summaryOf(List<Map<String, dynamic>> items) {
+  static String summaryOf(List<Map<String, dynamic>> items, {bool direct = false}) {
+    final tail = direct ? '' : ' Nothing is added until it is approved.';
     final total = items.fold<num>(0, (n, i) => n + ((i['quantity'] as num?) ?? 0));
     if (items.length == 1) {
       final i = items.first;
       final exp = _text(i['expiryDate']);
       return 'Adds ${_fmt(total)} of ${i['name']} to the shelf'
-          '${exp.isEmpty ? '' : ' (expiry ${ExpiryFormat.display(exp)})'}. Nothing is added until it is approved.';
+          '${exp.isEmpty ? '' : ' (expiry ${ExpiryFormat.display(exp)})'}.$tail';
     }
-    return 'Adds ${items.length} medicines (${_fmt(total)} units in all) to the shelf. '
-        'Nothing is added until it is approved.';
+    return 'Adds ${items.length} medicines (${_fmt(total)} units in all) to the shelf.$tail';
   }
 
   /// Sends ONE `add_stock` request for [lines] (lines with no quantity are left out).
-  /// Returns the request id. Nothing is added to the stock here.
+  /// Returns the request id. Nothing is added to the stock here, unless [direct] (a place
+  /// that needs no approval, see [submit]): then the stock is added first and the record is
+  /// kept already approved.
   static Future<String> sendRequest({
     required StockPool pool,
     required List<StockAddLine> lines,
@@ -236,6 +264,7 @@ class StockAddApproval {
     // Delivery details (required for every addition, stock audit plan part 2).
     StockDelivery? delivery,
     String? deliveryPhoto,
+    bool direct = false,
   }) async {
     final real = lines.where((l) => l.qty > 0 && l.name.trim().isNotEmpty && l.type.trim().isNotEmpty).toList();
     if (real.isEmpty) throw 'Enter a quantity first.';
@@ -273,7 +302,7 @@ class StockAddApproval {
           'Also brings back ${_fmt(_qtyOf(e['units']))} old units of ${l.name} from a deleted batch.',
     ];
     final summary = [
-      '${summaryOf(items)} Delivery: ${delivery.describe()}.',
+      '${summaryOf(items, direct: direct)} Delivery: ${delivery.describe()}.',
       ...back,
     ].join(' ');
     final reqMap = <String, dynamic>{
@@ -300,6 +329,19 @@ class StockAddApproval {
       'draftItems': items,
       'items': items,
     };
+    if (direct) {
+      final at = DateTime.now().toIso8601String();
+      reqMap.addAll({
+        noApprovalMark: true,
+        'status': 'approved',
+        'reviewedAt': at,
+        'approvedAt': at,
+        'reviewedBy': me.uid,
+        'reviewedByName': me.name,
+      });
+      // The shelf first: when a line cannot be added this throws and nothing is recorded.
+      await _apply(reqMap);
+    }
     if (deliveryPhoto != null && deliveryPhoto.isNotEmpty) {
       await StockDelivery.savePhoto(requestId, deliveryPhoto);
     }
@@ -321,6 +363,7 @@ class StockAddApproval {
     try {
       unawaited(SyncService().triggerUpload().catchError((Object _) {}));
     } catch (e, st) { logQuiet(e, st, 'stock_add_approval#1'); }
+    if (direct) return requestId; // nothing to decide: no notice, no "asked" line
     if (notifySupervisors) {
       try {
         unawaited(CloudMessagingService()
@@ -381,6 +424,13 @@ class StockAddApproval {
     if (isOwnRequest(request)) {
       throw 'You sent this stock request yourself. Another approver must approve it.';
     }
+    return _apply(request, approvedBy: approvedBy);
+  }
+
+  static Future<int> _apply(Map request, {String? approvedBy}) async {
+    final reqId = _text(request['requestId'] ?? request['id']);
+    final direct = request[noApprovalMark] == true;
+    final refText = direct ? 'stock added, no approval needed' : 'approved stock request';
     final info = request[mark];
     final month = info is Map ? _text(info['month']) : '';
     final items = _itemsOf(request);
@@ -478,10 +528,10 @@ class StockAddApproval {
       final opKey = 'stockreq-$reqId-$i';
       if (p.isNew) {
         await StockActions.addBatch(p.pool, p.id, p.details!,
-            initialQty: p.qty, ref: 'approved stock request (new batch) · $reqId', opKey: opKey, month: month.isEmpty ? null : month);
+            initialQty: p.qty, ref: '$refText (new batch) · $reqId', opKey: opKey, month: month.isEmpty ? null : month);
       } else {
         await StockActions.restock(p.pool, p.id, p.qty,
-            details: p.details, ref: 'approved stock request · $reqId', opKey: opKey, month: month.isEmpty ? null : month);
+            details: p.details, ref: '$refText · $reqId', opKey: opKey, month: month.isEmpty ? null : month);
       }
       // Old units of a deleted batch, only when the requester chose "bring back".
       final back = p.item[StockDeleteArchive.bringBackField];
@@ -507,12 +557,13 @@ class StockAddApproval {
         'branchId': _text(request['branchId']).isEmpty ? p.pool.branch : _text(request['branchId']),
         'dispensaryId': p.pool.camp ?? 'all',
         'campId': p.pool.camp ?? 'all',
-        'source': 'Approved stock request',
+        'source': direct ? 'Stock added' : 'Approved stock request',
         'performedBy': _text(request['requestedBy']),
         'performedByName': _text(request['requesterName'] ?? request['requestedByName']),
         'approvedByName': approvedBy ?? '',
-        'details': 'Added +${_fmt(p.qty)} of ${_text(p.item['name'])} — asked by '
-            '${_text(request['requesterName'] ?? request['requestedByName'])}, approved by ${approvedBy ?? '—'}',
+        'details': 'Added +${_fmt(p.qty)} of ${_text(p.item['name'])} — '
+            '${direct ? 'added' : 'asked'} by ${_text(request['requesterName'] ?? request['requestedByName'])}'
+            '${direct ? '' : ', approved by ${approvedBy ?? '—'}'}',
       });
     }
     return n;

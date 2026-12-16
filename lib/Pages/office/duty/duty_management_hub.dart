@@ -210,8 +210,9 @@ class _DutyManagementHubState extends State<DutyManagementHub> {
     return false;
   }
 
-  Future<void> _loadAll() async {
-    setState(() => _loading = true);
+  /// [quiet]: keeps the lists on screen while reading again.
+  Future<void> _loadAll({bool quiet = false}) async {
+    if (!quiet) setState(() => _loading = true);
     await DutyStorageService.ensureInitialized();
 
     // Staff without a manager role only see My tasks.
@@ -273,12 +274,14 @@ class _DutyManagementHubState extends State<DutyManagementHub> {
     final remainingDays =
         DateTime(_year, 12, 31).difference(now).inDays.clamp(0, 365);
 
+    // One pass over the sheets for everybody (it was one pass per employee).
+    final yearSheets = await DutyStorageService.getSheetsOfYearByEmployee(_year);
     _summaries.clear();
     _increments.clear();
     for (final emp in allEmps) {
       final empId = (emp['id'] ?? emp['localId'] ?? '').toString();
       if (empId.isEmpty) continue;
-      final sheets = await DutyStorageService.getSheetsForEmployeeYear(empId, _year);
+      final sheets = yearSheets[empId] ?? const <DailyDutySheet>[];
       final salary = (emp['currentSalary'] as num?)?.toDouble() ?? 0.0;
       final summary = DutyRules.evaluateYearPerformance(
         sheets: sheets,
@@ -662,6 +665,21 @@ class _DutyManagementHubState extends State<DutyManagementHub> {
 
   // ── 1. Approvals Inbox ─────────────────────────────────────────────────────
 
+  /// After a decision: the sheet changes on screen at once, then the figures are read again
+  /// behind it (the whole screen went back to "Loading tasks…" after every click).
+  Future<void> _afterReview(List<DailyDutySheet> updated) async {
+    if (!mounted) return;
+    final byId = {for (final s in updated) s.id: s};
+    setState(() {
+      _pendingSheets = [
+        for (final s in _pendingSheets)
+          if ((byId[s.id] ?? s).hasPendingApprovals) byId[s.id] ?? s,
+      ];
+    });
+    _rev.value++;
+    await _loadAll(quiet: true);
+  }
+
   Future<void> _approveClaimed(DailyDutySheet sheet) async {
     var updated = sheet;
     for (final task in sheet.tasks) {
@@ -679,7 +697,7 @@ class _DutyManagementHubState extends State<DutyManagementHub> {
       }
     }
     await DutyStorageService.saveDailySheet(updated);
-    await _loadAll();
+    await _afterReview([updated]);
   }
 
   Future<void> _approveTask(DailyDutySheet sheet, DutyTaskClaim task) async {
@@ -691,7 +709,7 @@ class _DutyManagementHubState extends State<DutyManagementHub> {
       actorRole: widget.userRole,
     );
     await DutyStorageService.saveDailySheet(updated);
-    await _loadAll();
+    await _afterReview([updated]);
   }
 
   Future<void> _rejectTask(DailyDutySheet sheet, DutyTaskClaim task) async {
@@ -704,7 +722,7 @@ class _DutyManagementHubState extends State<DutyManagementHub> {
       reason: 'Rejected by supervisor',
     );
     await DutyStorageService.saveDailySheet(updated);
-    await _loadAll();
+    await _afterReview([updated]);
   }
 
   /// "Reject all" (user, 2026-12-08): every task still waiting from this
@@ -725,15 +743,15 @@ class _DutyManagementHubState extends State<DutyManagementHub> {
       danger: true,
     );
     if (ok != true) return;
-    for (final s in sheets) {
-      await DutyStorageService.saveDailySheet(DutyRules.rejectAllPending(
-        sheet: s,
-        actorId: widget.userId,
-        actorRole: widget.userRole,
-      ));
+    final rejected = [
+      for (final s in sheets)
+        DutyRules.rejectAllPending(sheet: s, actorId: widget.userId, actorRole: widget.userRole),
+    ];
+    for (final s in rejected) {
+      await DutyStorageService.saveDailySheet(s);
     }
     toast.AppToast.fromSnackBar(SnackBar(content: Text('Rejected $count ${count == 1 ? 'task' : 'tasks'} of $name.')));
-    await _loadAll();
+    await _afterReview(rejected);
   }
 
   String _empNameOf(String employeeId) {

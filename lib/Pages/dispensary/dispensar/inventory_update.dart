@@ -1,5 +1,8 @@
 // lib/pages/dispensary/dispensar/inventory_update.dart
 
+import 'package:gmwf/utils/debounced_box_listenable.dart';
+import 'package:gmwf/services/stock/stock_open_requests.dart';
+import 'package:gmwf/pages/dispensary/widgets/stock_open_requests_view.dart';
 import 'package:gmwf/widgets/gmwf_loading.dart';
 import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/branch_lock.dart';
@@ -401,6 +404,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
     // "Dispenser sees medicine names" switched at HQ: names / barcodes change at once.
     BranchDeskSettings.revision.addListener(_onDeskSettingsChanged);
     CampSessionService.activeCampNotifier.addListener(_onActiveCampChanged);
+    _watchRequests();
     _loadAllMedicines();
   }
 
@@ -421,6 +425,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
     _regNameCtrl.removeListener(_onRegNameChanged);
     ProformaBranchAccess.revision.removeListener(_onProformaAccessChanged);
     BranchDeskSettings.revision.removeListener(_onDeskSettingsChanged);
+    _requestsWatch?.removeListener(_onRequestsChanged);
     _tabCtrl.dispose();
     _fadeCtrl.dispose();
     _searchCtrl.dispose();
@@ -979,6 +984,47 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
     if (mounted) _loadAllMedicines();
   }
 
+  // ── Already requested (user, 2026-12-16) ──────────────────────────────────
+  /// Every stock request still waiting for the places shown, and the rows they belong to.
+  List<StockOpenRequest> _waiting = const [];
+  final Map<Map, List<StockOpenRequest>> _waitingByRow = Map.identity();
+  DebouncedBoxListenable? _requestsWatch;
+
+  void _readWaiting() {
+    _waitingByRow.clear();
+    _waiting = StockOpenRequests.waiting(_viewPools());
+  }
+
+  List<StockOpenRequest> _requestedFor(Map<String, dynamic> med) => _waiting.isEmpty
+      ? const []
+      : (_waitingByRow[med] ??= StockOpenRequests.forMedicine(_waiting, med));
+
+  /// A request was sent or decided (here or on another desk): the tags follow at once.
+  void _onRequestsChanged() {
+    if (mounted) setState(_readWaiting);
+  }
+
+  void _watchRequests() {
+    if (!Hive.isBoxOpen(StockOpenRequests.boxName)) return;
+    _requestsWatch = DebouncedBoxListenable.shared(Hive.box(StockOpenRequests.boxName))..addListener(_onRequestsChanged);
+  }
+
+  void _showRequested(Map<String, dynamic> med) =>
+      showStockRequestsWaiting(context, requests: _requestedFor(med), title: 'Already requested: ${_shownName(med)}');
+
+  void _showAllRequested() => showStockRequestsWaiting(
+        context,
+        requests: _waiting,
+        title: 'Already requested',
+        nameOf: (r) {
+          // The row on this screen knows the barcode, so hidden names stay hidden.
+          for (final m in _allConsolidatedMeds) {
+            if (_requestedFor(m).contains(r)) return _shownName(m);
+          }
+          return _shownName(r.item);
+        },
+      );
+
   // ── Load all medicines on start (Hive-first for instant offline updates) ───
   Future<void> _loadAllMedicines() async {
     setState(() => _isSearching = true);
@@ -1035,6 +1081,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
       if (mounted) {
         setState(() {
           _allConsolidatedMeds = allSorted;
+          _readWaiting();
           _searchResults = _filterConsolidatedMedicines(allSorted);
           _isSearching = false;
           _hasSearched = true;
@@ -1947,6 +1994,22 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
       ),
     );
 
+    final requestedBtn = OutlinedButton.icon(
+      key: const ValueKey('stock-requested-all'),
+      onPressed: _showAllRequested,
+      icon: const Icon(Icons.hourglass_top_rounded, size: 15),
+      label: Text('Requested (${_waiting.length})'),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: c.warning,
+        backgroundColor: c.warningBg,
+        side: BorderSide(color: c.warning.withValues(alpha: 0.4)),
+        minimumSize: const Size(0, 38),
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+      ),
+    );
+
     final typePillsRow = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -2001,7 +2064,10 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
                 const SizedBox(height: 8),
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
-                  child: statusFilterBar,
+                  child: Row(children: [
+                    statusFilterBar,
+                    if (_waiting.isNotEmpty) ...[const SizedBox(width: 8), requestedBtn],
+                  ]),
                 ),
                 const SizedBox(height: 8),
                 SingleChildScrollView(
@@ -2014,6 +2080,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
                     Expanded(child: searchField),
                     const SizedBox(width: 10),
                     statusFilterBar,
+                    if (_waiting.isNotEmpty) ...[const SizedBox(width: 8), requestedBtn],
                     const SizedBox(width: 8),
                     refreshBtn,
                   ],
@@ -2641,6 +2708,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
     }
 
     final typeColor = _typeColor(type);
+    final requested = _requestedFor(med);
 
     return _StructuredMedicineRowCard(
       onTap: () => _showAddStockDialog(med),
@@ -2677,6 +2745,8 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
                               crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
                                 _buildUniformBarcodeBadge(MasterProformaService.displayBarcode(barcode, (med['type'] ?? '').toString()), c),
+                                if (requested.isNotEmpty)
+                                  StockRequestedTag(requests: requested, onTap: () => _showRequested(med)),
                                 if (_hasMultiCamps && campTag.isNotEmpty) ...[
                                   Container(
                                     constraints: const BoxConstraints(maxWidth: 140),
@@ -2794,6 +2864,8 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
                             crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
                               _buildUniformBarcodeBadge(MasterProformaService.displayBarcode(barcode, (med['type'] ?? '').toString()), c),
+                              if (requested.isNotEmpty)
+                                StockRequestedTag(requests: requested, onTap: () => _showRequested(med)),
                               if (_hasMultiCamps && campTag.isNotEmpty)
                                 Container(
                                   height: 21,
@@ -3014,6 +3086,9 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
       batches: batches,
       initialMode: mode,
       initialBatchId: clicked,
+      alreadyRequested: _requestedFor(med),
+      needsApproval: StockAddApproval.mustAsk(pool.branch, camp: pool.camp),
+      removeNeedsApproval: _editNeedsApproval,
       countNeedsApproval: _editNeedsApproval,
     );
     if (r == null || !mounted) return;
@@ -3085,7 +3160,6 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
     expiryDateStr = ExpiryFormat.storedOrAsWritten(expiryDateStr);
 
     try {
-      final userInfo = await _getUserInfo();
 
       final pool = _poolFor(med, targetCamp);
       if (pool == null) {
@@ -3105,10 +3179,10 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
       );
       if (!goAhead) return;
 
-      // Branch setting "New stock needs approval" (user, 2026-12-09): for a user who
-      // cannot approve, the stock goes as ONE request. Nothing is added to the shelf until
-      // an approver says yes on the Requests screen.
-      if (StockAddApproval.mustAsk(_effectiveBranchId, camp: pool.camp)) {
+      // Where the branch asks for approval (Gujrat) the stock goes as ONE request and nothing
+      // is added until someone else says yes; everywhere else it goes onto the shelf now
+      // (user, 2026-12-16). Same lines, same delivery details, both ways.
+      {
         final picked = (!isNewBatch && selectedExistingBatch != null) ? selectedExistingBatch : null;
         final pickedId =
             picked == null ? '' : (picked['medicineId'] ?? picked['id'] ?? picked['_docId'] ?? '').toString();
@@ -3125,7 +3199,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
         final deletedAnswer = await DeletedStockPrompt.ask(context, pool,
             [StockAddLine(name: medName, type: medType, dose: medDose, qty: qty.toDouble())]);
         if (deletedAnswer == null) return;
-        await StockAddApproval.sendRequest(
+        final sent = await StockAddApproval.submit(
           pool: pool,
           branchId: _effectiveBranchId,
           month: _bookMonth,
@@ -3154,170 +3228,12 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
             ),
           ],
         );
-        _snack('Sent for approval: +$qty ${_shownName(med)} at $campLabel. It is added to stock once approved.');
-        return;
-      }
-
-      // ── Option A: Restock to Existing Batch ────────────────────────────────
-      if (!isNewBatch && selectedExistingBatch != null) {
-        final medId = (selectedExistingBatch['medicineId'] ?? selectedExistingBatch['id'] ?? selectedExistingBatch['_docId'])?.toString() ?? '';
-        if (medId.isEmpty) {
-          _snack('Invalid batch ID', err: true);
-          return;
-        }
-        await StockActions.restock(pool, medId, qty.toDouble(), ref: 'add stock', month: _bookMonth);
-
-        final logData = {
-          'action': 'add_stock',
-          'medicineName': medName,
-          'medicineFormula': medFormula,
-          'medicineType': medType,
-          'medicineDose': medDose,
-          'medicineId': medId,
-          'quantityAdded': qty,
-          'expiryDate': selectedExistingBatch['expiryDate'] ?? expiryDateStr,
-          'isNewBatch': false,
-          'branchId': _effectiveBranchId,
-          'dispensaryId': targetCamp,
-          'campId': targetCamp,
-          'campName': campLabel,
-          'performedBy': userInfo['uid'],
-          'performedByName': userInfo['username'],
-          'timestamp': DateTime.now().toIso8601String(),
-          'createdAt': DateTime.now().toIso8601String(),
-          'details': 'Restocked +$qty units to $medName (Exp: ${selectedExistingBatch['expiryDate'] ?? expiryDateStr}) at $campLabel',
-        };
-        await LocalStorageService.saveLocalInventoryLog(logData);
-        await _uploadInventoryLog(logData);
-
-        _snack('+$qty added to ${_shownName(med)} (Exp: ${_formatExpiryDisplay(selectedExistingBatch['expiryDate'] ?? expiryDateStr)}) at $campLabel!');
+        _snack(sent.added
+            ? '+$qty ${_shownName(med)} added at $campLabel.'
+            : 'Sent for approval: +$qty ${_shownName(med)} at $campLabel. It is added to stock once approved.');
         _loadAllMedicines();
-        return;
       }
 
-      // ── Option B: New Expiry Date ──────────────────────────────────────────
-      // Check if an existing batch with the exact same expiry date already exists in this camp
-      final existingBatches = _getExistingBatchesForMed(med, targetCamp);
-      // The same rule as Add Medicine: the batch of the same expiry MONTH (however its expiry
-      // is written), else a batch that has no expiry yet (it then gets this one).
-      Map<String, dynamic>? matchExisting = ExpiryFormat.parseMonth(expiryDateStr) == null
-          ? null
-          : ExpiryFormat.batchToJoin(existingBatches, expiryDateStr);
-
-      if (matchExisting != null) {
-        final medId = (matchExisting['medicineId'] ?? matchExisting['id'] ?? matchExisting['_docId'])?.toString() ?? '';
-        final hadNoExpiry = ExpiryFormat.parseMonth(matchExisting['expiryDate']) == null;
-        await StockActions.restock(pool, medId, qty.toDouble(),
-            details: hadNoExpiry ? {'expiryDate': expiryDateStr} : null,
-            ref: 'add stock', month: _bookMonth);
-        if (hadNoExpiry) matchExisting = {...matchExisting, 'expiryDate': expiryDateStr};
-
-        final logData = {
-          'action': 'add_stock',
-          'medicineName': medName,
-          'medicineFormula': medFormula,
-          'medicineType': medType,
-          'medicineDose': medDose,
-          'medicineId': medId,
-          'quantityAdded': qty,
-          'expiryDate': matchExisting['expiryDate'] ?? expiryDateStr,
-          'isNewBatch': false,
-          'branchId': _effectiveBranchId,
-          'dispensaryId': targetCamp,
-          'campId': targetCamp,
-          'campName': campLabel,
-          'performedBy': userInfo['uid'],
-          'performedByName': userInfo['username'],
-          'timestamp': DateTime.now().toIso8601String(),
-          'createdAt': DateTime.now().toIso8601String(),
-          'details': 'Restocked +$qty units of $medName into existing batch (Exp: ${matchExisting['expiryDate']}) at $campLabel',
-        };
-        await LocalStorageService.saveLocalInventoryLog(logData);
-        await _uploadInventoryLog(logData);
-
-        _snack('+$qty added to existing batch of ${_shownName(med)} (Exp: ${_formatExpiryDisplay(matchExisting['expiryDate'])}) at $campLabel!');
-        _loadAllMedicines();
-        return;
-      }
-
-      // Create brand new batch in the pool
-      final newDocId = RequestUtils.generateDocId(
-        medName,
-        medType,
-        medDose,
-        expiryDateStr,
-        campId: targetCamp,
-      );
-
-      final barcode = (med['barcode'] ?? med['rollNo'] ?? '').toString();
-      final itemCode = (med['itemCode'] ?? med['code'] ?? '').toString();
-      final packBarcode = (med['packBarcode'] ?? '').toString();
-      final price = med['price'] is num
-          ? (med['price'] as num).toDouble()
-          : (double.tryParse(med['price']?.toString() ?? '') ?? 0.0);
-
-      final stockData = {
-        'docId': newDocId,
-        'id': newDocId,
-        'medicineId': newDocId,
-        if (itemCode.isNotEmpty) 'code': itemCode,
-        if (itemCode.isNotEmpty) 'itemCode': itemCode,
-        if (barcode.isNotEmpty) 'barcode': barcode,
-        if (barcode.isNotEmpty) 'rollNo': barcode,
-        if (packBarcode.isNotEmpty) 'packBarcode': packBarcode,
-        'name': medName,
-        'formula': medFormula,
-        'type': medType,
-        'dose': medDose,
-        'price': price,
-        'expiryDate': expiryDateStr,
-        'isCustomized': med['isCustomized'] == true,
-        'branchId': _effectiveBranchId,
-        'dispensaryId': targetCamp,
-        'campId': targetCamp,
-        'addedBy': userInfo['username'] ?? '',
-        'performedByName': userInfo['username'] ?? '',
-        'performedByUid': userInfo['uid'] ?? '',
-        'createdAt': DateTime.now().toIso8601String(),
-        'lastUpdated': DateTime.now().toIso8601String(),
-      };
-
-      await StockActions.addBatch(
-        pool,
-        newDocId,
-        stockData,
-        initialQty: qty.toDouble(),
-        ref: 'add stock (new expiry)',
-        month: _bookMonth,
-        opKey: 'add_stock_${DateTime.now().microsecondsSinceEpoch}',
-      );
-
-      final logData = {
-        'action': 'add_stock',
-        'medicineName': medName,
-        'medicineFormula': medFormula,
-        'medicineType': medType,
-        'medicineDose': medDose,
-        'medicineId': newDocId,
-        'docId': newDocId,
-        'quantityAdded': qty,
-        'expiryDate': expiryDateStr,
-        'isNewBatch': true,
-        'branchId': _effectiveBranchId,
-        'dispensaryId': targetCamp,
-        'campId': targetCamp,
-        'campName': campLabel,
-        'performedBy': userInfo['uid'],
-        'performedByName': userInfo['username'],
-        'timestamp': DateTime.now().toIso8601String(),
-        'createdAt': DateTime.now().toIso8601String(),
-        'details': 'Created new batch & added +$qty units of $medName (New Exp: $expiryDateStr) at $campLabel',
-      };
-      await LocalStorageService.saveLocalInventoryLog(logData);
-      await _uploadInventoryLog(logData);
-
-      _snack('+$qty added to ${_shownName(med)} with new expiry (${_formatExpiryDisplay(expiryDateStr)}) at $campLabel!');
-      _loadAllMedicines();
     } catch (e) {
       _snack('Error updating stock: $e', err: true);
     }

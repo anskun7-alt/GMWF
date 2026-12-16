@@ -158,6 +158,8 @@ class StockSync {
 
   static void stop() {
     _uploadTimer?.cancel();
+    _quickTimer?.cancel();
+    _quickItems.clear();
     _hourly?.cancel();
     _weekly?.cancel();
     _auto?.cancel();
@@ -181,6 +183,42 @@ class StockSync {
     if (moves.isEmpty) return;
     sendMoves(moves);
     if (uploadsToCloud) _scheduleUpload(isServer ? uploadDelayServer : uploadDelayStandalone);
+    _scheduleQuickUpload(moves);
+  }
+
+  static final Set<String> _quickItems = <String>{};
+  static Timer? _quickTimer;
+
+  /// Batches that go up at once: everything except patients' medicines (approved stock, edits,
+  /// counts, removals — few, and people are waiting to see them). They used to wait 90 seconds,
+  /// or 10 minutes on the LAN server, with the dispensing (2026-12-16).
+  @visibleForTesting
+  static Set<String> quickItemsOf(Iterable<StockMovement> moves) =>
+      {for (final m in moves) if (m.kind != StockMoveKind.dispense && !m.inCloud) m.itemKey};
+
+  static void _scheduleQuickUpload(Iterable<StockMovement> moves) {
+    if (!uploadsToCloud) return;
+    _quickItems.addAll(quickItemsOf(moves));
+    if (_quickItems.isEmpty || _quickTimer?.isActive == true) return;
+    _quickTimer = Timer(const Duration(seconds: 2), () => unawaited(_quickUpload()));
+  }
+
+  static Future<void> _quickUpload() async {
+    if (_quickItems.isEmpty || !uploadsToCloud) return;
+    // Daily limit used up: the normal upload sends them after the reset.
+    if (QuotaService.isPausedForDailyReset) {
+      _quickItems.clear();
+      return;
+    }
+    if (StockCloud.isUploading) {
+      _quickTimer = Timer(const Duration(seconds: 2), () => unawaited(_quickUpload()));
+      return;
+    }
+    final items = Set<String>.from(_quickItems);
+    _quickItems.clear();
+    try {
+      await StockCloud.uploadPending(onlyItems: items);
+    } catch (e, st) { logQuiet(e, st, 'stock_sync#quick'); }
   }
 
   /// Sends movements over the LAN (queued in the outbox while the link is down).
@@ -314,7 +352,10 @@ class StockSync {
         }
         if (allowed.isEmpty) return true;
         final applied = await StockLedger.applyRemote(allowed);
-        if (isServer && applied.any((m) => !m.inCloud)) _scheduleUpload(uploadDelayServer);
+        if (isServer && applied.any((m) => !m.inCloud)) {
+          _scheduleUpload(uploadDelayServer);
+          _scheduleQuickUpload(applied);
+        }
         return true;
       case evSnapshot:
         if (isServer) return true; // the server's own figures come from the cloud

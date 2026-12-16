@@ -12,6 +12,7 @@
 
 import 'package:gmwf/pages/dispensary/widgets/family_fix_dialog.dart';
 import 'package:gmwf/services/family_fix.dart';
+import 'package:gmwf/services/patient_record_rules.dart';
 import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/branch_directory.dart';
 import 'package:gmwf/services/branch_scope.dart';
@@ -38,6 +39,9 @@ import '../services/local_storage_service.dart';
 import '../services/family_name_rules.dart';
 import '../services/patient_insights.dart';
 import 'patients/patient_panel_sections.dart';
+import 'dispensary/widgets/allergy_strip.dart';
+import 'package:gmwf/services/family_spouse.dart';
+import 'package:gmwf/services/patient_allergies.dart';
 import 'patients/patient_manage_dialogs.dart';
 import '../services/offline_auth_service.dart';
 import '../services/auth_service.dart';
@@ -2977,6 +2981,11 @@ class _UsersScreenState extends State<UsersScreen>
 
         final filtered = allLocal.where((p) {
           if (hiddenStatuses.isNotEmpty && hiddenStatuses.contains(_patientStatusKey(p))) return false;
+          if (_healthFilter != null &&
+              PatientAllergies.of(p, kind: _healthFilter == 'illness' ? HealthKind.illness : HealthKind.allergy)
+                  .isEmpty) {
+            return false;
+          }
           final pf = _problemFilter ?? '';
           if (pf == 'any' && insights.problemsOf(p).isEmpty) return false;
           if (pf.isNotEmpty && pf != 'any' && !insights.has(p, pf)) return false;
@@ -3081,6 +3090,13 @@ class _UsersScreenState extends State<UsersScreen>
               width: 120,
               options: const {'': 'All', 'child': '0–18', 'adult': '19–60', 'senior': '61+'},
               onChanged: (v) => setState(() => _ageFilter = v.isEmpty ? null : v),
+            ),
+            OfficeErpFilter<String>(
+              label: 'Allergy / illness',
+              value: _healthFilter ?? '',
+              width: 190,
+              options: const {'': 'All', 'allergy': 'Has an allergy', 'illness': 'Has a long-term illness'},
+              onChanged: (v) => setState(() => _healthFilter = v.isEmpty ? null : v),
             ),
             OfficeErpFilter<String>(
               label: 'Record health',
@@ -3242,6 +3258,24 @@ class _UsersScreenState extends State<UsersScreen>
                 hideBelow: 1250,
                 sortValue: (p) => insights.familyOf(p)?.size ?? 0,
                 cell: (p) => OfficeErpCell.mono(context, '${insights.familyOf(p)?.size ?? ''}'),
+              ),
+              OfficeErpColumn(
+                label: 'Allergy / illness',
+                flex: 2,
+                hideBelow: 1300,
+                sortValue: (p) => PatientAllergies.of(p).length * 100 +
+                    PatientAllergies.of(p, kind: HealthKind.illness).length,
+                cell: (p) {
+                  final allergies = PatientAllergies.of(p).map((a) => a.name).join(', ');
+                  final all = [
+                    if (allergies.isNotEmpty) allergies,
+                    for (final a in PatientAllergies.of(p, kind: HealthKind.illness)) a.name,
+                  ].join(', ');
+                  return Text(all,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GText.caption(allergies.isEmpty ? c.textPrimary : c.danger));
+                },
               ),
               OfficeErpColumn(
                 label: 'Check',
@@ -3472,6 +3506,8 @@ class _UsersScreenState extends State<UsersScreen>
         ],
       ],
       children: [
+        // Allergies and long-term illnesses, as on the doctor's screen (user, 2026-12-16).
+        AllergyStrip(token: {...p, 'patientId': _patientIdOf(p)}),
         PatientProblemsSection(problems: problems),
         PatientVisitsSection(
           key: ValueKey('visits_${_patientIdOf(p)}'),
@@ -3533,6 +3569,9 @@ class _UsersScreenState extends State<UsersScreen>
   /// Problems filter ('' / null = all patients; else a PatientProblem key, or 'any').
   String? _problemFilter;
 
+  /// '' / null = all; 'allergy' / 'illness' = only patients with one written down.
+  String? _healthFilter;
+
   static const Map<String, String> _patientCategories = {'zakat': 'Zakat', 'non-zakat': 'Non-Zakat', 'gmwf': 'GMWF'};
 
   String _patientIdOf(Map<String, dynamic> p) => (p['patientId'] ?? p['id'] ?? _patientKey(p)).toString();
@@ -3556,6 +3595,10 @@ class _UsersScreenState extends State<UsersScreen>
     final phoneC = TextEditingController(text: isNew ? _clean(newChildOf['phone']) : _clean(p['phone']));
     final cnicC = TextEditingController(text: isNew ? '' : _clean(p['cnic']));
     final gCnicC = TextEditingController(text: isNew ? _clean(newChildOf['cnic']) : _clean(p['guardianCnic']));
+    // The CNIC is changed in one place only: Fix family.
+    final locked = isNew ? '' : cnicLockedInEdit(p);
+    final shown = isChild ? gCnicC : cnicC;
+    if (locked.isNotEmpty && shown.text.trim().isEmpty) shown.text = PatientRecordRules.dashedCnic(locked);
     String gender = (isNew ? '' : (p['gender'] ?? '').toString());
     String blood = isNew ? '' : _patientBlood(p);
     String category = _patientStatusKey(isNew ? newChildOf : p);
@@ -3590,9 +3633,19 @@ class _UsersScreenState extends State<UsersScreen>
                 Expanded(child: TextField(controller: phoneC, keyboardType: TextInputType.phone, decoration: dec('Phone', GIcons.phone))),
               ]),
               const SizedBox(height: Gsp.sp3),
-              if (!isChild) TextField(controller: cnicC, decoration: dec('CNIC', GIcons.fingerprint)),
+              if (!isChild) TextField(controller: cnicC, readOnly: locked.isNotEmpty, decoration: dec('CNIC', GIcons.fingerprint)),
               if (isChild)
-                TextField(controller: gCnicC, enabled: !isNew, decoration: dec('Guardian CNIC (changing it moves the child to that family)', GIcons.guardian)),
+                TextField(controller: gCnicC, enabled: !isNew, readOnly: locked.isNotEmpty, decoration: dec('Guardian CNIC', GIcons.guardian)),
+              if (locked.isNotEmpty)
+                ChangeCnicButton(onPressed: () async {
+                  Navigator.pop(ctx, false);
+                  final sent = await showFamilyFixDialog(context,
+                      cnic: locked,
+                      branchId: (p['branchId'] ?? branchId).toString(),
+                      seed: [Map<String, dynamic>.from(p)],
+                      changeCnic: true);
+                  if (sent && mounted) setState(() {});
+                }),
               const SizedBox(height: Gsp.sp3),
               Text('Gender', style: GText.caption(ctx.comfort.textMuted)),
               const SizedBox(height: Gsp.sp1),
@@ -3821,7 +3874,9 @@ class _UsersScreenState extends State<UsersScreen>
   Widget _buildPatientFamilies(List<Map<String, dynamic>> list, String branchId, RoleThemeData t,
       {required ValueChanged<Map<String, dynamic>> onOpen}) {
     final c = context.comfort;
-    final cnicToGuardian = <String, Map<String, dynamic>>{};
+    // A husband and wife are one family with the children of both (user, 2026-12-16): both CNICs
+    // go under the smaller one; the father is listed first.
+    final guardians = <String, List<Map<String, dynamic>>>{};
     final families = <String, List<Map<String, dynamic>>>{};
     final adultsWithoutChildren = <Map<String, dynamic>>[];
 
@@ -3832,11 +3887,11 @@ class _UsersScreenState extends State<UsersScreen>
     String digits(Object? v) => (v ?? '').toString().replaceAll(RegExp(r'\D'), '');
     String familyOf(Map<String, dynamic> d) {
       final g = digits(d['guardianCnic']);
-      if (g.length == 13) return g;
+      if (g.length == 13) return FamilySpouse.rootOf(g);
       final pid = (d['patientId'] ?? d['id'] ?? '').toString();
       if (pid.contains('_child_')) {
         final fromId = digits(pid.split('_child_').first);
-        if (fromId.length == 13) return fromId;
+        if (fromId.length == 13) return FamilySpouse.rootOf(fromId);
       }
       return '';
     }
@@ -3844,22 +3899,30 @@ class _UsersScreenState extends State<UsersScreen>
     for (final data in list) {
       if (!LocalStorageService.isChildPatientRecord(data)) {
         final cnic = digits(data['cnic'] ?? data['patientCnic']);
-        if (cnic.length == 13) cnicToGuardian.putIfAbsent(cnic, () => data);
+        if (cnic.length == 13) {
+          final held = guardians[FamilySpouse.rootOf(cnic)] ??= [];
+          // One holder per CNIC, as before.
+          if (!held.any((g) => digits(g['cnic'] ?? g['patientCnic']) == cnic)) held.add(data);
+        }
         adultsWithoutChildren.add(data);
       } else {
         final family = familyOf(data);
         families.putIfAbsent(family, () => []).add(data);
       }
     }
-    for (final gc in families.keys) {
-      adultsWithoutChildren.removeWhere((a) => digits(a['cnic'] ?? a['patientCnic']) == gc);
+    for (final held in guardians.values) {
+      held.sort((a, b) => FamilySpouse.genderKey(b['gender']).compareTo(FamilySpouse.genderKey(a['gender'])));
     }
+    adultsWithoutChildren.removeWhere((a) {
+      final d = digits(a['cnic'] ?? a['patientCnic']);
+      return d.length == 13 && families.containsKey(FamilySpouse.rootOf(d));
+    });
 
     // The family's heading: the adult's name; with no adult record on this PC, the
     // guardian name the children carry; else plainly that the adult is not here.
     String familyTitle(String key, List<Map<String, dynamic>> kids) {
-      final g = cnicToGuardian[key];
-      if (g != null) return _patientName(g);
+      final g = guardians[key] ?? const [];
+      if (g.isNotEmpty) return g.map(_patientName).join(' & ');
       for (final k in kids) {
         final n = (k['guardianName'] ?? '').toString().trim();
         if (LocalStorageService.isValidPatientNameValue(n)) return '$n (adult not on this PC)';
@@ -4005,9 +4068,10 @@ class _UsersScreenState extends State<UsersScreen>
           icon: GIcons.guardian,
           title: familyTitle(entry.key, entry.value),
           subtitle: '${entry.value.length} child${entry.value.length != 1 ? 'ren' : ''}',
-          members: [?cnicToGuardian[entry.key], ...entry.value],
+          members: [...?guardians[entry.key], ...entry.value],
           rows: [
-            if (cnicToGuardian[entry.key] != null) memberRow(cnicToGuardian[entry.key]!, GIcons.profile, isGuardian: true),
+            for (final g in guardians[entry.key] ?? const <Map<String, dynamic>>[])
+              memberRow(g, GIcons.profile, isGuardian: true),
             for (final ch in entry.value) memberRow(ch, GIcons.patient),
           ],
         );

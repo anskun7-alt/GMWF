@@ -60,7 +60,7 @@ class UpdateDownloadResult {
 
 class AutoUpdateService {
   /// Default fallback version of the GMWF application if PackageInfo is unavailable.
-  static const String fallbackVersion = '1.6.7.6';
+  static const String fallbackVersion = '1.6.8';
 
   /// Dynamically retrieves current installed application version (from pubspec.yaml via PackageInfo).
   /// Falls back to [fallbackVersion] if not yet resolved.
@@ -89,7 +89,10 @@ class AutoUpdateService {
   /// no patch ("1.6.7"): Android gives build 1 when pubspec has none.
   static String withPatch(String version, String buildNumber) {
     final v = version.trim();
-    final b = int.tryParse(buildNumber.trim()) ?? 0;
+    var b = int.tryParse(buildNumber.trim()) ?? 0;
+    // Android's own number holds the whole version (1.6.8+2 = 1060802, see build.gradle.kts):
+    // the patch is its last two digits.
+    if (b >= 1000000) b %= 100;
     if (v.isEmpty || b <= 1) return v;
     return '$v.$b';
   }

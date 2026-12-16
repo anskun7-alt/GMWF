@@ -7,6 +7,7 @@ import 'package:hive_flutter/hive_flutter.dart';
 import 'package:intl/intl.dart';
 import 'local_storage_service.dart';
 import 'dispensary_archive.dart';
+import 'serial_branch.dart';
 
 class SingleRecord {
   final int count;
@@ -32,7 +33,8 @@ class SingleRecord {
     return SingleRecord(
       count: (map['count'] as num?)?.toInt() ?? 0,
       dateKey: (map['dateKey'] ?? '').toString(),
-      dateFormatted: (map['dateFormatted'] ?? '').toString(),
+      // Saved on the day itself as "05-Dec-2026 (Today)"; a later day must not say so.
+      dateFormatted: (map['dateFormatted'] ?? '').toString().replaceAll(' (Today)', ''),
       isToday: isToday,
     );
   }
@@ -211,6 +213,25 @@ class BranchRecordService {
         }
       }
     } catch (e, st) { logQuiet(e, st, 'branch_record_service#4'); }
+
+    // 3-1. 2-16 December 2026: other branches' tokens were filed under this one and made a
+    //      false record (Gujrat "67" on 5 Dec). A peak of those days is counted again once.
+    try {
+      if (storedPeak != null && RegExp(r'^(0[2-9]|1[0-6])1226$').hasMatch(storedPeak.dateKey) &&
+          Hive.isBoxOpen(LocalStorageService.branchCacheBox) &&
+          Hive.isBoxOpen(LocalStorageService.entriesBox)) {
+        final bBox = Hive.box(LocalStorageService.branchCacheBox);
+        final flag = 'peak_heal_v3|$peakStorageKey';
+        if (bBox.get(flag) != true) {
+          final computed = _computeFromOpenEntriesBox(normBranch, normCamp, todayDk, todayFormatted).peakRecord;
+          if (computed.count > 0) {
+            storedPeak = computed;
+            _persistPeakToBranchCache(peakStorageKey, computed);
+          }
+          bBox.put(flag, true);
+        }
+      }
+    } catch (e, st) { logQuiet(e, st, 'branch_record_service#6'); }
 
     // 3a. A stored peak only grew when this PC's live count passed it, so a higher
     //     day that arrived later (synced from other desks, or a day this screen
@@ -438,6 +459,7 @@ class BranchRecordService {
       final serial = (val['serial'] ?? val['id'] ?? '').toString().trim();
 
       if (!_isMatchingBranch(bId, normBranch, serial)) continue;
+      if (!SerialBranch.fits(serial, normBranch)) continue; // another branch's token filed here
 
       final camp = (val['dispensaryId'] ?? val['campId'] ?? val['subDispensaryId'] ?? val['dispensaryTag'] ?? '').toString();
       if (!_isMatchingCamp(camp, serial, normCamp)) continue;

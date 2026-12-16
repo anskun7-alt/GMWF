@@ -28,6 +28,7 @@ import 'stock_base_log.dart';
 import 'stock_ledger.dart';
 import 'stock_movement.dart';
 import 'stock_pool.dart';
+import 'stock_shelf_count.dart';
 import 'stock_wipe_service.dart';
 
 class StockCloud {
@@ -101,7 +102,8 @@ class StockCloud {
 
   /// Uploads this PC's pending movements (all, or of one branch). Never throws.
   /// Returns how many movements are now in the cloud.
-  static Future<int> uploadPending({String? branch}) async {
+  /// [onlyItems]: just these batches ("pool|medicine id").
+  static Future<int> uploadPending({String? branch, Set<String>? onlyItems}) async {
     if (_uploading) return 0;
     // Daily Firestore quota used up: wait for the pause to end (movements stay queued).
     if (QuotaService.isPausedForDailyReset) return 0;
@@ -115,9 +117,14 @@ class StockCloud {
       try {
         await StockWipeMarkers.flush();
       } catch (e, st) { logQuiet(e, st, 'stock_cloud#wipemarker'); }
+      // Shelf counts not sent yet (2026-12-14).
+      try {
+        await StockShelfCount.flush();
+      } catch (e, st) { logQuiet(e, st, 'stock_cloud#shelfcount'); }
       final pending = StockLedger.pendingUpload(branch: branch);
       final byItem = <String, List<StockMovement>>{};
       for (final m in pending) {
+        if (onlyItems != null && !onlyItems.contains(m.itemKey)) continue;
         byItem.putIfAbsent(m.itemKey, () => []).add(m);
       }
       for (final group in byItem.values) {

@@ -2,10 +2,11 @@
 //
 // Reception's family list as one tree (user, 2026-12-14: "display the tree in a clear and
 // modern way"; "the spouses share the children").
-//   • The CNIC holder on top; a linked spouse right under, joined by a "Spouse" link.
+//   • One tree = one family: the father on top, the mother right under, joined by a link
+//     (user, 2026-12-16); the order and the roles come from FamilyTree.
 //   • ONE line runs down from the parents to every child, with a rounded bend into each
-//     child. The children of BOTH spouses are listed together; a child registered on the
-//     spouse's CNIC says so ("On Sample Patient's CNIC").
+//     child. The children are of both parents, whichever CNIC they are registered on.
+//   • A linked parent whose record is not on this PC is named, but cannot be selected.
 //   • Each person: avatar, name, role, short facts, what reception can do today, Select.
 // Display only: it changes no record and no family link.
 
@@ -17,6 +18,7 @@ class FamilyTreePerson {
   const FamilyTreePerson({
     required this.name,
     required this.isChild,
+    required this.role,
     required this.statusLabel,
     required this.statusIcon,
     required this.statusTone,
@@ -24,21 +26,24 @@ class FamilyTreePerson {
     this.age,
     this.gender = '',
     this.blood = '',
-    this.viaSpouse,
+    this.holdsCnic = '',
     this.maybeSameAs,
     this.data = const {},
   });
 
   final String name;
   final bool isChild;
+
+  /// Father / Mother / Son / Daughter …
+  final String role;
   final int? age;
   final String gender;
   final String blood;
 
-  /// The spouse's name when this person is on the spouse's CNIC; null = on the searched CNIC.
-  final String? viaSpouse;
+  /// The CNIC this parent holds, '' for everyone else.
+  final String holdsCnic;
 
-  /// A child on the other spouse's CNIC that looks like the same child (asked in Fix family).
+  /// A child on the other parent's CNIC that looks like the same child (asked in Fix family).
   final String? maybeSameAs;
   final String statusLabel;
   final IconData statusIcon;
@@ -50,9 +55,25 @@ class FamilyTreePerson {
 }
 
 class FamilyTreeView extends StatelessWidget {
-  const FamilyTreeView({super.key, required this.people, required this.onSelect, this.compact = false});
+  const FamilyTreeView({
+    super.key,
+    required this.parents,
+    required this.children,
+    required this.onSelect,
+    this.others = const [],
+    this.missing = const [],
+    this.compact = false,
+  });
 
-  final List<FamilyTreePerson> people;
+  /// Father first, then mother.
+  final List<FamilyTreePerson> parents;
+  final List<FamilyTreePerson> children;
+
+  /// More adults saved on the same CNIC.
+  final List<FamilyTreePerson> others;
+
+  /// Linked parents with no record on this PC.
+  final List<({String role, String text})> missing;
   final void Function(FamilyTreePerson p) onSelect;
   final bool compact;
 
@@ -63,18 +84,25 @@ class FamilyTreeView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.comfort;
-    final parents = people.where((p) => !p.isChild).toList()
-      ..sort((a, b) => (a.viaSpouse == null ? 0 : 1).compareTo(b.viaSpouse == null ? 0 : 1));
-    final kids = people.where((p) => p.isChild).toList()
-      ..sort((a, b) => (b.age ?? -1).compareTo(a.age ?? -1));
-    final hasTree = parents.isNotEmpty && kids.isNotEmpty;
+    final kids = children;
+    final hasTree = kids.isNotEmpty && (parents.isNotEmpty || missing.isNotEmpty);
+    final couple = parents.length + missing.length > 1;
 
     final rows = <Widget>[];
-    for (var i = 0; i < parents.length; i++) {
-      if (i > 0) rows.add(_spouseLink(c, parents[i]));
-      rows.add(_parentTile(context, parents[i], lineBelow: i < parents.length - 1 || hasTree));
+    void joint() {
+      if (rows.isNotEmpty) rows.add(_spouseLink(c, kids.isNotEmpty));
     }
-    if (parents.isEmpty && kids.isNotEmpty) {
+
+    for (var i = 0; i < parents.length; i++) {
+      joint();
+      rows.add(_parentTile(context, parents[i],
+          lineBelow: i < parents.length - 1 || missing.isNotEmpty || hasTree));
+    }
+    for (final m in missing) {
+      joint();
+      rows.add(_missingTile(c, m));
+    }
+    if (parents.isEmpty && missing.isEmpty && kids.isNotEmpty) {
       rows.add(Padding(
         padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
         child: Row(children: [
@@ -88,10 +116,17 @@ class FamilyTreeView extends StatelessWidget {
       ));
     }
     if (kids.isNotEmpty) {
-      rows.add(_childrenHeader(c, kids.length, rail: hasTree, both: parents.length > 1));
+      rows.add(_childrenHeader(c, kids.length, rail: hasTree, both: couple));
       for (var i = 0; i < kids.length; i++) {
         rows.add(_childRow(context, kids[i], rail: hasTree, last: i == kids.length - 1));
       }
+    }
+    for (final p in others) {
+      rows.add(Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: _personRow(context, p,
+            avatarRadius: 16, tone: c.warning, role: p.role, padding: const EdgeInsets.fromLTRB(10, 7, 10, 7)),
+      ));
     }
 
     return Container(
@@ -110,7 +145,6 @@ class FamilyTreeView extends StatelessWidget {
 
   Widget _parentTile(BuildContext context, FamilyTreePerson p, {required bool lineBelow}) {
     final c = context.comfort;
-    final spouse = p.viaSpouse != null;
     final tone = c.brand;
     return Stack(children: [
       if (lineBelow)
@@ -133,15 +167,31 @@ class FamilyTreeView extends StatelessWidget {
           p,
           avatarRadius: 20,
           tone: tone,
-          role: spouse ? 'Spouse · own CNIC' : 'CNIC holder',
+          role: p.role,
           padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
         ),
       ),
     ]);
   }
 
+  Widget _missingTile(GComfortColors c, ({String role, String text}) m) => Container(
+        padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+        decoration: BoxDecoration(
+          color: c.surfaceSunken,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: c.border),
+        ),
+        child: Row(children: [
+          Icon(Icons.person_off_outlined, size: 18, color: c.textSecondary),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text('${m.role}: ${m.text}', style: TextStyle(color: c.textSecondary, fontSize: 12.5)),
+          ),
+        ]),
+      );
+
   /// The joint between two spouses: the line goes on, with a link badge on it.
-  Widget _spouseLink(GComfortColors c, FamilyTreePerson spouse) => SizedBox(
+  Widget _spouseLink(GComfortColors c, bool kids) => SizedBox(
         height: 30,
         child: Stack(children: [
           Positioned(left: _railX - 1, top: 0, bottom: 0, width: 2, child: ColoredBox(color: c.borderStrong)),
@@ -162,7 +212,7 @@ class FamilyTreeView extends StatelessWidget {
           Positioned(
             left: _railX + 18,
             top: 8,
-            child: Text('Husband / wife · children shared',
+            child: Text(kids ? 'Husband and wife · children shared' : 'Husband and wife',
                 style: TextStyle(color: c.textSecondary, fontSize: 11, fontWeight: FontWeight.w700)),
           ),
         ]),
@@ -192,7 +242,7 @@ class FamilyTreeView extends StatelessWidget {
       p,
       avatarRadius: 16,
       tone: c.info,
-      role: 'Child',
+      role: p.role,
       padding: const EdgeInsets.fromLTRB(4, 7, 10, 7),
     );
     if (!rail) return row;
@@ -216,15 +266,17 @@ class FamilyTreeView extends StatelessWidget {
         ? '?'
         : (parts.first.characters.first + (parts.length > 1 ? parts.last.characters.first : '')).toUpperCase();
     final g = p.gender.trim().toLowerCase();
-    final genderText = g.startsWith('m') ? 'Male' : (g.startsWith('f') ? 'Female' : '');
+    // The role (Father, Daughter …) already says it; written out only when the role does not.
+    final genderText = const {'CNIC holder', 'Also on this CNIC'}.contains(p.role)
+        ? (g.startsWith('m') ? 'Male' : (g.startsWith('f') ? 'Female' : ''))
+        : '';
     final grown = p.isChild && p.age != null && p.age! >= 18 && p.age! <= 120;
 
-    Widget chip(String text, Color tc, {IconData? icon, bool filled = true}) => Container(
+    Widget chip(String text, Color tc, {IconData? icon}) => Container(
           padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
           decoration: BoxDecoration(
-            color: filled ? tc.withValues(alpha: 0.10) : null,
+            color: tc.withValues(alpha: 0.10),
             borderRadius: BorderRadius.circular(20),
-            border: filled ? null : Border.all(color: tc.withValues(alpha: 0.35)),
           ),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             if (icon != null) ...[Icon(icon, size: 11, color: tc), const SizedBox(width: 3)],
@@ -236,6 +288,7 @@ class FamilyTreeView extends StatelessWidget {
       if (genderText.isNotEmpty) genderText,
       if (p.age != null && p.age! > 0) '${p.age} yrs',
       if (p.blood.isNotEmpty && p.blood != 'N/A') 'Blood ${p.blood}',
+      if (p.holdsCnic.isNotEmpty) p.holdsCnic,
     ];
 
     return InkWell(
@@ -257,8 +310,6 @@ class FamilyTreeView extends StatelessWidget {
                 Text(p.name.isEmpty ? 'No name saved' : p.name,
                     style: TextStyle(color: c.textPrimary, fontSize: p.isChild ? 14 : 15, fontWeight: FontWeight.w700)),
                 chip(role, tone),
-                if (p.isChild && p.viaSpouse != null)
-                  chip("On ${p.viaSpouse}'s CNIC", c.textSecondary, icon: Icons.link_rounded, filled: false),
               ]),
               if (facts.isNotEmpty)
                 Padding(

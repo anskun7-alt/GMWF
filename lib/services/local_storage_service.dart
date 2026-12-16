@@ -6,6 +6,9 @@ import 'busy_status.dart';
 import 'branch_desk_settings.dart';
 import 'branch_records.dart';
 import 'branch_scope.dart';
+import 'serial_branch.dart';
+import 'token_day_money.dart';
+import 'injection_visit.dart';
 import 'pre_login_security_service.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -44,6 +47,7 @@ import 'family_name_rules.dart';
 import 'enrich_lookup_cache.dart';
 import 'user_record_rules.dart';
 import 'patient_record_rules.dart';
+import 'patient_allergies.dart';
 import 'token_patient_rules.dart';
 import 'patient_fields.dart';
 import 'network_health_service.dart';
@@ -1536,6 +1540,16 @@ class LocalStorageService {
     }
   }
 
+  /// The days (and the extra charge) of a token are those of the prescription it keeps. A
+  /// re-sent older copy used to bring its old days back beside the newer prescription, and
+  /// money is counted from the token's own figure.
+  static void _alignTopLevelDays(Map<String, dynamic> entry) {
+    final rx = entry['prescription'];
+    if (rx is! Map || intOf(rx['daysOfMedicine']) <= 0) return;
+    entry['daysOfMedicine'] = intOf(rx['daysOfMedicine']);
+    if (rx['extraCharge'] != null) entry['extraCharge'] = rx['extraCharge'];
+  }
+
   static bool _hasMedicines(Map m) => _medicinesOf(m) != null;
 
   /// The first non-empty medicine list of a prescription map ('medicines', 'prescriptions'
@@ -2438,6 +2452,7 @@ class LocalStorageService {
       if (raw == null) return null;
       return (raw as List)
           .map((e) => Map<String, dynamic>.from(e as Map))
+          .where((e) => SerialBranch.recordFits(e, branchId)) // other branches' tokens kept by older builds
           .toList();
     } catch (e) {
       debugPrint('[LocalStorage] getBranchDayCache error: $e');
@@ -3322,6 +3337,10 @@ class LocalStorageService {
 
     final actionCopy = Map<String, dynamic>.from(action);
     String type = (actionCopy['type'] ?? 'unknown').toString();
+    if (SerialBranch.isMisfiled(actionCopy)) {
+      SerialBranch.note('queue $type', actionCopy['serial'] ?? (actionCopy['data'] as Map?)?['serial'], actionCopy['branchId']);
+      return;
+    }
 
     // Branch scope (user, 2026-12-04): a background sweep never queues another branch's
     // record. A direct save keeps going; it records the role so the one-time queue cleanup
@@ -6376,7 +6395,10 @@ class LocalStorageService {
       final existingMap = Map<String, dynamic>.from(existing.map((k, v) => MapEntry(k.toString(), v)));
       final incomingIsChild = isChildPatientRecord(sanitized);
       final existingIsChild = isChildPatientRecord(existingMap);
-      if (incomingIsChild == existingIsChild) {
+      // The CNIC passed to another person (family fix): the two people's details never mix.
+      if (isFromSync && PatientRecordRules.isOldHolderCopy(existingMap, sanitized)) return;
+      final otherPerson = PatientRecordRules.isNewHolderCopy(existingMap, sanitized);
+      if (incomingIsChild == existingIsChild && !otherPerson) {
         bool blank(dynamic v) => _isBlankPatientField(v);
         // An older copy (by updatedAt) only fills empty fields here; it never undoes a newer
         // edit (old LAN messages, outbox resends and late hand-offs used to, 2026-12-03).
@@ -6400,6 +6422,11 @@ class LocalStorageService {
         normalizePatientRecordIdentity(sanitized);
         sanitized['patientId'] = key;
       }
+      // Allergies are joined entry by entry: an older copy never wipes one (2026-12-16).
+      final allergies = otherPerson
+          ? null
+          : PatientAllergies.join(existing[PatientAllergies.field], patient[PatientAllergies.field]);
+      if (allergies != null) sanitized[PatientAllergies.field] = allergies;
     }
 
     final List<Map<String, dynamic>> fieldChanges = [];
@@ -6419,7 +6446,7 @@ class LocalStorageService {
         if (oldV == newV || (newV.isEmpty && k != 'isAdult')) continue;
         // name / patientName and dob / dateOfBirth are two copies of one value: list it once.
         final label = patientFieldLabel(k);
-        if (!seenNames.add('||')) continue;
+        if (!seenNames.add('$label|$oldV|$newV')) continue;
         fieldChanges.add({'field': label, 'oldValue': oldV.isEmpty ? '(empty)' : oldV, 'newValue': newV.isEmpty ? '(empty)' : newV});
       }
     }
@@ -6504,6 +6531,11 @@ class LocalStorageService {
       oldRecord is Map ? Map<String, dynamic>.from(oldRecord.map((k, v) => MapEntry(k.toString(), v))) : null,
       updatedPatient,
     );
+
+    // An edit form opened before an allergy was added must not take it off again.
+    final allergies = PatientAllergies.join(
+        oldRecord is Map ? oldRecord[PatientAllergies.field] : null, updatedPatient[PatientAllergies.field]);
+    if (allergies != null) mergedInput[PatientAllergies.field] = allergies;
 
     final bool isChild = updatedPatient['isAdult'] is bool
         ? !(updatedPatient['isAdult'] as bool)
@@ -6817,6 +6849,48 @@ class LocalStorageService {
     });
   }
 
+  /// Tests only: compare the quick look with a full look at every record.
+  @visibleForTesting
+  static bool debugScanEveryRecord = false;
+
+  static final Map<String, String> _cleanPidMemo = {};
+
+  /// Letters and digits of an id, lower case. Remembered: the same few thousand ids are
+  /// compared on every patient save.
+  static String _cleanPid(String raw) {
+    final known = _cleanPidMemo[raw];
+    if (known != null) return known;
+    if (_cleanPidMemo.length > 60000) _cleanPidMemo.clear();
+    return _cleanPidMemo[raw] = raw.replaceAll(nonNameChars, '').toLowerCase();
+  }
+
+  /// Quick look at a token / prescription: false only when it cannot be one of the patients
+  /// asked for, by id ([targetIds], cleaned), by CNIC or by guardian CNIC ([targetCnics],
+  /// cleaned). [resolveIndividualPatientId] builds an id that starts with the record's own
+  /// CNIC / guardian CNIC, so a target id starting with one of them counts too.
+  static bool _mayBeSamePatient(Map v, {required List<String> targetIds, required List<String> targetCnics}) {
+    final pid = (v['patientId'] ?? v['id'] ?? '').toString();
+    if (pid.isNotEmpty) {
+      final c = _cleanPid(pid);
+      for (final t in targetIds) {
+        if (t.isNotEmpty && t == c) return true;
+      }
+    }
+    for (final f in const ['cnic', 'patientCnic', 'guardianCnic']) {
+      final raw = v[f];
+      if (raw == null) continue;
+      final c = _cleanPid(raw.toString());
+      if (c.isEmpty) continue;
+      for (final t in targetCnics) {
+        if (t == c) return true;
+      }
+      for (final t in targetIds) {
+        if (t.startsWith(c)) return true;
+      }
+    }
+    return false;
+  }
+
   /// Patient fields that may be propagated onto that patient's queue entries.
   static const _patientIdentityFields = [
     'patientId', 'patientName', 'name', 'fullName',
@@ -6836,7 +6910,7 @@ class LocalStorageService {
       final targetName = _normalizeName((sanitizedChanges['patientName'] ?? sanitizedChanges['name'] ?? sanitizedChanges['fullName'] ?? '').toString());
       // Strip all non-alphanumeric characters (including underscores) so `_child_alikhan`
       // and `_child_ali_khan` match reliably.
-      String cleanPidForMatch(String raw) => raw.replaceAll(nonNameChars, '').toLowerCase();
+      String cleanPidForMatch(String raw) => _cleanPid(raw);
       final cleanTargetPid = cleanPidForMatch(patientId);
       final newCanonicalPid = (sanitizedChanges['patientId'] ?? sanitizedChanges['id'] ?? '').toString().trim();
       final cleanNewCanonicalPid = cleanPidForMatch(newCanonicalPid);
@@ -6849,13 +6923,22 @@ class LocalStorageService {
       final newName = (sanitizedChanges['patientName'] ?? sanitizedChanges['name'] ?? sanitizedChanges['fullName'])?.toString().trim();
       final matchedSerials = <String>{};
 
+      // Every patient save read and copied EVERY token and prescription here, on every PC that
+      // got the save: a family fix did it several times per person (2026-12-16). A record is
+      // now looked at fully only when it can match at all; the rules below are unchanged.
+      final cleanTargetCnic = _cleanPid(targetCnic);
+      final cleanTargetGuardian = _cleanPid(targetGuardian);
+      bool mayMatch(Map v) => debugScanEveryRecord || _mayBeSamePatient(v,
+          targetIds: [cleanTargetPid, cleanNewCanonicalPid],
+          targetCnics: [cleanTargetCnic, cleanTargetGuardian]);
+
       if (Hive.isBoxOpen(entriesBox)) {
         final box = Hive.box(entriesBox);
         final keysToUpdate = <dynamic, Map<String, dynamic>>{};
 
         for (final key in box.keys) {
           final val = box.get(key);
-          if (val is Map) {
+          if (val is Map && mayMatch(val)) {
             final entry = Map<String, dynamic>.from(val);
             final ePid = (entry['patientId'] ?? entry['id'])?.toString().trim() ?? '';
             final cleanEPid = cleanPidForMatch(ePid);
@@ -7028,6 +7111,11 @@ class LocalStorageService {
         for (final pk in pBox.keys) {
           final pVal = pBox.get(pk);
           if (pVal is! Map) continue;
+          if (!mayMatch(pVal) &&
+              !(matchedSerials.isNotEmpty &&
+                  matchedSerials.contains((pVal['serial'] ?? pVal['id'] ?? '').toString().trim().toUpperCase()))) {
+            continue;
+          }
           final rx = Map<String, dynamic>.from(pVal);
           final rxPid = (rx['patientId'] ?? '').toString().trim();
           final cleanRxPid = cleanPidForMatch(rxPid);
@@ -7163,7 +7251,9 @@ class LocalStorageService {
         final existing = box.get(key) ?? box.get(key.replaceAll('-', '').trim());
         if (existing is Map) {
           final existingMap = Map<String, dynamic>.from(existing.map((k, v) => MapEntry(k.toString(), v)));
-          if (isChildPatientRecord(s) == isChildPatientRecord(existingMap)) {
+          if (PatientRecordRules.isOldHolderCopy(existingMap, s)) continue;
+          final otherPerson = PatientRecordRules.isNewHolderCopy(existingMap, s);
+          if (isChildPatientRecord(s) == isChildPatientRecord(existingMap) && !otherPerson) {
             bool blank(dynamic v) => _isBlankPatientField(v);
             final exUpdated = existingMap['updatedAt']?.toString() ?? '';
             final inUpdated = s['updatedAt']?.toString() ?? '';
@@ -7188,6 +7278,10 @@ class LocalStorageService {
             s = merged;
             s['patientId'] = key;
           }
+          final allergies = otherPerson
+              ? null
+              : PatientAllergies.join(existing[PatientAllergies.field], patient[PatientAllergies.field]);
+          if (allergies != null) s[PatientAllergies.field] = allergies;
         }
 
         // Standardize internal CNIC fields to dashed format and enforce adult/child identity
@@ -8098,6 +8192,8 @@ class LocalStorageService {
 
   static Future<bool> saveEntryLocal(
       String branchId, String serial, Map<String, dynamic> entryData) async {
+    // Another branch's token is never stored under this one (see SerialBranch).
+    if (SerialBranch.refuse('save token', serial, branchId)) return false;
     // A reversed token never comes back (see markSerialReversed).
     if (isSerialReversed(branchId, serial)) {
       debugPrint('[LocalStorage] Reversed token $serial not saved again');
@@ -8382,7 +8478,8 @@ class LocalStorageService {
         'guardianCnic', 'patientAge', 'age', 'patientGender', 'gender',
         'dob', 'dateOfBirth', 'bloodGroup', 'isAdult',
         'queueType', 'visitReason', 'isVitalsOnly', 'vitalsOnly',
-        'suggestedDays', 'phone', 'contactPhone', 'address', 'dateKey', 'patientId'
+        'suggestedDays', 'phone', 'contactPhone', 'address', 'dateKey', 'patientId',
+        ...InjectionVisit.fields,
       ]) {
         if (field == 'patientName' || field == 'name' || field == 'patientCnic' || field == 'cnic') {
           continue; // Already enforced with strict Receptionist immutability above
@@ -8649,6 +8746,7 @@ class LocalStorageService {
           existingExact['vitals'],
         );
         sanitized['daysOfMedicine'] = sanitized['daysOfMedicine'] ?? existingExact['daysOfMedicine'];
+        _alignTopLevelDays(sanitized);
         final inDoc = sanitized['doctorName']?.toString().trim();
         if (inDoc == null || inDoc.isEmpty || inDoc.toLowerCase() == 'unknown') {
           sanitized['doctorName'] = existingExact['doctorName'];
@@ -8715,6 +8813,7 @@ class LocalStorageService {
           if (existingPrescription['daysOfMedicine'] != null && sanitized['daysOfMedicine'] == null) {
             sanitized['daysOfMedicine'] = existingPrescription['daysOfMedicine'];
           }
+          _alignTopLevelDays(sanitized);
         }
       }
     } catch (e, st) { logQuiet(e, st, 'local_storage_service#44'); }
@@ -8875,6 +8974,7 @@ class LocalStorageService {
         'createdBy', 'createdByName', 'receptionistId', 'receptionistName', 'tokenBy',
         'campId', 'dispensaryId', 'dispensaryTag', 'campName', 'queueType', 'visitReason',
         'isVitalsOnly', 'vitalsOnly', 'suggestedDays', 'dateKey', 'session', 'createdAt',
+        ...InjectionVisit.fields,
       ]) {
         if (f == 'patientName' || f == 'name' || f == 'patientCnic' || f == 'cnic') continue;
         final curVal = target[f];
@@ -9503,6 +9603,7 @@ class LocalStorageService {
 
   static Future<void> updateLocalEntryField(
       String branchId, String serial, Map<String, dynamic> fields) async {
+    if (SerialBranch.refuse('update token', serial, branchId)) return;
     final normBranch = branchId.toLowerCase().trim();
     var cleanSerial = serial.trim();
     if (cleanSerial.toLowerCase().startsWith('$normBranch-')) {
@@ -10325,6 +10426,7 @@ class LocalStorageService {
     if (serial == null || serial.isEmpty) return;
 
     final branchId = (prescription['branchId'] ?? '').toString().toLowerCase().trim();
+    if (SerialBranch.refuse('save prescription', serial, branchId)) return;
     serial = CampSessionService.cleanSerial(serial, branchId);
 
     final normSerial = serial.toLowerCase().trim();
@@ -10686,6 +10788,8 @@ class LocalStorageService {
   /// every receiving PC used to queue its own copy (one Firestore write per PC per dispense).
   static Future<void> updateDispenseStatus(
       String branchId, String serial, String status, {bool receivedViaLan = false}) async {
+    // This made a NEW token under the open branch when it did not know the number.
+    if (SerialBranch.refuse('dispense status', serial, branchId)) return;
     final normBranch = branchId.toLowerCase().trim();
     var cleanSerial = serial.trim();
     if (cleanSerial.toLowerCase().startsWith('$normBranch-')) {
@@ -11671,6 +11775,7 @@ class LocalStorageService {
     final branchId = (record['branchId'] ?? '').toString().toLowerCase().trim();
     final serialRaw = (record['serial'] ?? record['id'] ?? '').toString().trim();
     if (branchId.isEmpty || serialRaw.isEmpty) return;
+    if (SerialBranch.refuse('save dispense', serialRaw, branchId)) return;
 
     var cleanSerial = serialRaw;
     if (cleanSerial.toLowerCase().startsWith('$branchId-')) {
@@ -12077,7 +12182,8 @@ class LocalStorageService {
             'guardianCnic', 'patientAge', 'age', 'patientGender', 'gender',
             'queueType', 'visitReason', 'isVitalsOnly', 'vitalsOnly',
             'suggestedDays', 'phone', 'contactPhone', 'address', 'patientId', 'id',
-            'dispenserName', 'completedAt', 'createdBy', 'createdByName', 'session'
+            'dispenserName', 'completedAt', 'createdBy', 'createdByName', 'session',
+            ...InjectionVisit.fields,
           ]) {
             final curVal = merged[field];
             final oldVal = ex[field];
@@ -13338,6 +13444,8 @@ class LocalStorageService {
     String? patientName,
     String? guardianCnic,
     String? phone,
+    String? serial,
+    DateTime? issuedOn,
   }) async {
     // FIX 2: normalize branchId before it's used to build the Hive key below.
     branchId = branchId.toLowerCase().trim();
@@ -13348,7 +13456,8 @@ class LocalStorageService {
     final key  = '${branchId}_$cleanId';
     final now  = DateTime.now();
 
-    final issuedDate     = DateTime(now.year, now.month, now.day);
+    final from           = issuedOn ?? now;
+    final issuedDate     = DateTime(from.year, from.month, from.day);
     final lastBlockedDay = issuedDate.add(Duration(days: daysCovered - 1));
 
     final record = <String, dynamic>{
@@ -13358,6 +13467,8 @@ class LocalStorageService {
       'issuedDateOnly': issuedDate.toIso8601String(),
       'daysCovered':    daysCovered,
       'lastBlockedDay': lastBlockedDay.toIso8601String(),
+      // The visit that made it: only that visit may change or end it (see MedicineBlock).
+      if (serial != null && serial.isNotEmpty) 'serial': serial,
       if (patientName != null && patientName.isNotEmpty) 'patientName': patientName,
       if (guardianCnic != null && guardianCnic.isNotEmpty) 'guardianCnic': _cleanId(guardianCnic),
       if (phone != null && phone.isNotEmpty) 'phone': _cleanId(phone),
@@ -13366,6 +13477,7 @@ class LocalStorageService {
     await box.put(key, record);
     await box.flush();
 
+    await _dropQueuedRestrictions(branchId, cleanId);
     await enqueueSync({
       'type':      'save_medicine_restriction',
       'branchId':  branchId,
@@ -13375,6 +13487,47 @@ class LocalStorageService {
 
     debugPrint('[LSS] Restriction saved + enqueued for Firestore sync: $cleanId '
         'blocked until $lastBlockedDay ($daysCovered-day rx)');
+  }
+
+  /// An older block of the same patient still waiting to upload is replaced by the new one:
+  /// retried after it, it would bring the old block back in the cloud.
+  static Future<void> _dropQueuedRestrictions(String branchId, String cleanId) async {
+    if (!Hive.isBoxOpen(syncBox)) return;
+    final box = Hive.box(syncBox);
+    final old = [
+      for (final k in box.keys)
+        if (box.get(k) case final Map m
+            when m['type'] == 'save_medicine_restriction' &&
+                m['branchId'] == branchId &&
+                m['patientId'] == cleanId)
+          k,
+    ];
+    if (old.isNotEmpty) await box.deleteAll(old);
+  }
+
+  /// Ends a block early (the doctor changed the visit to one day): removed here, and the cloud
+  /// copy is dated in the past so no PC downloads it again (older builds read that too).
+  static Future<void> endMedicineRestriction(String branchId, String patientId, {String? serial}) async {
+    branchId = branchId.toLowerCase().trim();
+    final cleanId = _cleanId(patientId);
+    if (cleanId.isEmpty) return;
+    final now = DateTime.now();
+    final over = DateTime(now.year, now.month, now.day - 1);
+    await clearMedicineRestriction(branchId, cleanId);
+    await _dropQueuedRestrictions(branchId, cleanId);
+    await enqueueSync({
+      'type':      'save_medicine_restriction',
+      'branchId':  branchId,
+      'patientId': cleanId,
+      'data': <String, dynamic>{
+        'patientId':      cleanId,
+        'branchId':       branchId,
+        'daysCovered':    1,
+        'lastBlockedDay': over.toIso8601String(),
+        'endedAt':        now.toIso8601String(),
+        if (serial != null && serial.isNotEmpty) 'serial': serial,
+      },
+    });
   }
 
   static Future<void> downloadMedicineRestrictions(String branchId) async {
@@ -13473,17 +13626,30 @@ class LocalStorageService {
     String? reason,
     String? approvedBy,
     String? requestId,
+    /// A full new visit (InjectionVisit.isEmergency); otherwise a patient who still has
+    /// medicine gets an injection-only token.
+    bool emergency = false,
   }) async {
     final normBranch = branchId.toLowerCase().trim();
     final normPid = _cleanId(patientId);
     final today = dateKey ?? getTodayDateKey();
     final key = '${normBranch}_${normPid}_$today';
 
+    Object? endedVisit;
     // The server re-sends approvals on every desk reconnect. An exception already used for
     // this same request must stay used, or each reconnect allowed one more extra token.
     try {
       if (Hive.isBoxOpen(tokenExceptionsBox)) {
         final existing = Hive.box(tokenExceptionsBox).get(key);
+        // An injection-only approval sent again never takes an emergency approval back.
+        if (existing is Map &&
+            existing[InjectionVisit.emergencyField] == true &&
+            existing['used'] != true &&
+            !emergency) {
+          return;
+        }
+        // The same emergency approval arriving again: the ended visit stays noted.
+        if (emergency && existing is Map) endedVisit = existing['endedVisit'];
         if (existing is Map && existing['used'] == true) {
           final oldReq = existing['requestId']?.toString() ?? '';
           final newReq = requestId ?? '';
@@ -13495,9 +13661,12 @@ class LocalStorageService {
       }
     } catch (e, st) { logQuiet(e, st, 'local_storage_service#60'); }
 
+    final ended = emergency ? getMedicineRestriction(normBranch, patientId) : null;
     try {
       if (Hive.isBoxOpen(tokenExceptionsBox)) {
         await Hive.box(tokenExceptionsBox).put(key, {
+          if (emergency) InjectionVisit.emergencyField: true,
+          if ((ended?['serial'] ?? endedVisit) != null) 'endedVisit': ended?['serial'] ?? endedVisit,
           'branchId': normBranch,
           'patientId': normPid,
           'dateKey': today,
@@ -13519,9 +13688,26 @@ class LocalStorageService {
       }
     } catch (e, st) { logQuiet(e, st, 'local_storage_service#62'); }
 
-    // Clear medicine restriction as well
-    await clearMedicineRestriction(normBranch, patientId);
+    // The medicine block stays (user, 2026-12-16): a patient who still has medicine gets an
+    // injection-only token (InjectionVisit), not a second course. Only an emergency ends it.
+    if (ended != null) {
+      await endMedicineRestriction(normBranch, patientId, serial: ended['serial']?.toString());
+    }
     debugPrint('[LocalStorage] 🎟️ Token exception granted for $normPid on $today ($reason)');
+  }
+
+  /// Whether an emergency approval ended the medicine block of visit [serial]: a copy of that
+  /// visit's prescription sent again must not make the block again.
+  static bool emergencyEnded(String branchId, String patientId, String serial) {
+    if (serial.isEmpty || !Hive.isBoxOpen(tokenExceptionsBox)) return false;
+    final box = Hive.box(tokenExceptionsBox);
+    final prefix = '${branchId.toLowerCase().trim()}_${_cleanId(patientId)}_';
+    for (final k in box.keys) {
+      if (!'$k'.startsWith(prefix)) continue;
+      final v = box.get(k);
+      if (v is Map && '${v['endedVisit'] ?? ''}'.toUpperCase() == serial.toUpperCase()) return true;
+    }
+    return false;
   }
 
   /// Checks if an approved and unused token exception exists for this patient today
@@ -14395,7 +14581,9 @@ class LocalStorageService {
       if (directCnic.isNotEmpty && directCnic != 'N/A') possibleIds.add(directCnic);
       if (isChild && displayCnic != 'N/A') possibleIds.add(displayCnic);
 
-      final medicDays = serialToDays[serial] ?? 1;
+      // The token's own days first: a lookup that failed turned a 3-day course into 1.
+      final ownDays = TokenDayMoney.daysOf(data);
+      final medicDays = ownDays > 1 || intOf(data['daysOfMedicine']) > 0 ? ownDays : (serialToDays[serial] ?? 1);
 
       final type = _resolveType(data, branchId: normBranchId);
       int tokenAmount = 0;

@@ -20,6 +20,7 @@ import 'package:gmwf/widgets/global_module_wrapper.dart';
 import 'package:gmwf/pages/dispensary/widgets/ledger_day_view.dart';
 import 'package:gmwf/pages/dispensary/widgets/ledger_stock_sheet_view.dart';
 import 'package:gmwf/pages/dispensary/widgets/ledger_month_close_view.dart';
+import 'package:gmwf/pages/dispensary/widgets/ledger_shelf_count_view.dart';
 import 'package:gmwf/pages/dispensary/widgets/ledger_medicine_picker.dart';
 import 'package:gmwf/services/stock/stock_ledger.dart';
 import 'package:gmwf/pages/dispensary/widgets/ledger_medicine_history_view.dart';
@@ -97,7 +98,7 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
     try {
       if (Hive.isBoxOpen('app_settings')) {
         final saved = Hive.box('app_settings').get(_viewModeKey, defaultValue: 'month');
-        if (saved == 'medicine' || saved == 'day' || saved == 'sheet' || saved == 'history' || saved == 'close') _viewMode = saved as String;
+        if (saved == 'medicine' || saved == 'day' || saved == 'sheet' || saved == 'history' || saved == 'close' || saved == 'count') _viewMode = saved as String;
       }
     } catch (e, st) { logQuiet(e, st, 'medicine_ledger#3'); }
     Future.wait([StockMonthBook.backfillOnce(), StockDayBook.backfillOnce()]).then((_) {
@@ -727,6 +728,13 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
               ? _buildHistoryView()
               : _viewMode == 'sheet'
               ? _buildSheetView()
+              : _viewMode == 'count'
+              ? LedgerShelfCountView(
+                  branchLabel: _placeLabel(),
+                  pools: _bookPools().map((p) => p.key).toSet(),
+                  batches: _allMedicines,
+                  codeOf: (m) => MasterProformaService.displayBarcode(m['barcode']?.toString(), m['type']?.toString()),
+                )
               : _viewMode == 'close'
               ? LedgerMonthCloseView(
                   branchLabel: _placeLabel(),
@@ -927,6 +935,8 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
         border: Border.all(color: c.border),
       ),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
+        modeBtn('count', 'Shelf count', Icons.inventory_rounded),
+        const SizedBox(width: 2),
         modeBtn('sheet', 'Stock sheet', Icons.fact_check_rounded),
         const SizedBox(width: 2),
         modeBtn('month', 'Month-wise', Icons.calendar_view_month_rounded),
@@ -941,7 +951,7 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
       ]),
     );
     // Month-wise lists every month; the stock sheet has its own period choice.
-    final monthMode = _viewMode == 'month' || _viewMode == 'sheet' || _viewMode == 'history' || _viewMode == 'close';
+    final monthMode = _viewMode == 'month' || _viewMode == 'sheet' || _viewMode == 'history' || _viewMode == 'close' || _viewMode == 'count';
     final bookMode = _viewMode != 'medicine'; // month-wise / day-wise read the stock book
 
     final refreshBtn = Tooltip(

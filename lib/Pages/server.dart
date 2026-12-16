@@ -24,6 +24,7 @@
 //   [FIX-0.3] Standardized attendance event mapping and Firestore ingestion
 //           to branches/{branchId}/employee_attendance/{dateKey}/records/{employeeId}.
 
+import 'package:gmwf/services/injection_visit.dart';
 import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/branch_records.dart';
 import '../utils/ui_stall_monitor.dart';
@@ -54,6 +55,7 @@ import '../config/constants.dart';
 import '../utils/network_utils.dart';
 import '../services/auth_service.dart';
 import '../services/local_storage_service.dart';
+import '../services/serial_branch.dart';
 import '../services/stock/days_given.dart';
 import '../services/stock/stock_ledger.dart';
 import '../services/stock/stock_pool.dart';
@@ -3493,7 +3495,7 @@ class ServerSyncManager {
             if (pid.isNotEmpty) {
               await LocalStorageService.updateActiveEntriesForPatient(msgBranch, pid, data);
               // Mark any today's tokens for this patient changed so connected desks get the updated name/CNIC
-              for (final e in LocalStorageService.getLocalEntries(msgBranch)) {
+              for (final e in LocalStorageService.getLocalEntries(msgBranch, onlyDateKeys: _nearDayKeys())) {
                 final ePid = (e['patientId'] ?? e['id'] ?? '').toString().trim();
                 final eCnic = (e['patientCnic'] ?? e['cnic'] ?? '').toString().trim();
                 final s = (e['serial'] ?? '').toString().trim();
@@ -3560,7 +3562,7 @@ class ServerSyncManager {
               await LocalStorageService.updateActiveEntriesForPatient(msgBranch, newId, patientMap);
             }
             final targetPid = (newId != null && newId.isNotEmpty) ? newId : (patientMap['patientId'] ?? '').toString().trim();
-            for (final e in LocalStorageService.getLocalEntries(msgBranch)) {
+            for (final e in LocalStorageService.getLocalEntries(msgBranch, onlyDateKeys: _nearDayKeys())) {
               final ePid = (e['patientId'] ?? e['id'] ?? '').toString().trim();
               final s = (e['serial'] ?? '').toString().trim();
               if (s.isNotEmpty && (ePid == targetPid || (oldId != null && ePid == oldId))) {
@@ -3950,6 +3952,7 @@ class ServerSyncManager {
                 reason: data['reason']?.toString() ?? 'Approved by Doctor',
                 approvedBy: data['approvedBy']?.toString() ?? 'Doctor',
                 requestId: reqId,
+                emergency: InjectionVisit.isEmergency(data),
               );
             }
             if (reqId != null && reqId.isNotEmpty) {
@@ -4163,6 +4166,17 @@ class ServerSyncManager {
   void _watchEntriesBox() {
     if (_entriesWatch != null || !Hive.isBoxOpen(LocalStorageService.entriesBox)) return;
     _entriesWatch = Hive.box(LocalStorageService.entriesBox).watch().listen((_) => _entriesVersion++);
+  }
+
+  /// Yesterday, today and tomorrow (ddMMyy): the only tokens the desks are sent again. A patient
+  /// save used to build the list of every token of the branch here (2026-12-16).
+  static Set<String> _nearDayKeys() {
+    final fmt = DateFormat('ddMMyy');
+    final clock = CampSessionService.getAuthoritativeTime();
+    return {
+      for (final d in const [-1, 0, 1]) fmt.format(clock.add(Duration(days: d))),
+      for (final d in const [-1, 0, 1]) fmt.format(DateTime.now().add(Duration(days: d))),
+    };
   }
 
   List<Map<String, dynamic>> _todayEntriesFor(Set<String> branches, String today) {
@@ -4737,6 +4751,7 @@ class ServerSyncManager {
     if (eventType == null || _ignoredEventTypes.contains(eventType)) {
       return;
     }
+    if (SerialBranch.isMisfiled(message)) return; // another branch's token
     // Food-token issues/reversals and kitchen serves add to the day's counters, so only the
     // PC that made them uploads them (office boy and kitchen always queue their own upload).
     // Queued here under their raw LAN names they had no SyncService handler and were
@@ -6028,6 +6043,8 @@ class ServerSyncManager {
     String txId       = '',
     bool isRetry      = false,
   }) async {
+    // Queued under another branch by an older build: done without writing the wrong copy.
+    if (!type.startsWith('delete') && SerialBranch.refuse('server upload $type', serial, branchId)) return;
     // Writes go through CloudDb (Firestore REST): each one is confirmed or fails. SDK writes
     // on Windows could time out here yet stay in the SDK queue and be sent later, while the
     // item was still queued and sent again (increments counted twice).
@@ -6311,24 +6328,13 @@ class ServerSyncManager {
         final s  = effectiveSerial;
         final dk = effectiveDateKey;
         if (s.isEmpty) throw Exception('save_dispensary_charge: missing serial');
-        final campDocKey = CampSessionService.getCampDateDocId(
-          branchId: effectiveBranchId,
-          dateKey: dk,
-          campId: cleanData['campId']?.toString() ?? cleanData['dispensaryId']?.toString(),
-          dispensaryTag: cleanData['dispensaryTag']?.toString(),
-          serial: s,
-        );
+        // The charge record only. The token's days come with its prescription: a late charge
+        // used to write its old days over a visit the doctor had since changed.
         final chargeRef = db
             .collection('branches').doc(effectiveBranchId)
             .collection('dispensary_charges').doc(dk)
             .collection('charges').doc(s);
         await setDoc(chargeRef, {...cleanData, 'queueType': effectiveQueueType});
-
-        final serialsMedRef = db
-            .collection('branches').doc(effectiveBranchId)
-            .collection('serials').doc(campDocKey)
-            .collection(effectiveQueueType).doc(s);
-        await setDoc(serialsMedRef, {'daysOfMedicine': (cleanData['daysOfMedicine'] as num?)?.toInt() ?? 1});
         debugPrint('✅ save_dispensary_charge → charges/$dk/$s');
         break;
 

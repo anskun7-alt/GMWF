@@ -11,6 +11,7 @@ import 'package:gmwf_ui/gmwf_ui.dart' as ui show GTheme, GThemeChoice;
 import 'package:hive_flutter/hive_flutter.dart';
 
 import '../pages/dispensary/widgets/medicine_icon_badge.dart' show MedicineTypeIcon;
+import '../services/queue_family_view.dart';
 import '../services/user_theme_service.dart';
 
 abstract final class AppearanceDialog {
@@ -120,6 +121,27 @@ abstract final class AppearanceDialog {
                     ),
                   ]),
                 ),
+                if (QueueFamilyView.offered) ...[
+                  const SizedBox(height: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+                    decoration: BoxDecoration(borderRadius: BorderRadius.circular(10), border: Border.all(color: rule)),
+                    child: Row(children: [
+                      Icon(Icons.family_restroom_rounded, size: 18, color: muted),
+                      const SizedBox(width: 10),
+                      Expanded(
+                          child: Text('Families together in the queue',
+                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: strong))),
+                      Switch(
+                        value: QueueFamilyView.isOn,
+                        onChanged: (v) async {
+                          await QueueFamilyView.set(v);
+                          setState(() {});
+                        },
+                      ),
+                    ]),
+                  ),
+                ],
                 const SizedBox(height: 12),
                 Text('MEDICINE ICONS', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.8, color: muted)),
                 const SizedBox(height: 6),

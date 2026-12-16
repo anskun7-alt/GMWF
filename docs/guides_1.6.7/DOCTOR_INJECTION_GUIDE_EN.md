@@ -1,171 +1,86 @@
-# Doctor Guide — How to give injections, shared injections, and families
+# Doctor Guide — How to give injections
 
-How to tell the dispenser how and where each injection or drip is given, how to put two injections in one syringe, and what the family and sugar information on your screen means.
+Tell the dispenser how and where each injection or drip is given.
 
 ---
 
-## N. Where this is switched on
+## N. Where it is on
 
-- **How to give**, the body picture and the sugar test type are switched on by HQ **per camp and per session** (Branches management › **Sugar test and injection details**).
-- Today they are on at **Karachi · Haji Camp, evening** and **everywhere in Jalal Pur Jattan**.
-- Where it is off, your screen works as before. A line that already has details saved still shows them.
+@tiles: pin | Haji Camp · evening | Karachi || pin | Jalal Pur Jattan | Everywhere || eye | Everywhere else | Works as before
 
 ---
 
 ## N. Opening How to give
 
-It appears only on **injections** and **drips** (infusion, NS, RL, dextrose…), never on syringes, needles, cannulas or drip sets.
+📷 **SCREENSHOT ij1:** two injections, the second in the first one's syringe.
+**Mark:** (1) How to give, (2) Dilute, (3) mixed with, (4) quantity.
 
-📷 **SCREENSHOT ij1:** the prescription list: two injections, the second one in the first one's syringe.
-**Mark:** (1) How to give (here already set: SC · Abdomen), (2) Dilute, (3) the medicine it is mixed with, (4) quantity.
-
-- On the prescription list each injection has two pills: the **Dose** column shows **How to give** (once set: the route and place, for example **SC · Abdomen**); the **When** column shows **Dilute** (injection) or **Rate** (drip). **Tap either one** to open the window.
-- An **amber border** on a pill means: check it, there is a warning.
-- A small **blue dot** on a pill means your usual choice was filled in for you (see "Your usual choices").
-
-> **Other ways to open it:** on a narrow screen, tap **How to give ›** under the medicine name. In **Edit Prescription**, tap **How to give ›** under the medicine (amber while nothing is set). Edit Prescription looks and works the same way as the doctor panel.
+@chips: info | How to give | Tap to open · Dose column || info | Dilute / Rate | Tap to open · When column || warn | Amber border | A warning: check it || info | Blue dot | Your usual choice, filled in
 
 ---
 
 ## N. The How to give window
 
-📷 **SCREENSHOT ij4:** How to give for B-12: given on its own, under the skin, in the abdomen.
-**Mark:** (1) On its own, (2) In one syringe with another injection, (3) Route, (4) Place, (5) Dilute with, (6) the body picture, (7) The dispenser reads, (8) Save.
+📷 **SCREENSHOT ij4:** B-12 on its own, under the skin, in the abdomen.
+**Mark:** (1) On its own, (2) In one syringe, (3) Route, (4) Place, (5) Dilute, (6) body picture, (7) what the dispenser reads, (8) Save.
 
-**GIVE IT** (shown when the prescription has another injection)
+@flow: syringe | **On its own** or **In one syringe** || drop | **Route** || pin | **Place** + Left / Right || flask | **Dilute** (optional) || check | Read the box · **Save**
 
-- **On its own**: its own syringe and needle (the usual choice).
-- **In one syringe with <other injection>**: see "Two injections in one syringe".
-
-**ROUTE**
-
-- **IM** (muscle), **IV** (vein), **IV slow**, **SC** (under the skin), **ID** (into the skin), **In drip**. Tap the chosen one again to unselect it.
-- **INTO WHICH DRIP** (route In drip only): pick the drip on this prescription. If there is none, add the drip first (for example Normal Saline 100 ml).
-
-**PLACE** (IM, SC and ID only)
-
-- IM: Shoulder, Hip, Thigh · SC: Abdomen, Shoulder, Thigh · ID: Forearm.
-- Then **Left** or **Right** (the abdomen has no side).
-
-**DILUTE WITH** (optional)
-
-- **WFI** (water), **NS** (saline 0.9%), **Ligno 1%**, then the amount: 1, 2, 3.5, 5 or 10 ml.
-
-**Drip: HOW FAST**
-
-- **drops/min**, **min**, **h** or **Fast**, and the number (drops a minute, or over how many minutes / hours).
-- Injections given into the drip are set on the injection itself (route **In drip**).
-
-**THE DISPENSER READS**
-
-- This box shows, in plain words, exactly what the dispenser will see, for example: SC (under the skin) · Abdomen.
-- **Save** keeps it. **Clear** removes all details from the line. Closing with **X** keeps the old values.
+@tiles: syringe | IM | Into the muscle · shoulder, hip, thigh || syringe | SC | Under the skin · abdomen, shoulder, thigh || syringe | ID | Into the skin · forearm || drop | IV · IV slow | Into the vein · no place || drop | In drip | Pick the drip on this prescription || clock | Drip speed | Drops/min, minutes, hours or Fast
 
 ---
 
-## N. The body picture: three ways to pick the place
+## N. The body picture
 
-> **Way 1:** tap a **PLACE** button (Abdomen, Shoulder, Thigh…) and then Left / Right.
-> **Way 2:** tap a dot on the **Whole body** picture (front and back).
-> **Way 3:** switch to **Body parts** and tap the close-up, then Left / Right.
+📷 **SCREENSHOT ij3:** Body parts: the hip, left side.
+**Mark:** (1) Whole body / Body parts, (2) the place, (3) how to find it, (4) Left / Right, (5) does not fit the route.
 
-**Whole body** (the right side of the window in the picture above)
+@rules: + R / L = the **patient's** own side || + Tap a place: the usual route fills in || + **Blue** dots fit the route || - No picture for IV, IV slow, In drip
 
-- Front and back. Tap a dot. **Blue** dots fit the chosen route; grey ones do not, but can still be tapped.
-- **R / L are the patient's own sides.** On the front the patient's right is on your left; on the back the patient's left is on your left.
-- The hip is on the back; the forearm, abdomen and thigh are on the front.
-- The line under the picture says what you picked and how to find it, for example Abdomen — 2 inches (5 cm) away from the navel.
-
-📷 **SCREENSHOT ij3:** Body parts: the hip picked on the left side.
-**Mark:** (1) Whole body / Body parts, (2) the chosen place, (3) how to find it, (4) Left / Right, (5) a place that does not fit the route (grey).
-
-| Place | How to find it |
-|---|---|
-| Shoulder (deltoid) | 3 fingers below the shoulder bone |
-| Hip (gluteal) | Upper outer quarter of the buttock |
-| Thigh (vastus lateralis) | Outer side, middle third |
-| Abdomen | 2 inches (5 cm) away from the navel |
-| Forearm | Inner forearm, middle |
-
-- Tapping a place also sets the usual route when none is set (or the set one does not fit): abdomen → **SC**, forearm → **ID**, the rest → **IM**.
-- The app remembers which view you like on this PC.
-- No body picture for **IV**, **IV slow** or **In drip**: there is no place to pick.
+@tiles: pin | Shoulder | 3 fingers below the shoulder bone || pin | Hip | Upper outer quarter of the buttock || pin | Thigh | Outer side, middle third || pin | Abdomen | 2 inches (5 cm) from the navel || pin | Forearm | Inner side, middle
 
 ---
 
-## N. Two injections in one syringe (shared injections)
+## N. Two injections in one syringe
 
-**How to do it**
+@flow: plus | Add both injections || tap | **How to give** on the one drawn in || syringe | Pick **In one syringe with …** || check | **Save**, then route on the **main** one
 
-1. Add both injections to the prescription.
-2. Open **How to give** on the injection that is **drawn into** the other (in the pictures: Paracetamol 2 cc is drawn into B-12).
-3. Under **GIVE IT**, pick **In one syringe with <the other injection>** (mark 2 in the window picture above).
-4. **Save.** Then set the **route and place on the main injection** (B-12). Both are given the same way, in the same place.
+📷 **SCREENSHOT ij5:** B-12 and Paracetamol in one syringe.
+**Mark:** (1) the joining line, (2) Syringe 1 · 2 together, (3) In syringe 1, (4) Same as syringe 1, (5) Unlink.
 
-- Only injections **already on this prescription** can be picked.
-- The app does not know which medicines are safe to mix. It reminds you: make sure the doctors' list says this mix is safe.
+@chips: gold | Syringe 1 · 2 together | The main injection || gold | In syringe 1 | Drawn into it || warn | Route for both | Set it on the main one || grey | Unlink | Give them separately
 
-**What you see afterwards**
-
-📷 **SCREENSHOT ij5:** B-12 and Paracetamol 2 cc joined in one syringe.
-**Mark:** (1) the coloured line joining them, (2) Syringe 1 · 2 together, (3) In syringe 1, (4) Same as syringe 1, (5) Unlink.
-
-- The drawn-in injection moves **right under** the main one, set in, and a **coloured line with dots** joins them.
-- Tags: **Syringe 1 · 2 together** on the main one, **In syringe 1** on the drawn-in one. Each syringe has its own colour.
-- The drawn-in one's route pill reads **Same as syringe 1**, and its second pill names the medicine it is mixed with (**+ B-12 …**).
-- If the main one has no route yet, its pill reads **Route for both**, in amber. Set it.
-
-> **Other ways to undo it:** press **Unlink** on either tag (both are then given separately; nothing else is lost), or open How to give on the drawn-in injection and pick **On its own**.
-
-- The dispenser sees the pair joined the same way, with one box saying what to mix and where to inject, and takes **one syringe and one needle** for it.
+@rules: + Only injections **already on this prescription** || - The app does not check the mix: **you do**
 
 ---
 
 ## N. Warnings (they never stop you)
 
-| Warning | Means |
-|---|---|
-| Usually given into the muscle only… | A depot / oily / benzathine medicine was set to a vein or a drip. |
-| A site is set but no route | Pick IM, SC or ID. |
-| Under 2 years: the thigh is preferred | A small child with the hip picked. |
-| The shoulder takes up to 2 ml (1 ml for a child) | Use the thigh or hip, or split the dose. |
-| Two medicines in one syringe… | Check the mix is safe. |
-
-- Age warnings show on the doctor panel only, not in Edit Prescription.
+@chips: warn | Muscle only | Depot / oily medicine set to a vein || warn | Site but no route | Pick IM, SC or ID || warn | Under 2: thigh | Small child, hip picked || warn | Shoulder: max 2 ml | Use thigh or hip, or split || warn | Two in one syringe | Check the mix is safe || stop | Listed twice | Remove one line before Save
 
 ---
 
-## N. Your usual choices are filled in
+## N. Filled in for you
 
-- When you have picked the same way of giving a medicine **at least 2 of your last 5 times**, it is filled in for you. A small **blue dot** on the pill says so: Your usual (3 of last 5).
-- If you have no usual yet, the most used choice on this desk is filled in: Usual on this desk (4 times).
-- Adults and children (under 12) are remembered separately. It stays on this PC.
-- "In one syringe with" is never filled in by itself.
-- Always check the pre-filled choice. Change it if this patient needs something else.
+@tiles: dot | Your usual | Same choice in 2 of your last 5 || pc | Usual on this desk | When you have none yet || family | Adults · children | Remembered apart
 
----
-
-## N. The same medicine twice
-
-- The same medicine with the same form and strength cannot be on one prescription twice.
-- Adding it again **replaces** the line that is there.
-- A row marked **Listed twice · remove one line** must be fixed. **Save Prescription** (or **Update** in Edit Prescription) is refused until then.
+@rules: + Always **check** the filled-in choice || - **In one syringe** is never filled in
 
 ---
 
 ## N. Sugar on the vitals
 
-- Where the sugar test is switched on, reception picks the test: **RBS**, **FBS**, **2-h PP** or **HbA1c**.
-- Your **Sugar** tile is coloured by that test's own normal range and shows the test name, plus **Diabetic** when the patient is a known diabetic.
+@sugar: Low, Normal, A little high, High || FBS · fasting | below 70 | 70–99 | 100–125 | 126+ || RBS · 2-h PP | below 70 | 70–139 | 140–199 | 200+ || HbA1c % | — | below 5.7 | 5.7–6.4 | 6.5+
+
+@tiles: drop | Sugar tile | Test name + colour of its range || heart | Diabetic | A known diabetic
 
 ---
 
-## N. Families: what you should know
+## N. Families
 
 @include SHARED_FAMILY_EN.md
 
-- The name on the **token** is the patient you are seeing. If a name, age or family looks wrong, tell reception: they fix it with **Fix family**.
-- Doctors **do not approve** family fixes. Supervisors and managers do.
+@rules: + The **token's** name is your patient || - Doctors do not approve family fixes: **tell reception**
 
 ---
-Problems? Report them to your supervisor or IT straight away.
+Problems? Tell your supervisor or IT straight away.

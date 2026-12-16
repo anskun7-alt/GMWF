@@ -1,3 +1,4 @@
+import 'package:gmwf/services/injection_visit.dart';
 import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/branch_records.dart';
 import '../utils/ui_stall_monitor.dart';
@@ -57,8 +58,11 @@ import 'package:gmwf/services/stock/stock_empty_duplicates.dart';
 import 'package:gmwf/services/patient_repair.dart';
 import 'package:gmwf/services/token_sync_repair.dart';
 import 'package:gmwf/services/token_duplicate_merge.dart';
+import 'package:gmwf/services/patient_manage.dart';
 import 'package:gmwf/services/dispensary_archive.dart';
 import 'package:gmwf/services/branch_scope.dart';
+import 'package:gmwf/services/serial_branch.dart';
+import 'package:gmwf/services/misfiled_token_cleanup.dart';
 import 'package:gmwf/services/stock/stock_sync.dart';
 import 'package:gmwf/services/stock/stock_month_close.dart';
 import 'package:gmwf/services/donation_box_storage.dart';
@@ -393,7 +397,10 @@ class SyncService {
         // Exact copies of one token (same person, medicines, dispense, CNIC) merge into one;
         // the copies are kept in local_entries_merged. Every start: old copies can come back
         // from a desk's re-send backlog (token_duplicate_merge.dart).
+        await MisfiledTokenCleanup.run();
         await TokenDuplicateMerge.run();
+        // A person saved twice in one family, as the adult and as a child: the child goes.
+        await PatientManage.runAdultChildCleanup();
         await DispensaryArchive.runIfNeeded();
       }));
       // One-time: other branches' swept items leave this PC's upload queues (branch_scope.dart).
@@ -3095,6 +3102,14 @@ class SyncService {
           }
         }
 
+        // A token queued under another branch by an older build: the real one uploads under its
+        // own branch, this one would only make the wrong copy again. Leaves the queue.
+        if (SerialBranch.isMisfiled(action)) {
+          SerialBranch.note('upload $type', action['serial'] ?? (action['data'] as Map?)?['serial'], action['branchId']);
+          await queueBox.delete(key);
+          continue;
+        }
+
         // Own branch only (user, 2026-12-09): an item filed under the wrong branch, another
         // branch's record on a non-HQ PC, or a record with no branch from an HQ account stays
         // in the queue untouched instead of being uploaded as this branch's data.
@@ -3569,15 +3584,9 @@ class SyncService {
             final dateKey = (action['dateKey'] ?? data['dateKey'])?.toString() ?? LocalStorageService.getTodayDateKey();
             if (serial == null || serial.isEmpty) throw Exception('Missing serial');
             final queueType = resolveQueueType((action['queueType'] ?? data['queueType'])?.toString(), branchId: branchId);
-            final campDocKey = CampSessionService.getCampDateDocId(
-              branchId: branchId,
-              dateKey: dateKey,
-              campId: data['campId']?.toString() ?? data['dispensaryId']?.toString(),
-              dispensaryTag: data['dispensaryTag']?.toString(),
-              serial: serial,
-            );
             await _db.collection('branches').doc(branchId).collection('dispensary_charges').doc(dateKey).collection('charges').doc(serial).set({...data, 'queueType': queueType}, SetOptions(merge: true));
-            await _db.collection('branches').doc(branchId).collection('serials').doc(campDocKey).collection(queueType).doc(serial).set({'daysOfMedicine': (data['daysOfMedicine'] as num?)?.toInt() ?? 1}, SetOptions(merge: true));
+            // The token's days are not written here: they come with its prescription. A late charge
+            // used to write its old days over a visit the doctor had since changed.
           }
           else if (type == 'update_inventory') {
             final nestedData = action['data'] is Map
@@ -3764,6 +3773,9 @@ class SyncService {
                 reason: data['doctorReason']?.toString() ?? 'Approved by Doctor',
                 approvedBy: data['approvedBy']?.toString() ?? 'Doctor',
                 requestId: requestId,
+                // Uploaded late, it is still only for the day it was approved.
+                dateKey: data['dateKey']?.toString(),
+                emergency: InjectionVisit.isEmergency(data),
               );
             }
 

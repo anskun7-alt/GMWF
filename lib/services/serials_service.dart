@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/services/branch_records.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -6,11 +8,16 @@ import 'package:intl/intl.dart';
 import 'package:rxdart/rxdart.dart';
 import 'package:hive/hive.dart';
 
+import 'branch_scope.dart';
 import 'camp_session_service.dart';
+import 'cloud/lan_firestore_gate.dart';
 import 'local_storage_service.dart';
 import 'dispensary_archive.dart';
 import 'finance_local_storage.dart';
 import 'firestore_rest_service.dart';
+import 'home_dashboard_service.dart' show CloudDayCounts, cloudDayCountsTtl, cloudDayCountsWerePartial, fetchCloudDayCountsCached;
+import 'token_day_money.dart';
+import 'serial_branch.dart';
 import '../realtime/realtime_manager.dart';
 
 List<String> _dateStrings(DateTime start, DateTime end) {
@@ -251,26 +258,137 @@ bool _matchesShift(Map<String, dynamic> data, String? shiftFilter) {
   return normShift == 'morning' || normShift == 'day';
 }
 
-Future<Map<String, int>> _getDailySerialsSummary(String branchId, String ds, String todayKey, [String? subDispensary, String? shift]) async {
+// ── Past days: when a figure may be kept ──────────────────────────────────────
+// A past day used to be stored for good the first time it was shown, even when this PC held
+// only a few of the day's tokens (4 Dec: 8 of 85 tokens stayed on screen). Now a day is kept
+// on disk only once the cloud's counts agree with it ('v3|…', with the time it was checked),
+// and it is checked again after [cloudDayCountsTtl]. A day that could not be checked (LAN desk,
+// no internet) is counted from this PC and kept in memory until one of its tokens changes.
+
+String _daySummaryKey(String branch, String sub, String shift, String ds) =>
+    'v3|$branch|$sub|$shift|$ds|serials_summary';
+
+/// The cloud's token counts of one branch day, or null when they could not be read in full.
+Future<CloudDayCounts?> Function(String branchId, DateTime day) _cloudCounts = _readCloudCounts;
+
+/// One token document of the cloud, and one branch day's documents ([ok] false: a read failed).
+typedef CloudTokenDoc = ({String queue, String id, String camp, Map<String, dynamic> data});
+typedef CloudDayRead = ({List<CloudTokenDoc> docs, bool ok});
+
+Future<CloudDayRead> Function(
+    String branchId, String ds, String? subDispensary) _cloudDocs = _readCloudDocs;
+
+@visibleForTesting
+void debugSetSerialsCloud({
+  Future<CloudDayCounts?> Function(String branchId, DateTime day)? counts,
+  Future<CloudDayRead> Function(
+          String branchId, String ds, String? subDispensary)?
+      docs,
+}) {
+  _cloudCounts = counts ?? _readCloudCounts;
+  _cloudDocs = docs ?? _readCloudDocs;
+  _localDays.clear();
+  _changedDays.clear();
+}
+
+Future<CloudDayCounts?> _readCloudCounts(String branchId, DateTime day) async {
+  final counts = await fetchCloudDayCountsCached(branchId, day);
+  return cloudDayCountsWerePartial(branchId, day) ? null : counts;
+}
+
+bool _mayAskCloud(String branchId) {
+  try {
+    return !LanFirestoreGate.isLanDesk && BranchScope.mayDownload(branchId);
+  } catch (e, st) {
+    logQuiet(e, st, 'serials_service#14');
+    return false;
+  }
+}
+
+final Map<String, Map<String, int>> _localDays = {};
+/// ddMMyy -> when one of its tokens last changed here.
+final Map<String, DateTime> _changedDays = {};
+final Map<String, (Box, StreamSubscription)> _dayWatch = {};
+
+/// Forgets a day's figures as soon as one of its tokens changes on this PC.
+void _watchDayChanges() {
+  for (final name in [LocalStorageService.entriesBox, LocalStorageService.dispensaryBox]) {
+    if (!Hive.isBoxOpen(name)) continue;
+    final box = Hive.box(name);
+    final old = _dayWatch[name];
+    if (old != null && identical(old.$1, box)) continue;
+    old?.$2.cancel();
+    _localDays.clear();
+    _dayWatch[name] = (
+      box,
+      box.watch().listen((e) {
+        final day = RegExp(r'(?<!\d)(\d{6})(?!\d)').firstMatch(e.key.toString())?.group(1);
+        if (day == null) {
+          _localDays.clear();
+          return;
+        }
+        _changedDays[day] = DateTime.now();
+        _localDays.removeWhere((k, _) => k.contains('|$day|'));
+      })
+    );
+  }
+}
+
+/// The stored figures of a checked day: (figures, still fresh).
+(Map<String, int>, bool)? _storedDay(String cacheKey, String ds) {
+  if (!Hive.isBoxOpen('branch_data_cache')) return null;
+  final v = Hive.box('branch_data_cache').get(cacheKey);
+  if (v is! Map || v['summary'] is! Map) return null;
+  final summary = <String, int>{
+    for (final e in (v['summary'] as Map).entries)
+      if (e.value is num) e.key.toString(): (e.value as num).toInt(),
+  };
+  var fresh = false;
+  try {
+    final at = DateTime.fromMillisecondsSinceEpoch(LocalStorageService.intOf(v['at']));
+    final now = DateTime.now();
+    final changed = _changedDays[ds];
+    fresh = (changed == null || changed.isBefore(at)) &&
+        now.difference(at) < cloudDayCountsTtl(LocalStorageService.parseDdMMyy(ds), now);
+  } catch (e, st) {
+    logQuiet(e, st, 'serials_service#15');
+  }
+  return (summary, fresh);
+}
+
+Map<String, int> _larger(Map<String, int> a, Map<String, int>? b) =>
+    b != null && (b['total'] ?? 0) > (a['total'] ?? 0) ? b : a;
+
+/// [localOnly]: this PC's figures at once, without asking the cloud (shown first).
+Future<Map<String, int>> _getDailySerialsSummary(String branchId, String ds, String todayKey,
+    [String? subDispensary, String? shift, bool localOnly = false]) async {
   final normBranchId = branchId.toLowerCase().trim();
   final subKey = (subDispensary != null && subDispensary.isNotEmpty && subDispensary != 'all') ? subDispensary.toLowerCase().trim() : 'all';
   final shiftKey = (shift != null && shift.isNotEmpty && shift != 'all') ? shift.toLowerCase().trim() : 'all';
-  final cacheKey = 'v2|$normBranchId|$subKey|$shiftKey|$ds|serials_summary';
-  
-  // 1. For past days, check Hive cache first
-  if (ds != todayKey) {
+  final cacheKey = _daySummaryKey(normBranchId, subKey, shiftKey, ds);
+  final isPast = ds != todayKey;
+
+  final started = DateTime.now();
+
+  // 1. A past day that was checked against the cloud lately.
+  Map<String, int>? stored;
+  if (isPast) {
     try {
       if (!Hive.isBoxOpen('branch_data_cache')) {
         await Hive.openBox('branch_data_cache');
       }
-      final box = Hive.box('branch_data_cache');
-      final cached = box.get(cacheKey) ?? (shiftKey == 'all' ? box.get('v2|$normBranchId|$subKey|$ds|serials_summary') : null);
-      if (cached is Map) {
-        return Map<String, int>.from(cached.cast<String, int>());
-      }
+      _watchDayChanges();
+      final s = _storedDay(cacheKey, ds);
+      if (s != null && s.$2) return s.$1;
+      stored = s?.$1;
+      final mem = _localDays[cacheKey];
+      if (mem != null && (localOnly || !_mayAskCloud(normBranchId))) return _larger(mem, stored);
     } catch (e, st) { logQuiet(e, st, 'serials_service#1'); }
   }
-  
+
+  // Every token of the day on this PC, before the camp / shift filters (for the check below).
+  final Map<String, int> allLocalDays = {};
+
   // 2. LOCAL-FIRST: Count from local Hive boxes (entriesBox + dispensaryBox)
   final Map<String, Map<String, dynamic>> localTokenMap = {};
   final Set<String> zakatSerials = {};
@@ -283,21 +401,15 @@ Future<Map<String, int>> _getDailySerialsSummary(String branchId, String ds, Str
     final isDeleted = data['isDeleted'] == true || status == 'deleted' || syncStatus == 'deleted' || status == 'void' || status == 'cancelled';
     if (isDeleted) return;
 
-    if (!_matchesSubDispensary(data, subDispensary, fallbackId)) return;
-    if (!_matchesShift(data, shift)) return;
-
     final rawSerial = (data['serial'] ?? data['tokenSerial'] ?? data['id'] ?? fallbackId).toString().trim();
-    if (rawSerial.isEmpty) return;
-    final upperSerial = rawSerial.toUpperCase();
+    if (rawSerial.isEmpty || !SerialBranch.fits(rawSerial, normBranchId)) return;
 
     // Canonical key without branch prefix so 'KARACHI-280926-SADD-013' and '280926-SADD-013' deduplicate
-    String canonicalSerial = upperSerial;
-    if (canonicalSerial.contains('-')) {
-      final parts = canonicalSerial.split('-');
-      if (parts.length >= 3 && parts[1].length == 6 && int.tryParse(parts[1]) != null) {
-        canonicalSerial = parts.sublist(1).join('-');
-      }
-    }
+    final canonicalSerial = TokenDayMoney.serialKey(rawSerial);
+    allLocalDays.putIfAbsent(canonicalSerial, () => TokenDayMoney.daysOf(data));
+
+    if (!_matchesSubDispensary(data, subDispensary, fallbackId)) return;
+    if (!_matchesShift(data, shift)) return;
 
     // Determine queue type
     final qt = (data['queueType'] ?? data['category'] ?? data['type'] ?? '').toString().toLowerCase().trim();
@@ -390,6 +502,9 @@ Future<Map<String, int>> _getDailySerialsSummary(String branchId, String ds, Str
       for (final k in dBox.keys.toList()) {
         final val = dBox.get(k);
         if (val is! Map) continue;
+        // Another day's record: skipped before copying it (this box is read once per day shown).
+        final own = val['dateKey'];
+        if (own is String && own.trim().length == 6 && own.trim() != ds) continue;
         final d = Map<String, dynamic>.from(val);
         final b = (d['branchId'] ?? '').toString().toLowerCase().trim();
         String dk = (d['dateKey'] ?? d['date'] ?? '').toString().trim();
@@ -434,162 +549,182 @@ Future<Map<String, int>> _getDailySerialsSummary(String branchId, String ds, Str
     }
   } catch (e, st) { logQuiet(e, st, 'serials_service#4'); }
 
-  // 3. If local data found, compute summary from it
-  if (localTokenMap.isNotEmpty) {
-    return _buildSummaryFromTokenMap(localTokenMap, zakatSerials, nonZakatSerials, gmwfSerials, ds, todayKey, cacheKey);
+  Map<String, int> build() =>
+      _buildSummaryFromTokenMap(localTokenMap, zakatSerials, nonZakatSerials, gmwfSerials);
+
+  // 3. Today: this PC's tokens, the cloud only when it holds none.
+  if (!isPast && localTokenMap.isNotEmpty) return build();
+
+  if (isPast) {
+    final local = build();
+    if (localOnly) {
+      _localDays[cacheKey] = local;
+      return _larger(local, stored);
+    }
+    final day = _tryDay(ds);
+    final counts = day != null && _mayAskCloud(normBranchId) ? await _cloudCounts(normBranchId, day) : null;
+    if (counts == null) {
+      _localDays[cacheKey] = local;
+      return _larger(local, stored);
+    }
+    var cloudTokens = 0, cloudDays = 0;
+    for (final queues in counts.values) {
+      for (final c in queues.values) {
+        cloudTokens += c.total;
+        cloudDays += c.total + c.extraDays;
+      }
+    }
+    if (TokenDayMoney.isComplete(
+      localTokens: allLocalDays.length,
+      localDays: allLocalDays.values.fold(0, (a, b) => a + b),
+      cloudTokens: cloudTokens,
+      cloudDays: cloudDays,
+    )) {
+      return _keepDay(cacheKey, started, local);
+    }
   }
 
-  // 4. FALLBACK: Only query Firestore if local Hive is completely empty for this day
-  try {
-    final queues = ['zakat', 'non-zakat', 'gmwf'];
-    final candidateBranches = <String>{};
-    if (normBranchId.isEmpty || normBranchId == 'all' || normBranchId == 'global') {
-      candidateBranches.addAll(['karachi', 'gujrat', 'sialkot', 'rawalpindi', 'jalalpurjattan', 'jalalpur_jattan']);
+  // 4. This PC misses tokens of the day (or holds older copies): join the cloud's.
+  final read = await _cloudDocs(normBranchId, ds, subDispensary);
+  for (final d in read.docs) {
+    final data = d.data;
+    final status = (data['status'] ?? '').toString().toLowerCase().trim();
+    final syncStatus = (data['syncStatus'] ?? '').toString().toLowerCase().trim();
+    if (data['isDeleted'] == true || status == 'deleted' || syncStatus == 'deleted' || status == 'void' || status == 'cancelled') continue;
+
+    final rawSerial = (data['serial'] ?? data['tokenSerial'] ?? data['id'] ?? data['tokenNumber'] ?? d.id).toString().trim();
+    if (!SerialBranch.fits(rawSerial, normBranchId)) continue;
+    if (!_matchesSubDispensary(data, subDispensary, d.id)) continue;
+    if (!_matchesShift(data, shift)) continue;
+
+    final cleanNum = int.tryParse(rawSerial.replaceAll(RegExp(r'[^0-9]'), ''));
+    final prefix = d.queue == 'non-zakat' ? 'NZ' : (d.queue == 'zakat' ? 'Z' : 'G');
+    final facility = (data['campId'] ?? data['dispensaryId'] ?? data['dispensaryTag'] ?? d.camp).toString().toLowerCase().trim();
+    final key = rawSerial.contains('-')
+        ? TokenDayMoney.serialKey(rawSerial)
+        : ((cleanNum != null && cleanNum > 0) ? '$facility-$prefix-${cleanNum % 1000}' : '${facility}_${d.queue}_${d.id}');
+
+    final mine = localTokenMap[key];
+    if (mine != null && !TokenDayMoney.cloudIsNewer(mine, data)) continue;
+    localTokenMap[key] = data;
+    zakatSerials.remove(key);
+    nonZakatSerials.remove(key);
+    gmwfSerials.remove(key);
+    if (d.queue == 'zakat') {
+      zakatSerials.add(key);
+    } else if (d.queue == 'non-zakat') {
+      nonZakatSerials.add(key);
     } else {
-      final canonical = LocalStorageService.sanitizeBranchId(normBranchId, fallback: normBranchId);
-      candidateBranches.addAll(CampSessionService.firestoreBranchIds(canonical));
+      gmwfSerials.add(key);
     }
-
-    final futures = <Future<QuerySnapshot<Map<String, dynamic>>>>[];
-    final queryQueues = <String>[];
-    for (final fsBranch in candidateBranches) {
-      final dateDocs = CampSessionService.getAllCampDateDocIds(
-        branchId: fsBranch,
-        dateKey: ds,
-        selectedCamp: subDispensary,
-      );
-      for (final docKey in dateDocs) {
-        for (final q in queues) {
-          futures.add(FirebaseFirestore.instance
-              .collection('branches/$fsBranch/serials/$docKey/$q')
-              .get()
-              .timeout(const Duration(seconds: 12))
-              .catchError((_) => FirebaseFirestore.instance
-                  .collection('_empty_')
-                  .limit(0)
-                  .get()));
-          queryQueues.add(q);
-        }
-      }
-    }
-
-    final snaps = await Future.wait(futures);
-
-    int foundDocsCount = 0;
-    for (int i = 0; i < snaps.length; i++) {
-      final q = queryQueues[i];
-      final snap = snaps[i];
-      foundDocsCount += snap.docs.length;
-      for (final doc in snap.docs) {
-        final data = doc.data();
-        final status = (data['status'] ?? '').toString().toLowerCase().trim();
-        final syncStatus = (data['syncStatus'] ?? '').toString().toLowerCase().trim();
-        final isDeleted = data['isDeleted'] == true || status == 'deleted' || syncStatus == 'deleted' || status == 'void' || status == 'cancelled';
-        if (isDeleted) continue;
-
-        if (!_matchesSubDispensary(data, subDispensary, doc.id)) continue;
-        if (!_matchesShift(data, shift)) continue;
-
-        final rawSerial = (data['serial'] ?? data['tokenSerial'] ?? data['id'] ?? data['tokenNumber'] ?? doc.id).toString().trim();
-        final cleanNum = int.tryParse(rawSerial.replaceAll(RegExp(r'[^0-9]'), ''));
-        final facilityKey = (data['campId'] ?? data['dispensaryId'] ?? data['dispensaryTag'] ?? doc.reference.parent.parent?.id ?? '').toString().toLowerCase().trim();
-        final prefix = q == 'non-zakat' ? 'NZ' : (q == 'zakat' ? 'Z' : 'G');
-        final uniqueKey = (rawSerial.isNotEmpty && rawSerial.contains('-'))
-            ? rawSerial
-            : ((cleanNum != null && cleanNum > 0) ? '$facilityKey-$prefix-${cleanNum % 1000}' : '${facilityKey}_${q}_${doc.id}');
-
-        if (localTokenMap.containsKey(uniqueKey)) continue;
-        localTokenMap[uniqueKey] = data;
-
-        if (q == 'zakat') zakatSerials.add(uniqueKey);
-        else if (q == 'non-zakat') nonZakatSerials.add(uniqueKey);
-        else gmwfSerials.add(uniqueKey);
-      }
-    }
-
-    // Fallback: Query REST if SDK returned 0 documents
-    if (foundDocsCount == 0) {
-      for (final fsBranch in candidateBranches) {
-        final dateDocs = CampSessionService.getAllCampDateDocIds(
-          branchId: fsBranch,
-          dateKey: ds,
-          selectedCamp: subDispensary,
-        );
-        for (final docKey in dateDocs) {
-          for (final q in queues) {
-            final docs = await FirestoreRestService.instance.fetchSerials(
-              branchId: fsBranch,
-              campDocKey: docKey,
-              queueType: q,
-            );
-            foundDocsCount += docs.length;
-            for (final data in docs) {
-              final status = (data['status'] ?? data['dispenseStatus'] ?? '').toString().toLowerCase().trim();
-              final syncStatus = (data['syncStatus'] ?? '').toString().toLowerCase().trim();
-              final isDeleted = data['isDeleted'] == true || status == 'deleted' || syncStatus == 'deleted' || status == 'void' || status == 'cancelled';
-              if (isDeleted) continue;
-
-              final rawSerial = (data['serial'] ?? data['id'] ?? '').toString().trim();
-              if (rawSerial.isEmpty) continue;
-
-              if (!_matchesSubDispensary(data, subDispensary, rawSerial)) continue;
-              if (!_matchesShift(data, shift)) continue;
-
-              final uniqueKey = '$fsBranch-$rawSerial';
-              if (localTokenMap.containsKey(uniqueKey)) continue;
-              localTokenMap[uniqueKey] = data;
-
-              final effectiveQ = (data['queueType'] ?? q).toString().toLowerCase().trim();
-              if (effectiveQ == 'zakat') {
-                zakatSerials.add(uniqueKey);
-              } else if (effectiveQ == 'non-zakat') {
-                nonZakatSerials.add(uniqueKey);
-              } else {
-                gmwfSerials.add(uniqueKey);
-              }
-            }
-          }
-        }
-
-        // Also check direct dispensary collection via REST
-        try {
-          final dispDocs = await FirestoreRestService.instance.fetchDispensary(
-            branchId: fsBranch,
-            dateKey: ds,
-          );
-          for (final data in dispDocs) {
-            final status = (data['status'] ?? data['dispenseStatus'] ?? '').toString().toLowerCase().trim();
-            final syncStatus = (data['syncStatus'] ?? '').toString().toLowerCase().trim();
-            final isDeleted = data['isDeleted'] == true || status == 'deleted' || syncStatus == 'deleted' || status == 'void' || status == 'cancelled';
-            if (isDeleted) continue;
-
-            final rawSerial = (data['serial'] ?? data['id'] ?? '').toString().trim();
-            if (rawSerial.isEmpty) continue;
-
-            if (!_matchesSubDispensary(data, subDispensary, rawSerial)) continue;
-            if (!_matchesShift(data, shift)) continue;
-
-            final uniqueKey = '$fsBranch-$rawSerial';
-            if (localTokenMap.containsKey(uniqueKey)) continue;
-            localTokenMap[uniqueKey] = data;
-
-            final effectiveQ = (data['queueType'] ?? 'zakat').toString().toLowerCase().trim();
-            if (effectiveQ == 'zakat') {
-              zakatSerials.add(uniqueKey);
-            } else if (effectiveQ == 'non-zakat') {
-              nonZakatSerials.add(uniqueKey);
-            } else {
-              gmwfSerials.add(uniqueKey);
-            }
-          }
-        } catch (e, st) { logQuiet(e, st, 'serials_service#5'); }
-      }
-    }
-  } catch (e) {
-    debugPrint('[SerialsService] Firestore fallback query failed: $e');
   }
 
-  return _buildSummaryFromTokenMap(localTokenMap, zakatSerials, nonZakatSerials, gmwfSerials, ds, todayKey, cacheKey);
+  final joined = build();
+  if (!isPast) return joined;
+  if (!read.ok) return _larger(joined, stored); // a read failed: shown, not kept
+  return _keepDay(cacheKey, started, joined);
+}
+
+/// Whether the cloud holds tokens of a past day (ddMMyy) that this PC misses, or newer ones.
+/// Null when it could not be asked.
+Future<bool?> cloudDayHasMore(String branchId, String ds, {required int tokens, required int days}) async {
+  final b = branchId.toLowerCase().trim();
+  final day = _tryDay(ds);
+  if (day == null || !_mayAskCloud(b)) return null;
+  final counts = await _cloudCounts(b, day);
+  if (counts == null) return null;
+  var cloudTokens = 0, cloudDays = 0;
+  for (final queues in counts.values) {
+    for (final c in queues.values) {
+      cloudTokens += c.total;
+      cloudDays += c.total + c.extraDays;
+    }
+  }
+  return !TokenDayMoney.isComplete(
+      localTokens: tokens, localDays: days, cloudTokens: cloudTokens, cloudDays: cloudDays);
+}
+
+DateTime? _tryDay(String ds) {
+  try {
+    return LocalStorageService.parseDdMMyy(ds);
+  } catch (_) {
+    return null;
+  }
+}
+
+Map<String, int> _keepDay(String cacheKey, DateTime checkedAt, Map<String, int> summary) {
+  try {
+    if (Hive.isBoxOpen('branch_data_cache')) {
+      Hive.box('branch_data_cache').put(cacheKey, {
+        'summary': summary,
+        'at': checkedAt.millisecondsSinceEpoch,
+      });
+    }
+  } catch (e, st) { logQuiet(e, st, 'serials_service#6'); }
+  return summary;
+}
+
+Future<CloudDayRead> _readCloudDocs(
+    String normBranchId, String ds, String? subDispensary) async {
+  const queues = ['zakat', 'non-zakat', 'gmwf'];
+  final candidateBranches = <String>{};
+  if (normBranchId.isEmpty || normBranchId == 'all' || normBranchId == 'global') {
+    candidateBranches.addAll(['karachi', 'gujrat', 'sialkot', 'rawalpindi', 'jalalpurjattan', 'jalalpur_jattan']);
+  } else {
+    final canonical = LocalStorageService.sanitizeBranchId(normBranchId, fallback: normBranchId);
+    candidateBranches.addAll(CampSessionService.firestoreBranchIds(canonical));
+  }
+  final out = <CloudTokenDoc>[];
+  var failed = false;
+
+  Iterable<String> dayDocs(String b) =>
+      CampSessionService.getAllCampDateDocIds(branchId: b, dateKey: ds, selectedCamp: subDispensary);
+
+  final reads = <Future<void>>[];
+  for (final b in candidateBranches) {
+    for (final docKey in dayDocs(b)) {
+      for (final q in queues) {
+        reads.add(() async {
+          try {
+            final snap = await FirebaseFirestore.instance
+                .collection('branches/$b/serials/$docKey/$q')
+                .get()
+                .timeout(const Duration(seconds: 12));
+            // An offline Firestore answers from its empty cache: that is not a read.
+            if (snap.docs.isEmpty && snap.metadata.isFromCache) failed = true;
+            for (final doc in snap.docs) {
+              out.add((queue: q, id: doc.id, camp: docKey, data: doc.data()));
+            }
+          } catch (e) {
+            failed = true;
+            debugPrint('[SerialsService] cloud tokens $b/$docKey/$q failed: $e');
+          }
+        }());
+      }
+    }
+  }
+  await Future.wait(reads);
+
+  // The SDK found nothing: ask over REST, where an SDK without a connection cannot hide tokens.
+  if (out.isEmpty) {
+    for (final b in candidateBranches) {
+      for (final docKey in dayDocs(b)) {
+        for (final q in queues) {
+          for (final data in await FirestoreRestService.instance.fetchSerials(branchId: b, campDocKey: docKey, queueType: q)) {
+            final serial = (data['serial'] ?? data['id'] ?? '').toString().trim();
+            if (serial.isNotEmpty) out.add((queue: (data['queueType'] ?? q).toString().toLowerCase().trim(), id: serial, camp: docKey, data: data));
+          }
+        }
+      }
+      try {
+        for (final data in await FirestoreRestService.instance.fetchDispensary(branchId: b, dateKey: ds)) {
+          final serial = (data['serial'] ?? data['id'] ?? '').toString().trim();
+          if (serial.isNotEmpty) out.add((queue: (data['queueType'] ?? 'zakat').toString().toLowerCase().trim(), id: serial, camp: ds, data: data));
+        }
+      } catch (e, st) { logQuiet(e, st, 'serials_service#5'); }
+    }
+  }
+  return (docs: out, ok: !failed);
 }
 
 Map<String, int> _buildSummaryFromTokenMap(
@@ -597,9 +732,6 @@ Map<String, int> _buildSummaryFromTokenMap(
   Set<String> zakatSerials,
   Set<String> nonZakatSerials,
   Set<String> gmwfSerials,
-  String ds,
-  String todayKey,
-  String cacheKey,
 ) {
   int pending = 0, dispensed = 0;
   int zakatRevenue = 0, nonZakatRevenue = 0;
@@ -609,7 +741,7 @@ Map<String, int> _buildSummaryFromTokenMap(
   for (final entry in tokenMap.entries) {
     final data = entry.value;
     final serial = entry.key;
-    final daysOfMedicine = (data['daysOfMedicine'] as num?)?.toInt() ?? 1;
+    final daysOfMedicine = TokenDayMoney.daysOf(data);
 
     if (zakatSerials.contains(serial)) {
       zakatRevenue += 20 * daysOfMedicine;
@@ -656,15 +788,6 @@ Map<String, int> _buildSummaryFromTokenMap(
     'disp_pending': dispPending,
     'disp_dispensed': dispDispensed,
   };
-
-  if (ds != todayKey) {
-    try {
-      if (Hive.isBoxOpen('branch_data_cache')) {
-        final box = Hive.box('branch_data_cache');
-        box.put(cacheKey, daySummary);
-      }
-    } catch (e, st) { logQuiet(e, st, 'serials_service#6'); }
-  }
 
   return daySummary;
 }
@@ -739,19 +862,13 @@ Stream<Map<String, int>> _serialsCountStreamForBranch(String branchId, DateTime 
   Map<String, int>? initialCached;
   try {
     if (Hive.isBoxOpen('branch_data_cache')) {
-      final box = Hive.box('branch_data_cache');
       final merged = <String, int>{};
       bool hasData = false;
       for (final ds in days) {
-        final cacheKey = 'v2|$normBranchId|$subKey|$shiftKey|$ds|serials_summary';
-        final cached = box.get(cacheKey) ?? (shiftKey == 'all' ? box.get('v2|$normBranchId|$subKey|$ds|serials_summary') : null);
-        if (cached is Map) {
+        final cached = _storedDay(_daySummaryKey(normBranchId, subKey, shiftKey, ds), ds)?.$1;
+        if (cached != null) {
           hasData = true;
-          cached.forEach((key, val) {
-            if (val is num) {
-              merged[key.toString()] = (merged[key.toString()] ?? 0) + val.toInt();
-            }
-          });
+          cached.forEach((key, val) => merged[key] = (merged[key] ?? 0) + val);
         }
       }
       if (hasData) {
@@ -760,37 +877,43 @@ Stream<Map<String, int>> _serialsCountStreamForBranch(String branchId, DateTime 
     }
   } catch (e, st) { logQuiet(e, st, 'serials_service#8'); }
 
-  // 2. Fetch past days summaries in parallel
-  final Future<Map<String, int>> pastSummaryFuture = () async {
-    if (pastDays.isEmpty) return <String, int>{};
-    final summaries = await Future.wait(
-      pastDays.map((ds) => _getDailySerialsSummary(normBranchId, ds, todayKey, subDispensary, shift)),
-    );
+  // 2. Past days: this PC's figures at once, then the ones checked against the cloud.
+  Future<Map<String, int>> past({required bool localOnly}) async {
     final merged = <String, int>{};
-    for (final summary in summaries) {
-      summary.forEach((key, val) {
-        merged[key] = (merged[key] ?? 0) + val;
-      });
+    void add(Map<String, int> m) => m.forEach((k, v) => merged[k] = (merged[k] ?? 0) + v);
+    if (localOnly) {
+      for (final ds in pastDays) {
+        add(await _getDailySerialsSummary(normBranchId, ds, todayKey, subDispensary, shift, true));
+      }
+    } else {
+      (await Future.wait(pastDays.map((ds) => _getDailySerialsSummary(normBranchId, ds, todayKey, subDispensary, shift)))).forEach(add);
     }
     return merged;
-  }();
+  }
+
+  Stream<Map<String, int>> pastStream() async* {
+    if (pastDays.isEmpty) {
+      yield <String, int>{};
+      return;
+    }
+    yield await past(localOnly: true);
+    yield await past(localOnly: false);
+  }
 
   if (!hasToday) {
-    var stream = Stream.fromFuture(pastSummaryFuture);
-    stream = stream.startWith(initialCached ?? const <String, int>{});
-    return stream.asBroadcastStream();
+    return pastStream().startWith(initialCached ?? const <String, int>{}).asBroadcastStream();
   }
 
   // 3. Pure local-first today calculation — zero Firestore snapshots:
-  final Future<Map<String, int>> Function() computeCombined = () async {
-    final pastSummary = await pastSummaryFuture;
+  Map<String, int>? pastSummary;
+  Future<Map<String, int>> computeCombined() async {
     final todaySummary = await _getDailySerialsSummary(normBranchId, todayKey, todayKey, subDispensary, shift);
-    final merged = Map<String, int>.from(pastSummary);
+    final merged = Map<String, int>.from(pastSummary ?? const {});
     todaySummary.forEach((key, val) {
       merged[key] = (merged[key] ?? 0) + val;
     });
     return merged;
-  };
+  }
 
   final streams = <Stream<dynamic>>[];
   try {
@@ -812,10 +935,14 @@ Stream<Map<String, int>> _serialsCountStreamForBranch(String branchId, DateTime 
     streams.add(RealtimeManager().messageStream);
   } catch (e, st) { logQuiet(e, st, 'serials_service#12'); }
 
-  Stream<Map<String, int>> liveStream = Stream.fromFuture(computeCombined());
+  Stream<Map<String, int>> liveStream = pastStream().asyncMap((p) {
+    pastSummary = p;
+    return computeCombined();
+  });
   if (streams.isNotEmpty) {
     final trigger = Rx.merge(streams)
         .debounceTime(const Duration(milliseconds: 500))
+        .where((_) => pastSummary != null) // else the past days would show as 0
         .switchMap((_) => Stream.fromFuture(computeCombined()));
     liveStream = Rx.merge([liveStream, trigger]);
   }

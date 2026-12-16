@@ -357,7 +357,7 @@ if ($PreviewDir -ne '') {
         Text $titles[$i - 1] 64 ($top + 10.5) 10 ($i -eq $active) $color
       }
       Draw-Pill $g (24 * $k) (442 * $k) $k
-      Text ('v1.6.7.6  ' + [char]0x00B7 + '  64-bit') 36 447.5 8 $true (Get-Rgb '#D4A853')
+      Text ('v1.6.8  ' + [char]0x00B7 + '  64-bit') 36 447.5 8 $true (Get-Rgb '#D4A853')
       $edge = New-Object System.Drawing.SolidBrush (Get-Rgb '#6E5A2A')
       $g.FillRectangle($edge, [single]($W - 1), 0, 1, $H); $edge.Dispose()
       $tag = if ($k -gt 1.2) { '125' } else { '100' }

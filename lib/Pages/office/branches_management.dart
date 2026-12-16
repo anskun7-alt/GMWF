@@ -1346,7 +1346,8 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
     final rec = BranchDeskSettings.recordOf(branchId);
     final c = mode == BranchDeskSettings.campsSeparate ? camp : null;
     return (
-      approval: BranchDeskSettings.campRuleValue(BranchDeskSettings.explicitStockAddApproval(rec), c, fallback: false),
+      approval: BranchDeskSettings.campRuleValue(BranchDeskSettings.explicitStockAddApproval(rec), c,
+          fallback: BranchDeskSettings.stockAddApprovalDefault(branchId)),
       names: BranchDeskSettings.campRuleValue(
         BranchDeskSettings.explicitMedicineNames(rec),
         c,
@@ -1367,6 +1368,7 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
       final next = _medicineStateIn(branchId, camp, mode);
       final label = CampSessionService.getCampLabel(camp, branchId);
       final parts = <String>[
+        if (now.approval != next.approval) next.approval ? 'new stock will need approval' : 'new stock will be added at once',
         if (now.names != next.names) next.names ? 'the dispenser will see names' : 'the dispenser will see barcodes only',
         if (!const SetEquality<String>().equals(now.hidden, next.hidden))
           '${next.hidden.length} medicine${next.hidden.length == 1 ? '' : 's'} hidden (now ${now.hidden.length})',
@@ -1436,24 +1438,21 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
         );
 
     Widget placeCard(String? camp, String label) {
+      final approval = BranchDeskSettings.isStockAddApprovalNeeded(branchId, camp: camp);
       final names = BranchDeskSettings.dispenserSeesMedicineNames(branchId, camp: camp);
       final hidden = ProformaBranchAccess.hiddenBarcodes(branchId, camp: camp).length;
       final place = camp == null ? branchId : (ProformaBranchAccess.placeKey(branchId, camp: camp) ?? branchId);
       final rows = <Widget>[
-        // Every addition needs approval (stock audit plan D3, user 2026-12-11): fixed, no switch.
-        Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp3, Gsp.sp1, Gsp.sp2, Gsp.sp1),
-          child: Row(children: [
-            Icon(GIcons.medicine, size: 16, color: c.textSecondary),
-            const SizedBox(width: Gsp.sp2),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('New stock needs approval', style: GText.body2(c.textPrimary)),
-                Text('Always — every addition, with delivery details, waits for a second person',
-                    maxLines: 2, overflow: TextOverflow.ellipsis, style: GText.caption(c.success)),
-              ]),
-            ),
-          ]),
+        // A switch per branch again (user, 2026-12-16): on in Gujrat, off elsewhere.
+        rule(
+          GIcons.medicine,
+          'New stock needs approval',
+          approval ? 'On — waits for a second person' : 'Off — added to stock at once',
+          'On: medicines added on Update Stock and Add Medicine are sent as a request. Nothing is added until someone else approves it.\n'
+              'Off: they go onto the shelf at once.\n'
+              'Delivery details are asked both ways. Take-offs, shelf counts, edits and deletes always need approval.',
+          approval,
+          (v) => _setMedicineRule(branchId, DeskSetting.stockAddApproval, v, camp: camp, place: label),
         ),
         rule(
           GIcons.visibility,
@@ -1644,6 +1643,49 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
             const SizedBox(width: Gsp.sp2),
             Expanded(child: Text('Only HQ and the Chairman can change these.', style: GText.caption(c.textMuted))),
           ]),
+        ),
+    ]);
+  }
+
+  /// Second visits today and injection-only visits, each on its own (user, 2026-12-16).
+  Widget _exceptionRulesBox(String branchId) {
+    final c = context.comfort;
+    Widget row(DeskSetting setting, String title, String detail) => Padding(
+          padding: const EdgeInsets.only(top: Gsp.sp2),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text(title, style: GText.body2Bold(c.textPrimary)),
+            Text(detail, style: GText.caption(c.textSecondary)),
+            const SizedBox(height: Gsp.sp1),
+            SegmentedButton<String>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(value: BranchDeskSettings.exceptionAsk, label: Text('Doctor approves')),
+                ButtonSegment(value: BranchDeskSettings.exceptionAuto, label: Text('No approval')),
+                ButtonSegment(value: BranchDeskSettings.exceptionOff, label: Text('Not allowed')),
+              ],
+              selected: {BranchDeskSettings.exceptionRule(branchId, setting)},
+              onSelectionChanged: !_canSetMedicineRules
+                  ? null
+                  : (s) async {
+                      await BranchDeskSettings.setExceptionRule(branchId, setting, s.first);
+                      if (!mounted) return;
+                      setState(() {});
+                      _rev.value++;
+                      unawaited(GmwfNotify.done(context, '$title: saved', detail: 'The desks of this branch follow it at once.'));
+                    },
+            ),
+          ]),
+        );
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      row(DeskSetting.newVisitRule, 'Another visit on the same day',
+          'Emergency, or a patient skipped twice. Reception always writes what happened.'),
+      const SizedBox(height: Gsp.sp2),
+      row(DeskSetting.injectionVisitRule, 'Injection-only visit',
+          'A patient who still has medicine at home comes back for an injection.'),
+      if (!_canSetMedicineRules)
+        Padding(
+          padding: const EdgeInsets.only(top: Gsp.sp2),
+          child: Text('Only HQ and the Chairman can change these.', style: GText.caption(c.textMuted)),
         ),
     ]);
   }
@@ -2475,6 +2517,14 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
               ]),
             ],
           ]),
+        ),
+
+        BranchSectionCard(
+          icon: GIcons.token,
+          title: 'Token exceptions',
+          subtitle: 'Who may get a token that the normal rules refuse',
+          tone: c.warning,
+          child: _exceptionRulesBox(branchId),
         ),
 
         // ── Patient care details (per camp and session) ───────────────────────

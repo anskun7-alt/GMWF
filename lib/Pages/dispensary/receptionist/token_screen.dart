@@ -1,6 +1,7 @@
 // lib/pages/dispensary/receptionist/token_screen.dart
 
 import 'package:gmwf/utils/quiet_log.dart';
+import 'package:gmwf/widgets/gmwf_notify.dart';
 import 'package:gmwf/services/cloud/cloud_db.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf/services/cloud/lan_firestore_gate.dart';
@@ -33,8 +34,13 @@ import 'package:gmwf/services/staff_patient_link_service.dart';
 import 'package:gmwf/services/cloud_messaging_service.dart';
 import 'package:gmwf/design/design_system.dart';
 import 'package:gmwf/utils/branch_labels.dart';
+import 'package:gmwf/services/injection_visit.dart';
+import 'package:gmwf/services/token_exception_rules.dart';
+import 'package:gmwf/pages/dispensary/widgets/injection_visit_note.dart';
+import 'package:gmwf/pages/dispensary/widgets/emergency_visit_dialog.dart';
 import 'package:gmwf/services/family_fix.dart';
 import 'package:gmwf/services/family_spouse.dart';
+import 'package:gmwf/services/family_tree.dart';
 import 'package:gmwf/pages/dispensary/receptionist/family_tree_view.dart';
 import 'package:gmwf/services/spouse_child_match.dart';
 import 'package:gmwf/pages/dispensary/widgets/family_fix_dialog.dart';
@@ -83,6 +89,9 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
   String? _errorMessage;
   Map<String, dynamic>? _medicineRestriction;
   bool _isExceptionPending = false;
+  /// The token exception asked for the patient on screen, until it is decided.
+  String? _exceptionRequestId;
+  Timer? _relistTimer;
   bool _isVitalsDialogOpen = false;
 
   StreamSubscription<Map<String, dynamic>>? _realtimeSub;
@@ -178,7 +187,8 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
       if (!mounted) return;
       final eventBranch = data['branchId']?.toString().toLowerCase().trim();
       final myBranch    = widget.branchId.toLowerCase().trim();
-      if (eventBranch != null && eventBranch.isNotEmpty && eventBranch != myBranch) return;
+      if (eventBranch != null && eventBranch.isNotEmpty && eventBranch != myBranch &&
+          !CampSessionService.areBranchesMatching(eventBranch, myBranch)) return;
       if (type == RealtimeEvents.saveEntry ||
           type == 'token_created' ||
           type == RealtimeEvents.savePrescription) {
@@ -202,20 +212,11 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
       } else if (type == 'patient_edit_approved' ||
           type == RealtimeEvents.savePatient ||
           type == 'save_patient' ||
+          type == 'delete_patient' ||
           type == 'migrate_patient_key') {
         final eventPid = (data['patientId'] ?? data['oldPatientId'] ?? '').toString().trim();
         final newPid = (data['newPatientId'] ?? data['changes']?['patientId'] ?? eventPid).toString().trim();
-        final rawChanges = data['changes'] ?? data['patient'] ?? data;
-        if (type == 'patient_edit_approved' && eventPid.isNotEmpty && rawChanges is Map) {
-          await LocalStorageService.updatePatientWithCnicMigration(
-            oldPatientId: eventPid,
-            updatedPatient: {
-              ...Map<String, dynamic>.from(rawChanges),
-              'branchId': widget.branchId,
-            },
-            isFromSync: true,
-          );
-        }
+        // Already stored here: by the LAN router, or by the approval itself on this PC.
         if (mounted) {
           setState(() {
             if (_patientData != null) {
@@ -250,6 +251,22 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
             );
           }
         }
+        _relistShownFamily();
+        _instantRefresh();
+      } else if (type == 'request_approved' || type == 'request_rejected') {
+        // A decision on something this desk asked for (family fix, token exception, edit...).
+        final id = (data['requestId'] ?? event['requestId'] ?? '').toString();
+        if (type == 'request_rejected' && id.isNotEmpty && id == _exceptionRequestId) {
+          final reason = (data['rejectionReason'] ?? event['rejectionReason'] ?? '').toString().trim();
+          setState(() {
+            _exceptionRequestId = null;
+            _isExceptionPending = false;
+          });
+          GmwfNotify.warn(context, reason.isEmpty
+              ? 'The doctor rejected the token exception.'
+              : 'The doctor rejected the token exception: $reason');
+        }
+        _relistShownFamily();
         _instantRefresh();
       } else if (type == RealtimeEvents.tokenExceptionApproved || type == 'restriction_removed') {
         final patientId = (data['patientId'] ?? data['id'])?.toString();
@@ -257,15 +274,8 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
         final approvedBy = (data['approvedBy'] ?? 'Doctor').toString();
         final requestId = data['requestId']?.toString();
 
-        if (patientId != null && patientId.isNotEmpty) {
-          await LocalStorageService.grantTokenException(
-            widget.branchId,
-            patientId,
-            reason: reason,
-            approvedBy: approvedBy,
-            requestId: requestId,
-          );
-        }
+        // Granted already (LAN router, or the approver on this PC), for its own day only: granting
+        // again here turned a re-sent approval of an earlier day into one for today.
 
         // Match against current patient (either patientId or cleaned CNIC)
         final myPId       = _patientData?['patientId']?.toString();
@@ -275,9 +285,13 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
         final normMyPid = myPId?.replaceAll(LocalStorageService.nonIdChars, '').toLowerCase() ?? '';
         final normMyClean = myCleanCnic.replaceAll(LocalStorageService.nonIdChars, '').toLowerCase();
 
-        if (normPid.isNotEmpty && (normMyPid == normPid || normMyClean == normPid)) {
+        // The request this desk sent counts too: the block can sit on a relative's record, so the
+        // approval names that record and not the patient on screen (it was ignored here).
+        final isMyRequest = requestId != null && requestId.isNotEmpty && requestId == _exceptionRequestId;
+        if (isMyRequest || (normPid.isNotEmpty && (normMyPid == normPid || normMyClean == normPid))) {
           _issuedTokenKeysThisSession.clear();
           setState(() {
+            _exceptionRequestId = null;
             _hasTokenToday = false;
             _medicineRestriction = null;
             _isExceptionPending = false;
@@ -471,6 +485,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
     BranchDeskSettings.revision.removeListener(_onBranchSettingsChanged);
     _debounceListenerTimer?.cancel();  // ← HANG FIX: Clean up debounce timer
     _searchDebounceTimer?.cancel();
+    _relistTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _realtimeSub?.cancel();
     cnicController.dispose();
@@ -541,8 +556,12 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
 
   // ── Refresh ────────────────────────────────────────────────────────────────
   Future<void> _instantRefresh() async {
-    if (_isRefreshing) return;
-    if (mounted) setState(() => _isRefreshing = true);
+    // What this PC already holds, at once. It used to wait for two cloud reads first (up to
+    // 3 s each), and every change that came in meanwhile was skipped.
+    await _showStoredState();
+    // On the LAN everything arrives through the server: no cloud read (both would return anyway).
+    if (_isRefreshing || !mounted || RealtimeManager().hasServerLink) return;
+    _isRefreshing = true;
     try {
       await LocalStorageService.downloadTodayTokens(widget.branchId).timeout(
         const Duration(seconds: 3),
@@ -553,21 +572,41 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
         const Duration(seconds: 3),
         onTimeout: () => {},
       );
+      await _showStoredState();
+    } catch (e) {
+      debugPrint('[TokenScreen] Instant refresh failed: $e');
+    } finally {
+      _isRefreshing = false;
+    }
+  }
+
+  /// Token / medicine state of the patient on screen from this PC's own data.
+  Future<void> _showStoredState() async {
+    try {
       _estimateNextSerial();
-      if (_patientData?['patientId'] != null) {
-        final patientId = _patientData!['patientId'] as String;
+      final patientId = _patientData?['patientId']?.toString();
+      if (patientId != null) {
         final stillHas = await _tokenExistsToday(patientId);
-        if (mounted) {
+        if (mounted && _patientData != null) {
           setState(() => _hasTokenToday = stillHas);
           _checkMedicineRestriction(_patientData!);
         }
       }
       if (mounted) setState(() {});
-    } catch (e) {
-      debugPrint('[TokenScreen] Instant refresh failed: $e');
-    } finally {
-      if (mounted) setState(() => _isRefreshing = false);
-    }
+    } catch (e, st) { logQuiet(e, st, 'token_screen#stored-state'); }
+  }
+
+  /// The family on screen again after an approved change (a person added, moved or removed):
+  /// one re-list per burst of messages. Nothing is picked or cleared.
+  void _relistShownFamily() {
+    if (_patientsList.isEmpty || (_relistTimer?.isActive ?? false)) return;
+    _relistTimer = Timer(const Duration(milliseconds: 250), () {
+      final query = cnicController.text.trim();
+      if (!mounted || _isLoading || _patientsList.isEmpty || query.isEmpty) return;
+      final fresh = _deduplicateAndHealPatientList(
+          LocalStorageService.searchPatientsByCnicOrGuardian(query, branchId: widget.branchId));
+      if (fresh.isNotEmpty) setState(() => _patientsList = fresh);
+    });
   }
 
   Future<void> _checkIfTokenStillExists(String patientId) async {
@@ -632,7 +671,9 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
     return false;
   }
 
-  Map<String, dynamic>? _getPatientTodayToken(Map<String, dynamic> patient, {bool? isVitalsOnly}) {
+  /// [all] takes every unskipped token of this patient today (more than one after an exception).
+  Map<String, dynamic>? _getPatientTodayToken(Map<String, dynamic> patient,
+      {bool? isVitalsOnly, List<Map<String, dynamic>>? all}) {
     String norm(dynamic v) => (v ?? '').toString().toLowerCase().replaceAll(LocalStorageService.nonNameChars, '').trim();
 
     final pId = (patient['patientId'] ?? patient['id'] ?? '').toString().trim();
@@ -771,6 +812,8 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
         }
       }
     }
+
+    all?.addAll(matchingActive);
 
     // Rule: 1 token per day.
     // If patient already has an active/completed token -> blocked
@@ -1164,9 +1207,10 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
       if (aChild != bChild) return aChild ? 1 : -1;
       return _getPatientDisplayName(a).toLowerCase().compareTo(_getPatientDisplayName(b).toLowerCase());
     });
-    // A linked husband / wife's family shows too (user, 2026-12-12): shown, never saved.
+    // The whole family shows, whoever was searched: both parents and all children
+    // (user, 2026-12-12 / 2026-12-16): shown, never saved.
     try {
-      return FamilySpouse.withSpouseFamilies(result);
+      return FamilyTree.expand(result);
     } catch (e, st) {
       logQuiet(e, st, 'token_screen#spouse');
       return result;
@@ -1196,7 +1240,10 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
     final restriction = LocalStorageService.isPatientBlockedByMedicine(widget.branchId, _getRestrictionId(p), p);
     if (restriction != null) {
       return (
-        label: 'Has medicine · ${restriction['remainingDays']} days left',
+        label: LocalStorageService.hasApprovedTokenException(widget.branchId, _getRestrictionId(p),
+                dateKey: CampSessionService.resolveShiftAndDateKey(null, widget.branchId).dateKey)
+            ? 'Injection only · doctor approved'
+            : 'Has medicine · ${restriction['remainingDays']} days left',
         tone: c.warning,
         icon: Icons.medication_rounded,
         blocked: false,
@@ -1210,78 +1257,73 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
 
   Widget _familyListView(BuildContext context, bool isMobile) {
     final c = context.comfort;
-    final own = _patientsList.where((p) => p[FamilySpouse.sharedViaField] == null).toList();
-    final spouseGroups = <String, List<Map<String, dynamic>>>{};
-    for (final p in _patientsList.where((p) => p[FamilySpouse.sharedViaField] != null)) {
-      (spouseGroups[p[FamilySpouse.sharedViaField].toString()] ??= []).add(p);
-    }
-    final first = own.isNotEmpty ? own.first : _patientsList.first;
-    final cnicInfo = _getDisplayCnicInfo(first);
-    final phones = <String>{
-      for (final p in _patientsList.where((p) => p[FamilySpouse.sharedViaField] == null)) _getPatientDisplayPhone(p),
-    }..removeWhere((x) => x.trim().isEmpty || x.trim() == '-');
+    // One tree per family: the father, the mother and the children of both, the same from
+    // whichever side it was searched (user, 2026-12-16). Families are never mixed into one tree.
+    final families = FamilyTree.groupsOf(_patientsList);
 
-    Widget header() => Padding(
-          padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
-          child: Wrap(spacing: 10, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
-            Text(
-              _patientsList.length == 1 ? '1 person found' : '${_patientsList.length} people found',
-              style: TextStyle(color: c.textPrimary, fontSize: 13.5, fontWeight: FontWeight.w800),
-            ),
-            _listFact(c, Icons.badge_outlined, cnicInfo.cnic),
-            if (phones.isNotEmpty) _listFact(c, Icons.phone_outlined, phones.first),
-            if (spouseGroups.isNotEmpty) _listFact(c, Icons.link_rounded, 'Spouse linked', tone: c.brand),
-          ]),
-        );
-
-    // One tree: the CNIC holder, a linked spouse under them, and the children of both
-    // (user, 2026-12-14: "the spouses share the children").
-    // A child that looks the same on both spouses' CNICs is flagged (asked in Fix family).
-    final sameAs = <String, String>{};
-    if (spouseGroups.isNotEmpty) {
-      final ownKids = own.where(LocalStorageService.isChildPatientRecord).toList();
-      final theirKids = [
-        for (final g in spouseGroups.values) ...g.where(LocalStorageService.isChildPatientRecord),
-      ];
-      for (final pr in SpouseChildMatch.pairs(ownKids, theirKids)) {
-        sameAs[pr.aId] = _getPatientDisplayName(pr.b);
-        sameAs[pr.bId] = _getPatientDisplayName(pr.a);
-      }
-    }
-
-    FamilyTreePerson person(Map<String, dynamic> p, String? via) {
-      final status = _rowStatus(p, c);
-      final rawAge = p['age'] ?? p['patientAge'];
+    FamilyTreePerson person(FamilyTree f, FamilyPerson p, Map<String, String> sameAs) {
+      final status = _rowStatus(p.record, c);
       return FamilyTreePerson(
-        name: _getPatientDisplayName(p),
-        isChild: LocalStorageService.isChildPatientRecord(p),
-        age: rawAge is num ? rawAge.toInt() : int.tryParse(rawAge?.toString() ?? ''),
-        gender: (p['gender'] ?? p['patientGender'] ?? '').toString(),
-        blood: (p['bloodGroup'] ?? '').toString().trim().toUpperCase(),
-        viaSpouse: via,
-        maybeSameAs: sameAs[SpouseChildMatch.idOf(p)],
+        name: _getPatientDisplayName(p.record),
+        isChild: p.isChild,
+        role: f.roleOf(p),
+        age: p.age,
+        gender: p.gender,
+        blood: (p.record['bloodGroup'] ?? '').toString().trim().toUpperCase(),
+        holdsCnic: !p.isChild && f.parents.contains(p) && p.cnic.isNotEmpty
+            ? PatientRecordRules.dashedCnic(p.cnic)
+            : '',
+        maybeSameAs: sameAs[SpouseChildMatch.idOf(p.record)],
         statusLabel: status.label,
         statusIcon: status.icon,
         statusTone: status.tone,
         blocked: status.blocked,
-        data: p,
+        data: p.record,
       );
     }
 
-    final tree = [
-      for (final p in own) person(p, null),
-      for (final g in spouseGroups.entries)
-        for (final p in g.value) person(p, g.key),
-    ];
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      const SizedBox(height: 8),
-      header(),
-      FamilyTreeView(
-        people: tree,
+    Widget tree(FamilyTree f) {
+      // A child that looks the same on both parents' CNICs is flagged (asked in Fix family).
+      final sameAs = <String, String>{};
+      if (f.cnics.length > 1) {
+        List<Map<String, dynamic>> kidsOn(String cnic) =>
+            [for (final k in f.children) if (k.cnic == cnic) k.record];
+        for (final pr in SpouseChildMatch.pairs(kidsOn(f.cnics.first), kidsOn(f.cnics.last))) {
+          sameAs[pr.aId] = _getPatientDisplayName(pr.b);
+          sameAs[pr.bId] = _getPatientDisplayName(pr.a);
+        }
+      }
+      return FamilyTreeView(
+        parents: [for (final p in f.parents) person(f, p, sameAs)],
+        children: [for (final p in f.children) person(f, p, sameAs)],
+        others: [for (final p in f.others) person(f, p, sameAs)],
+        missing: [
+          for (final s in f.missing)
+            (role: f.missingRole(), text: '${s.name.isEmpty ? 'CNIC' : s.name} · ${s.cnic} · record not on this PC'),
+        ],
         compact: isMobile,
         onSelect: (p) async => await _selectPatient(p.data),
-      ),
+      );
+    }
+
+    final n = families.fold<int>(0, (sum, f) => sum + f.everyone.length);
+    final one = families.length == 1 ? families.first : null;
+    final phones = <String>{for (final p in one?.everyone ?? const <FamilyPerson>[]) _getPatientDisplayPhone(p.record)}
+      ..removeWhere((x) => x.trim().isEmpty || x.trim() == '-');
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       const SizedBox(height: 8),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
+        child: Wrap(spacing: 10, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          Text(
+            '${n == 1 ? '1 person' : '$n people'}${families.length > 1 ? ' in ${families.length} families' : ' found'}',
+            style: TextStyle(color: c.textPrimary, fontSize: 13.5, fontWeight: FontWeight.w800),
+          ),
+          if (phones.isNotEmpty) _listFact(c, Icons.phone_outlined, phones.first),
+          if (one != null && one.couple) _listFact(c, Icons.link_rounded, 'Husband and wife linked', tone: c.brand),
+        ]),
+      ),
+      for (final f in families) Padding(padding: const EdgeInsets.only(bottom: 10), child: tree(f)),
     ]);
   }
 
@@ -1486,7 +1528,8 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
 
     // 5. Persist healed patient ONLY when a field was actually repaired
     if (changed && !blank(healed['name'])) {
-      unawaited(LocalStorageService.saveLocalPatient(healed, isFromSync: true));
+      unawaited(LocalStorageService.saveLocalPatient(
+          Map.of(healed)..remove(FamilySpouse.sharedViaField), isFromSync: true));
     }
     return healed;
   }
@@ -1706,7 +1749,9 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
         _patientData   = effectivePatient;
         _hasTokenToday = cannotIssueMore;
         _errorMessage  = null;
-        _isExceptionPending = false;
+        _exceptionRequestId = TokenExceptionRules.openRequest(
+            {_getRestrictionId(effectivePatient), '${effectivePatient['patientId'] ?? effectivePatient['id'] ?? ''}'});
+        _isExceptionPending = _exceptionRequestId != null;
       });
       _checkMedicineRestriction(effectivePatient);
       if (!cannotIssueMore) {
@@ -1823,7 +1868,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
         if (restriction != null) {
           if (mounted) {
             AppToast.showSnackBar(context, SnackBar(
-              content: Text('❌ Patient blocked. Medicine expires in ${restriction['remainingDays']} days.'),
+              content: Text('${InjectionVisit.takenText(restriction)} Ask the doctor to approve an injection only visit.'),
               backgroundColor: context.comfort.danger,
               duration: const Duration(seconds: 4),
             ));
@@ -1932,6 +1977,10 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
           (patient['guardianCnic']?.toString().trim().isNotEmpty == true) ||
           effectivePidForEntry.contains('_child_');
 
+      final injection = isVitalsOnly
+          ? const <String, dynamic>{}
+          : InjectionVisit.tokenFields(_medicineTaken(patient));
+
       final baseData = <String, dynamic>{
         'queueType':     queueType,
         'dateKey':       dateKey,
@@ -1953,7 +2002,10 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
           'phone': patient['phone'].toString().trim(),
         'isVitalsOnly':  isVitalsOnly,
         'vitalsOnly':    isVitalsOnly,
-        'visitReason':   isVitalsOnly ? 'Vitals Inspection Only' : 'Regular Visit',
+        'visitReason':   isVitalsOnly
+            ? 'Vitals Inspection Only'
+            : (injection.isNotEmpty ? 'Injection Only' : 'Regular Visit'),
+        ...injection,
         'patientCnic': (patient['cnic']?.toString().trim().isNotEmpty == true
             ? patient['cnic'].toString().trim()
             : patient['guardianCnic']?.toString().trim() ?? ''),
@@ -1967,7 +2019,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
         'createdBy':     widget.receptionistId,
         'createdByName': widget.receptionistName,
         'performedBy':   widget.receptionistName,
-        'suggestedDays': suggestedDays,
+        'suggestedDays': injection.isNotEmpty ? 1 : suggestedDays,
         if (patient['cnic']?.toString().trim().isNotEmpty == true)
           'cnic': patient['cnic'].toString().trim(),
         if (patient['guardianCnic']?.toString().trim().isNotEmpty == true)
@@ -2283,6 +2335,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
 
     try {
       bool isChild = LocalStorageService.isChildPatientRecord(_patientData!);
+      final familyCnic = cnicLockedInEdit(_patientData!);
       final cnicCtrl = TextEditingController(
           text: isChild
               ? (_patientData!['guardianCnic']?.toString() ?? '')
@@ -2392,10 +2445,22 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                             cnicCtrl,
                             isChild ? 'Guardian CNIC (XXXXX-XXXXXXX-X)' : 'CNIC (XXXXX-XXXXXXX-X)',
                             Icons.credit_card,
-                            readOnly: false,
+                            // One place changes a CNIC: the family and the spouse go with it
+                            // (user, 2026-12-16). Only a patient with no CNIC gets one here.
+                            readOnly: familyCnic.length == 13,
                             formatters: [CNICInputFormatter()],
                             maxLen: 15,
                           ),
+                          if (familyCnic.length == 13)
+                            ChangeCnicButton(onPressed: () async {
+                              Navigator.pop(ctx);
+                              final sent = await showFamilyFixDialog(context,
+                                  cnic: familyCnic,
+                                  branchId: widget.branchId,
+                                  seed: [_patientData!, ..._patientsList],
+                                  changeCnic: true);
+                              if (sent && mounted) setState(() {});
+                            }),
                           const SizedBox(height: 4),
                           _editField(
                             phoneCtrl,
@@ -2846,6 +2911,19 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
   }
 
   // ── Vitals dialog ──────────────────────────────────────────────────────────
+  /// The medicine block of [patient]: a token made while it stands is for an injection only,
+  /// also after the doctor's approval. Null after an emergency approval (a full new visit).
+  Map<String, dynamic>? _medicineTaken(Map<String, dynamic> patient) {
+    final id = _getRestrictionId(patient);
+    final day = CampSessionService.resolveShiftAndDateKey(null, widget.branchId).dateKey;
+    for (final k in {id, '${patient['patientId'] ?? id}'}) {
+      if (InjectionVisit.isEmergency(LocalStorageService.getTokenException(widget.branchId, k, dateKey: day))) {
+        return null;
+      }
+    }
+    return LocalStorageService.isPatientBlockedByMedicine(widget.branchId, id, patient);
+  }
+
   void _showVitalsDialog() async {
     if (_isVitalsDialogOpen || !mounted) return;
     final dialogPatient = _patientData;
@@ -2881,6 +2959,8 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
         builder: (_) => _VitalsInputDialog(
           inPane: widget.isCompactHybrid,
           patientData: dialogPatient,
+          medicineTaken: _medicineTaken(dialogPatient),
+          needsDoctor: _medicineRestriction != null,
           hasVitalsToday: hasVitalsToday,
           hasRegularToday: hasRegularToday,
           liveTokens: () => (vitals: _hasVitalsTokenToday(dialogPatient), regular: _hasRegularTokenToday(dialogPatient)),
@@ -2948,19 +3028,39 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
     ));
   }
 
-  Future<void> _requestTokenException() async {
+  /// [emergency]: a full new visit for a patient who already has medicine or a token today;
+  /// otherwise a patient with medicine is asked for an injection-only visit.
+  Future<void> _requestTokenException({bool emergency = false}) async {
     if (_patientData == null) return;
+    final rule = _exceptionRuleFor(emergency: emergency);
+    final waiting = _waitingTokenText();
+    if (rule == BranchDeskSettings.exceptionOff || waiting != null) {
+      unawaited(GmwfNotify.warn(context, waiting ?? 'This branch does not give this kind of visit.'));
+      return;
+    }
+    final auto = rule == BranchDeskSettings.exceptionAuto;
+    String? why;
+    if (emergency) {
+      why = await askEmergencyReason(context,
+          patient: LocalStorageService.resolveCanonicalPatientName(_patientData), noApproval: auto);
+      if (why == null || !mounted || _patientData == null) return;
+    }
     setState(() => _isLoading = true);
 
     try {
       final rId = _getRestrictionId(_patientData!);
       final pId = _patientData!['patientId']?.toString() ?? '';
 
-      // Pass the patient so the same lookup as the block itself runs, and use the id of the
-      // record that actually blocks: approving the exception clears that record.
+      // Pass the patient so the same lookup as the block itself runs. An emergency approval
+      // ends the record that blocks, so it names that one; an injection approval keeps it and
+      // names the patient.
       final blocking = LocalStorageService.isPatientBlockedByMedicine(widget.branchId, rId, _patientData);
       final blockingId = blocking?['patientId']?.toString() ?? '';
-      final matchedId = blocking == null ? pId : (blockingId.isNotEmpty ? blockingId : rId);
+      final matchedId = blocking == null ? pId : (emergency && blockingId.isNotEmpty ? blockingId : rId);
+      final extra = <String, dynamic>{
+        if (emergency) InjectionVisit.emergencyField: true,
+        if (emergency) InjectionVisit.emergencyReasonField: why,
+      };
 
       final patientName = LocalStorageService.resolveCanonicalPatientName(_patientData).isNotEmpty
           ? LocalStorageService.resolveCanonicalPatientName(_patientData)
@@ -2968,14 +3068,20 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
 
       final requestData = <String, dynamic>{
         'requestType':     'token_exception',
+        if (blocking != null && !emergency) InjectionVisit.field: true,
+        ...extra,
         'status':          'pending',
         'patientId':       matchedId,
         'patientName':     patientName,
         'cnic':            _patientData!['cnic'],
         'guardianCnic':    _patientData!['guardianCnic'],
-        'restriction':     _medicineRestriction ?? {
-          'reason': 'Token already issued today for this patient',
-          'remainingDays': 0,
+        'restriction':     {
+          ...?blocking,
+          if (blocking == null) ...{
+            'reason': 'Token already issued today for this patient',
+            'remainingDays': 0,
+          },
+          ...extra,
         },
         'requestedBy':     widget.receptionistId,
         'requestedByName': widget.receptionistName,
@@ -2985,6 +3091,11 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
       };
 
       final docId = 'req_exception_${widget.receptionistId}_${DateTime.now().millisecondsSinceEpoch}';
+
+      if (auto) {
+        await _giveExceptionAtOnce(docId, requestData, emergency: emergency, why: why);
+        return;
+      }
 
       // Local copy and the LAN message come first: the cloud write used to be awaited before
       // them (up to 15–30 s without internet), so the doctor got the request late. A desk
@@ -3028,10 +3139,9 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
             'requestId':   docId,
             'patientId':   matchedId,
             'patientName': patientName,
-            'restriction': _medicineRestriction ?? {
-              'reason': 'Token already issued today for this patient',
-              'remainingDays': 0,
-            },
+            if (blocking != null && !emergency) InjectionVisit.field: true,
+            ...extra,
+            'restriction': requestData['restriction'],
             'branchId':    widget.branchId,
           },
         ),
@@ -3050,6 +3160,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
 
       setState(() {
         _isExceptionPending = true;
+        _exceptionRequestId = docId;
         _isLoading = false;
       });
 
@@ -3069,6 +3180,69 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
+  }
+
+  /// What this branch does with the exception the button asks for.
+  String _exceptionRuleFor({required bool emergency}) => BranchDeskSettings.exceptionRule(
+      widget.branchId,
+      (!emergency && _medicineRestriction != null ? TokenException.injection : TokenException.newVisit).setting);
+
+  Widget _exceptionNote(String text) => Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Text(text,
+            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: context.comfort.textPrimary)),
+      );
+
+  /// "Token #006 … is still waiting", or null.
+  String? _waitingTokenText() {
+    final all = <Map<String, dynamic>>[];
+    _getPatientTodayToken(_patientData!, isVitalsOnly: false, all: all);
+    return TokenExceptionRules.cannotAsk(all, LocalStorageService.formatCanonicalSerialForDisplay);
+  }
+
+  /// No doctor needed in this branch (Branches management): the exception is given here and
+  /// travels as an approval, with the whole request so it is kept like any other.
+  Future<void> _giveExceptionAtOnce(String docId, Map<String, dynamic> request,
+      {required bool emergency, String? why}) async {
+    final day = CampSessionService.resolveShiftAndDateKey(null, widget.branchId).dateKey;
+    final now = DateTime.now().toIso8601String();
+    final reason = why ?? 'No approval needed in this branch';
+    final data = <String, dynamic>{
+      ...request,
+      'id': docId,
+      'requestId': docId,
+      'status': 'approved',
+      'noApprovalNeeded': true,
+      'reason': reason,
+      'doctorReason': reason,
+      'approvedBy': widget.receptionistName,
+      'approvedAt': now,
+      'reviewedAt': now,
+      'dateKey': day,
+    };
+    await LocalStorageService.saveLocalEditRequest(data);
+    await LocalStorageService.grantTokenException(widget.branchId, '${request['patientId']}',
+        dateKey: day, reason: reason, approvedBy: widget.receptionistName, requestId: docId, emergency: emergency);
+    if (!LanFirestoreGate.isLanDesk) {
+      await LocalStorageService.enqueueSync({
+        'type': 'approve_token_exception',
+        'branchId': widget.branchId,
+        'requestId': docId,
+        'patientId': request['patientId'],
+        'data': data,
+      });
+    }
+    RealtimeManager().sendMessage(RealtimeEvents.payload(
+        type: RealtimeEvents.tokenExceptionApproved, branchId: widget.branchId, data: data));
+    _issuedTokenKeysThisSession.clear();
+    if (!mounted) return;
+    setState(() {
+      _hasTokenToday = false;
+      _medicineRestriction = null;
+      _isExceptionPending = false;
+      _exceptionRequestId = null;
+    });
+    unawaited(GmwfNotify.done(context, 'The token can be issued now', detail: 'No approval is needed in this branch.'));
   }
 
   /// One labelled choice row for the edit window, as wide as the fields (user, 2026-12-14:
@@ -3747,12 +3921,18 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                                     )),
                                   ]),
                                   const SizedBox(height: 10),
-                                  ElevatedButton.icon(
-                                    onPressed: (_isLoading || _isExceptionPending) ? null : _requestTokenException,
+                                  if (_waitingTokenText() case final String text)
+                                    _exceptionNote(text)
+                                  else if (_exceptionRuleFor(emergency: true) == BranchDeskSettings.exceptionOff)
+                                    _exceptionNote('A second visit on one day is switched off for this branch.')
+                                  else ElevatedButton.icon(
+                                    onPressed: (_isLoading || _isExceptionPending)
+                                        ? null
+                                        : () => _requestTokenException(emergency: !(regularTodayToken?['status'] == 'skipped' || vitalsTodayToken?['status'] == 'skipped')),
                                     icon: Icon(
                                       _isExceptionPending ? Icons.hourglass_top : Icons.emergency_share_outlined,
                                       size: 18),
-                                    label: Text(_isExceptionPending ? 'Exception Pending...' : 'Request Exception from Doctor'),
+                                    label: Text(_isExceptionPending ? 'Waiting for the doctor…' : _exceptionRuleFor(emergency: true) == BranchDeskSettings.exceptionAuto ? 'New visit today' : (regularTodayToken?['status'] == 'skipped' || vitalsTodayToken?['status'] == 'skipped') ? 'Request Exception from Doctor' : 'Emergency: ask doctor for a new visit'),
                                     style: ElevatedButton.styleFrom(
                                       backgroundColor: _isExceptionPending ? c.warning.withValues(alpha: 0.75) : c.warning,
                                       foregroundColor: c.onBrand,
@@ -3823,9 +4003,8 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                                         color: c.warning, size: 22),
                                     const SizedBox(width: 8),
                                     Expanded(child: Text(
-                                      _medicineRestriction!['isLastDay'] == true
-                                        ? 'Restricted: Medicine expires TODAY (Vitals check still allowed)'
-                                        : 'Restricted: Medicine expires in ${_medicineRestriction!['remainingDays']} days (Vitals check still allowed)',
+                                      '${InjectionVisit.takenText(_medicineRestriction)} '
+                                      'No medicine again. ${_exceptionRuleFor(emergency: false) == BranchDeskSettings.exceptionAsk ? 'If an injection is needed, the doctor has to approve it.' : ''}${_isVitalsTokenAllowed ? ' A vitals check is still allowed.' : ''}',
                                       style: TextStyle(
                                           color:      c.warning,
                                           fontWeight: FontWeight.bold,
@@ -3833,12 +4012,15 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                                     )),
                                   ]),
                                   const SizedBox(height: 10),
-                                  ElevatedButton.icon(
+                                  if (_waitingTokenText() case final String text) _exceptionNote(text),
+                                  if (_exceptionRuleFor(emergency: false) == BranchDeskSettings.exceptionOff)
+                                    _exceptionNote('Injection-only visits are switched off for this branch.')
+                                  else ElevatedButton.icon(
                                     onPressed: (_isLoading || _isExceptionPending) ? null : _requestTokenException,
                                     icon: Icon(
                                       _isExceptionPending ? Icons.hourglass_top : Icons.emergency_share_outlined,
                                       size: 18),
-                                    label: Text(_isExceptionPending ? 'Exception Pending...' : 'Request Exception from Doctor'),
+                                    label: Text(_isExceptionPending ? 'Waiting for the doctor…' : _exceptionRuleFor(emergency: false) == BranchDeskSettings.exceptionAuto ? 'Injection-only visit' : 'Ask doctor: injection only'),
                                     style: ElevatedButton.styleFrom(
                                       backgroundColor: _isExceptionPending ? c.warning.withValues(alpha: 0.75) : c.warning,
                                       foregroundColor: c.onBrand,
@@ -3846,9 +4028,28 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                                     ),
                                   ),
+                                  if (!_isExceptionPending &&
+                                      _exceptionRuleFor(emergency: true) != BranchDeskSettings.exceptionOff) ...[
+                                    const SizedBox(height: 6),
+                                    OutlinedButton.icon(
+                                      onPressed: _isLoading ? null : () => _requestTokenException(emergency: true),
+                                      icon: const Icon(Icons.emergency_rounded, size: 18),
+                                      label: const Text('Emergency: new visit'),
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: c.danger,
+                                        side: BorderSide(color: c.danger.withValues(alpha: 0.6)),
+                                        minimumSize: const Size(double.infinity, 40),
+                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                      ),
+                                    ),
+                                  ],
                                 ],
                               ),
                             ),
+                          ],
+                          if (_medicineRestriction == null && !hasRegularToday && _medicineTaken(_patientData!) != null) ...[
+                            const SizedBox(height: 10),
+                            InjectionVisitNote(_medicineTaken(_patientData!)!),
                           ],
                           const SizedBox(height: 12),
                           () {
@@ -4145,6 +4346,10 @@ class _VitalsInputDialog extends StatefulWidget {
   /// Re-checks the patient's tokens while the window is open (user, 2026-12-14: a token
   /// already given keeps its button off until the patient can get one again).
   final ({bool vitals, bool regular}) Function()? liveTokens;
+  /// The patient still has medicine of an earlier visit: the token is for an injection only.
+  final Map<String, dynamic>? medicineTaken;
+  /// [medicineTaken] and the doctor has not approved the injection visit (only vitals, then).
+  final bool needsDoctor;
   /// The receptionist: their °C / °F choice is remembered for them.
   final String? userId;
   /// Shown inside the Hybrid Reception pane: fills the pane, patient in the header.
@@ -4171,6 +4376,8 @@ class _VitalsInputDialog extends StatefulWidget {
     required this.hasRegularToday,
     this.liveTokens,
     this.allowVitalsToken = true,
+    this.medicineTaken,
+    this.needsDoctor = false,
     this.userId,
     this.inPane = false,
     this.careDetails = false,
@@ -4464,7 +4671,7 @@ class _VitalsInputDialogState extends State<_VitalsInputDialog> {
 
   /// Enter outside a text field: the main issue button (regular token, else vitals token).
   void _submitPrimary() {
-    if (!widget.hasRegularToday) {
+    if (!widget.hasRegularToday && !widget.needsDoctor) {
       submitToken(isVitalsOnly: false);
     } else if (!widget.hasVitalsToday && widget.allowVitalsToken) {
       submitToken(isVitalsOnly: true);
@@ -4475,7 +4682,7 @@ class _VitalsInputDialogState extends State<_VitalsInputDialog> {
     if (isIssuingInDialog) return;
     if (isVitalsOnly && !widget.allowVitalsToken) return;
     if (isVitalsOnly && widget.hasVitalsToday) return;
-    if (!isVitalsOnly && widget.hasRegularToday) return;
+    if (!isVitalsOnly && (widget.hasRegularToday || widget.needsDoctor)) return;
 
     final systolic  = systolicCtrl.text.trim();
     final diastolic = diastolicCtrl.text.trim();
@@ -4880,6 +5087,15 @@ class _VitalsInputDialogState extends State<_VitalsInputDialog> {
                     ),
                   ],
                 );
+                final taken = widget.medicineTaken;
+                if (taken != null) {
+                  // No days to choose: an injection is for one day.
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [weightField, SizedBox(height: pane ? 8 : 12), InjectionVisitNote(taken)],
+                  );
+                }
                 if (box.maxWidth < 460) {
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -4993,12 +5209,16 @@ class _VitalsInputDialogState extends State<_VitalsInputDialog> {
                   color: c.info,
                 ),
               issueButton(
-                done: hasRegularNow,
+                done: hasRegularNow || widget.needsDoctor,
                 onPressed: () => submitToken(isVitalsOnly: false),
                 icon: Icons.local_hospital,
                 label: hasRegularNow
                     ? 'Token already given'
-                    : (widget.allowVitalsToken ? 'Issue Regular Token' : 'Issue Token'),
+                    : widget.needsDoctor
+                    ? 'Ask the doctor first'
+                    : widget.medicineTaken != null
+                        ? 'Issue Injection Only Token'
+                        : (widget.allowVitalsToken ? 'Issue Regular Token' : 'Issue Token'),
                 color: c.brand,
               ),
             ];

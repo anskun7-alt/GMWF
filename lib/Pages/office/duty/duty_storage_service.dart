@@ -250,6 +250,25 @@ class DutyStorageService {
       ..sort((a, b) => a.date.compareTo(b.date));
   }
 
+  /// Everyone's sheets of [year] in one pass: employee id → sheets by date.
+  static Future<Map<String, List<DailyDutySheet>>> getSheetsOfYearByEmployee(int year) async {
+    final box = await _box(sheetsBoxName);
+    final mark = '_$year-';
+    final out = <String, List<DailyDutySheet>>{};
+    for (final k in box.keys) {
+      final key = k.toString();
+      final i = key.lastIndexOf(mark);
+      if (i <= 0) continue;
+      final m = box.get(k);
+      if (m is! Map) continue;
+      out.putIfAbsent(key.substring(0, i), () => []).add(DailyDutySheet.fromMap(Map<String, dynamic>.from(m)));
+    }
+    for (final l in out.values) {
+      l.sort((a, b) => a.date.compareTo(b.date));
+    }
+    return out;
+  }
+
   static Future<List<DailyDutySheet>> getAllSheets({
     String? branchId,
     String? date,

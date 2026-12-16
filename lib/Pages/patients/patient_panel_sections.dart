@@ -7,9 +7,11 @@ import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 
 import '../../services/family_name_rules.dart';
+import '../../services/local_storage_service.dart';
 import '../../services/patient_insights.dart';
 import '../../widgets/erp/office_erp.dart';
 import '../../widgets/gmwf_pickers.dart';
+import '../dispensary/widgets/family_strip.dart';
 
 String _dmy(DateTime? d) => d == null ? '' : GmwfDates.dmy(d);
 
@@ -163,7 +165,7 @@ class _PatientVisitsSectionState extends State<PatientVisitsSection> {
   }
 }
 
-/// The family on the patient's CNIC: adult first, then children; tap to open.
+/// The patient's family (both parents and the children of both); tap a person to open them.
 class PatientFamilySection extends StatelessWidget {
   const PatientFamilySection({
     super.key,
@@ -181,10 +183,8 @@ class PatientFamilySection extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.comfort;
     final f = family;
-    String id(Map<String, dynamic> p) => (p['patientId'] ?? p['id'] ?? '').toString();
-    final me = id(current);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      _SectionTitle(f == null ? 'Family' : 'Family · ${f.size} on CNIC ${f.cnic.length == 13 ? '${f.cnic.substring(0, 5)}-${f.cnic.substring(5, 12)}-${f.cnic.substring(12)}' : f.cnic}'),
+      _SectionTitle(f == null ? 'Family' : 'Family · CNIC ${f.cnic.length == 13 ? '${f.cnic.substring(0, 5)}-${f.cnic.substring(5, 12)}-${f.cnic.substring(12)}' : f.cnic}'),
       if (f == null)
         Text('No CNIC on this record, so no family.', style: GText.caption(c.textMuted))
       else
@@ -206,31 +206,17 @@ class PatientFamilySection extends StatelessWidget {
                 ),
               ]),
             ),
-          for (final p in f.members)
-            InkWell(
-              onTap: id(p) == me ? null : () => onOpen(p),
-              child: Container(
-                color: id(p) == me ? c.brandSoft : null,
-                padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),
-                child: Row(children: [
-                  Icon(FamilyNameRules.isChild(p) ? GIcons.patient : GIcons.guardian, size: 16,
-                      color: FamilyNameRules.isChild(p) ? c.textMuted : c.brand),
-                  const SizedBox(width: Gsp.sp2),
-                  Expanded(
-                    child: Text(FamilyNameRules.nameOf(p), maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.body2Bold(c.textPrimary)),
-                  ),
-                  Text(
-                    [
-                      FamilyNameRules.isChild(p) ? 'Child' : 'Adult',
-                      if ((p['gender'] ?? '').toString().isNotEmpty) p['gender'].toString(),
-                      if (p['age'] != null) '${p['age']} yrs',
-                      '${visitsOf(p)} visits',
-                    ].join(' · '),
-                    style: GText.caption(c.textSecondary),
-                  ),
-                ]),
-              ),
+          // The same family card as the doctor's: father, mother, the children of both, today's
+          // tokens, allergies and long-term illnesses (user, 2026-12-16).
+          Padding(
+            padding: const EdgeInsets.all(Gsp.sp2),
+            child: FamilyPanel(
+              token: current,
+              branchId: (current['branchId'] ?? LocalStorageService.getActiveUserBranchId()).toString(),
+              onOpen: onOpen,
+              note: (p) => '${visitsOf(p)} visits',
             ),
+          ),
         ]),
     ]);
   }

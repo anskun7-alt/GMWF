@@ -36,6 +36,7 @@
 //       _downloadPrescriptions()   — fetches all CNIC-keyed prescriptions
 //       _downloadTodayDispensary() — fetches today's dispensary records
 
+import 'package:gmwf/services/injection_visit.dart';
 import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/utils/ui_stall_monitor.dart';
 import 'package:gmwf/services/network_health_service.dart';
@@ -54,6 +55,8 @@ import 'package:hive_flutter/hive_flutter.dart';
 import 'package:intl/intl.dart';
 
 import '../services/local_storage_service.dart';
+import '../services/medicine_block.dart';
+import '../services/serial_branch.dart';
 import '../services/patient_record_rules.dart';
 import '../services/queue_rx_compact.dart';
 import '../services/camp_session_service.dart';
@@ -1443,6 +1446,10 @@ class ServerSyncManager {
       QueueRxCompact.expand(Map<String, dynamic>.from(raw));
 
   void _enqueue(Map<String, dynamic> op) {
+    if (SerialBranch.isMisfiled(op)) {
+      SerialBranch.note('server queue', op['serial'] ?? (op['data'] as Map?)?['serial'], op['branchId']);
+      return;
+    }
     try {
       final box = Hive.box(_serverQueueBox);
       final opCopy = Map<String, dynamic>.from(op);
@@ -2071,6 +2078,8 @@ class ServerSyncManager {
             reason: cleanData['doctorReason']?.toString() ?? 'Approved by Doctor',
             approvedBy: cleanData['approvedBy']?.toString() ?? 'Doctor',
             requestId: reqId,
+            dateKey: cleanData['dateKey']?.toString(),
+            emergency: InjectionVisit.isEmergency(cleanData),
           );
         }
         if (reqId != null) {
@@ -2745,13 +2754,10 @@ class ServerSyncManager {
       'approvedBy':     user?.username ?? 'Doctor',
       'approvedByName': user?.username ?? 'Doctor',
       'approvedAt':     DateTime.now().toIso8601String(),
+      if (data['dateKey'] != null) 'dateKey': data['dateKey'],
+      if (InjectionVisit.isEmergency(data)) InjectionVisit.emergencyField: true,
       ...?user?.toAuditMap(),
     };
-
-    // ── FIRESTORE FIX: Clear local restriction immediately on server device ──
-    if (patientId != null) {
-      LocalStorageService.clearMedicineRestriction(branchId, patientId).ignore();
-    }
 
     _enqueue({
       'type':      'approve_token_exception',
@@ -2763,23 +2769,8 @@ class ServerSyncManager {
   }
 
   void _handlePrescriptionRestriction(Map<String, dynamic> data, Map<String, dynamic> full) {
-    final days = int.tryParse(data['daysOfMedicine']?.toString() ?? '1') ?? 1;
-    if (days <= 1) return;
-
     final bId = _field(data, full, 'branchId') ?? _branchId;
-    final pId = LocalStorageService.resolveIndividualPatientId(data);
-
-    if (bId != null && pId.isNotEmpty) {
-      LocalStorageService.saveMedicineRestriction(
-        branchId:     bId,
-        patientId:    pId,
-        daysCovered:  days,
-        patientName:  (data['patientName'] ?? data['name'] ?? full['patientName'])?.toString(),
-        guardianCnic: (data['guardianCnic'] ?? full['guardianCnic'])?.toString(),
-        phone:        (data['phone'] ?? data['contactNumber'] ?? full['phone'])?.toString(),
-      );
-      debugPrint('[SSM] 💊 Multi-day restriction applied: $pId ($days days)');
-    }
+    if (bId != null) MedicineBlock.follow(data, branchId: bId).ignore();
   }
 
   // ── Additional Module Download Methods ──────────────────────────────────────

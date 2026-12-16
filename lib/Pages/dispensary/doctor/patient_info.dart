@@ -10,11 +10,14 @@ import '../../../services/token_patient_rules.dart';
 import '../../../services/staff_patient_link_service.dart';
 import '../../../services/vitals_temp_unit.dart';
 import '../../../services/vitals/sugar_rules.dart';
+import '../../../services/vitals/vital_blank.dart';
 import '../../../realtime/realtime_manager.dart';
 import '../../../realtime/realtime_events.dart';
 import 'package:gmwf/design/design_system.dart';
 import 'doctor_right_panel.dart' show DoctorDeskDialog;
 import '../widgets/vitals_strip.dart';
+import 'package:gmwf/pages/dispensary/widgets/allergy_strip.dart';
+import 'package:gmwf/pages/dispensary/widgets/family_strip.dart';
 
 enum VitalStatus {
   normal,      // Safe: Green
@@ -93,7 +96,7 @@ class PatientInfo extends StatelessWidget {
       );
     }
     final s = rawBp.toString().trim();
-    if (s.isEmpty || s == '-' || s.toUpperCase() == 'N/A') {
+    if (vitalNotMeasured(s)) {
       return VitalEvaluation(
         displayValue: 'N/A',
         status: VitalStatus.neutral,
@@ -162,7 +165,7 @@ class PatientInfo extends StatelessWidget {
       );
     }
     final s = rawTemp.toString().trim();
-    if (s.isEmpty || s == '-' || s.toUpperCase() == 'N/A') {
+    if (vitalNotMeasured(s)) {
       return VitalEvaluation(
         displayValue: 'N/A',
         status: VitalStatus.neutral,
@@ -232,6 +235,9 @@ class PatientInfo extends StatelessWidget {
     if (t != null) {
       final c = _vitalColors(isDark, colors);
       final s = (rawSugar ?? '').toString().trim();
+      if (vitalNotMeasured(s)) {
+        return VitalEvaluation(displayValue: 'N/A', status: VitalStatus.neutral, color: c.textSecondary);
+      }
       final level = SugarRules.levelOf(s, t);
       if (level == SugarLevel.unknown) {
         return VitalEvaluation(displayValue: s.isEmpty ? 'N/A' : s, status: VitalStatus.neutral, color: c.textSecondary);
@@ -258,7 +264,7 @@ class PatientInfo extends StatelessWidget {
       );
     }
     final s = rawSugar.toString().trim();
-    if (s.isEmpty || s == '-' || s.toUpperCase() == 'N/A') {
+    if (vitalNotMeasured(s)) {
       return VitalEvaluation(
         displayValue: 'N/A',
         status: VitalStatus.neutral,
@@ -310,7 +316,7 @@ class PatientInfo extends StatelessWidget {
       );
     }
     final s = rawWeight.toString().trim();
-    if (s.isEmpty || s == '-' || s.toUpperCase() == 'N/A') {
+    if (vitalNotMeasured(s)) {
       return VitalEvaluation(
         displayValue: 'N/A kg',
         status: VitalStatus.neutral,
@@ -1134,6 +1140,19 @@ class PatientInfo extends StatelessWidget {
                     sub: v['sub'] as String?,
                   ),
               ],
+            ),
+
+            // Allergies are at the top of Visit history beside this card (user, 2026-12-16: not
+            // twice). On a phone that is another tab, so they are shown here as well.
+            if (MediaQuery.sizeOf(context).width < 900) ...[
+              const SizedBox(height: 8),
+              AllergyStrip(token: patient),
+            ],
+            // The family: today's tokens, what runs in the family (user, 2026-12-16).
+            FamilyStrip(
+              token: patient,
+              branchId: branchId ?? (patient['branchId'] ?? LocalStorageService.getActiveUserBranchId()).toString(),
+              margin: const EdgeInsets.only(top: 6),
             ),
 
             // ── Lab Result Banner (when available) ────────────────────────

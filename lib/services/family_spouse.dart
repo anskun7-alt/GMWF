@@ -145,6 +145,16 @@ class FamilySpouse {
     ];
   }
 
+  /// One name for a couple's family: the smaller of the two CNICs (digits), or [cnic] itself.
+  static String rootOf(String cnic) {
+    var root = _digits(cnic);
+    for (final s in spousesOf(root)) {
+      final d = _digits(s.cnic);
+      if (d.compareTo(root) < 0) root = d;
+    }
+    return root;
+  }
+
   /// The spouse [cnic] is already linked to, other than [except] (user, 2026-12-14: "one person
   /// cannot be a spouse to another person" = one spouse per person). Null = free to link.
   static SpouseLink? linkedElsewhere(String cnic, String except, {Map<String, List<Map<String, dynamic>>>? index}) {
@@ -238,7 +248,7 @@ class FamilySpouse {
               .firstWhere((n) => n.isNotEmpty, orElse: () => PatientRecordRules.dashedCnic(s.key));
       for (final e in members) {
         final p = (e.value as Map).map((k, v) => MapEntry(k.toString(), v));
-        if (PatientRecordRules.isDeleted((p['patientId'] ?? e.key).toString())) continue;
+        if (PatientRecordRules.isGone((p['patientId'] ?? e.key).toString(), p)) continue;
         if (!seen.add(idOf(p))) continue;
         out.add({...p, sharedViaField: holderName});
       }

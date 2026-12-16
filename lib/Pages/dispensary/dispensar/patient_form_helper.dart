@@ -291,6 +291,16 @@ class PatientFormHelper {
     return isInjectablePrescription(type, name);
   }
 
+  /// Injection, drip or nebulization: given at the desk for ONE day, whatever the days of the
+  /// visit (user, 2026-12-16); only tablets, capsules and syrups follow the days.
+  static bool isOneDayOnly(Map m) =>
+      (m['type'] ?? '').toString().toLowerCase().contains('nebulization') || isInjectable(m);
+
+  /// The same words for the doctor and the dispenser.
+  static String oneDayNote(int days) => days > 1
+      ? 'Tablets, capsules and syrups: $days days. Injections, drips and nebulization: 1 day only.'
+      : 'Injections, drips and nebulization are always for 1 day only.';
+
   static bool isInventoryMed(Map m) {
     final invId = m['inventoryId'] ?? m['medicineId'];
     if (invId == null) return false;

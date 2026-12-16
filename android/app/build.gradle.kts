@@ -39,7 +39,11 @@ android {
         applicationId = "com.example.gm_new"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
-        versionCode = flutter.versionCode
+        // Must grow with every release, or phones refuse the update: 1.6.7+6 was 6 and
+        // 1.6.8+1 would be 1. So 1.6.8+1 = 1060801 (read back in AutoUpdateService.withPatch).
+        versionCode = (flutter.versionName ?: "0.0.0").split(".").map { it.toIntOrNull() ?: 0 }
+            .let { (it.getOrElse(0) { 0 } * 100 + it.getOrElse(1) { 0 }) * 10000 + it.getOrElse(2) { 0 } * 100 } +
+            (flutter.versionCode ?: 1)
         versionName = flutter.versionName
         multiDexEnabled = true
     }

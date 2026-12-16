@@ -16,9 +16,13 @@ import 'package:hive_flutter/hive_flutter.dart';
 
 import '../services/branch_directory.dart';
 import '../services/local_storage_service.dart';
+import '../services/serial_branch.dart';
 import '../services/dispensary_archive.dart';
 import '../services/patient_record_rules.dart';
+import '../services/patient_insights.dart';
 import '../services/serials_service.dart';
+import '../services/token_day_money.dart';
+import '../services/visit_number.dart';
 import '../services/camp_session_service.dart';
 import '../services/quota_service.dart';
 import '../services/network_health_service.dart';
@@ -225,7 +229,6 @@ class DispensaryState {
 class DispensaryNotifier
     extends AutoDisposeFamilyNotifier<DispensaryState, String> {
   StreamSubscription? _todaySubscription;
-  String? _subscribedTodayKey;
   // Bumped by every load(); a slower earlier load (e.g. "All Time") must not
   // overwrite the records of the range the user picked after it.
   int _loadGen = 0;
@@ -255,10 +258,8 @@ class DispensaryNotifier
   @override
   DispensaryState build(String arg) {
     ref.onDispose(() {
-      _todaySubscription?.cancel();
-      // The notifier instance survives a rebuild (date-range change), so forget
-      // the old subscription or _setupTodayListener will skip re-subscribing.
-      _subscribedTodayKey = null;
+      _stopTodayListener();
+      _loadGen++; // a load still running belongs to the range that was left
     });
 
     final dateRange = ref.watch(branchDateRangeProvider);
@@ -281,176 +282,156 @@ class DispensaryNotifier
 
   Future<void> load(DateTime start, DateTime end) async {
     final gen = ++_loadGen;
+    _stopTodayListener();
     state = state.copyWith(isSyncing: true, clearError: true, records: [], localLoaded: false);
 
     final days = _dateStrings(start, end);
     final todayKey = DateFormat('ddMMyy').format(DateTime.now());
 
-    final initialList = <Map<String, dynamic>>[];
-    final missingDays = <String>[];
-
-    for (final day in days) {
-      if (day == todayKey) {
-        missingDays.add(day);
-        continue;
-      }
-      final cached =
-          LocalStorageService.getBranchDayCache(branchId, day, 'dispensary');
-      if (cached != null && cached.isNotEmpty) {
-        initialList.addAll(cached);
-      } else {
-        missingDays.add(day);
-      }
-    }
-
-    // Emit cached data immediately so the UI is not blank while we fetch
-    state = state.copyWith(records: List.from(initialList));
-
-    if (missingDays.isEmpty) {
-      state = state.copyWith(isSyncing: false, localLoaded: true);
-      await _computeVisitsAndEmit(initialList);
-      return;
-    }
-
-    // Show this PC's own records for the missing days at once (2026-12-03, user:
-    // "takes a lot of time"); the cloud pass below then replaces them with the
-    // same result as before. Nothing waits on the network for this step.
+    // This PC's own records for every day of the range at once (2026-12-03, user: "takes a
+    // lot of time"). Nothing waits on the network for this step.
     try {
-      await _emitLocalSnapshot(missingDays, todayKey, initialList, gen);
+      await _emitLocalSnapshot(days, gen);
     } catch (e) {
       debugPrint('[DispensaryNotifier] local snapshot note: $e');
     }
     if (gen != _loadGen) return;
     if (!state.localLoaded) state = state.copyWith(localLoaded: true);
 
-    await _runBackgroundSync(missingDays, todayKey, initialList, gen);
+    await _runBackgroundSync(days, todayKey, gen);
   }
 
-  /// Local-only rows (Hive on this PC, no cloud, no network enrichment) for the
-  /// days that are not in the day cache, merged with the cached days and shown
-  /// straight away. Interim only: the cloud pass emits the final list.
-  Future<void> _emitLocalSnapshot(
-    List<String> missingDays,
-    String todayKey,
-    List<Map<String, dynamic>> cachedList,
-    int gen,
-  ) async {
-    final displayFormat = DateFormat('dd MMM yyyy');
-    final todayDisplayStr =
-        displayFormat.format(LocalStorageService.parseDdMMyy(todayKey));
-    final localByDay = <String, List<Map<String, dynamic>>>{};
-    final local = <Map<String, dynamic>>[];
-    for (final day in missingDays) {
-      final docs = await _fetchDispensaryDocsForDay(day, localOnly: true);
+  Future<void> _emitLocalSnapshot(List<String> days, int gen) async {
+    final rows = <Map<String, dynamic>>[];
+    final sw = Stopwatch()..start();
+    for (final day in days) {
+      rows.addAll(_dated(_fallbackEnrich(await _fetchDispensaryDocsForDay(day, localOnly: true)), day));
       if (gen != _loadGen) return;
-      localByDay[day] = docs;
-      final enriched = _fallbackEnrich(docs);
-      for (final d in enriched) {
-        d['dispenseDate'] = day == todayKey
-            ? todayDisplayStr
-            : displayFormat.format(_parseDispensedAt(d['dispensedAt'], day));
-        d['type'] = _resolveType(d);
+      if (sw.elapsedMilliseconds > 12) {
+        await Future<void>.delayed(Duration.zero); // a turn for the screen on a long range
+        sw.reset();
       }
-      local.addAll(enriched);
     }
-    final list = <Map<String, dynamic>>[
-      for (final d in cachedList) Map<String, dynamic>.from(d),
-      ...local,
-    ];
-    await _computeVisits(list, localOnly: true, localByDay: localByDay);
-    if (gen != _loadGen) return;
-    state = state.copyWith(records: list, localLoaded: true);
+    await _showDays(days, rows, gen);
   }
 
   // ── Internal helpers ────────────────────────────────────────────────────────
 
-  Future<void> _runBackgroundSync(
-    List<String> missingDays,
-    String todayKey,
-    List<Map<String, dynamic>> currentList,
-    int gen,
-  ) async {
+  /// Day of the range a row belongs to (ddMMyy).
+  static const _dayField = '_recordDay';
+
+  /// Marks rows with their day, and sets the date and type the screen shows.
+  static List<Map<String, dynamic>> _dated(List<Map<String, dynamic>> rows, String day) {
+    final f = DateFormat('dd MMM yyyy');
+    final isToday = day == DateFormat('ddMMyy').format(DateTime.now());
+    for (final d in rows) {
+      d[_dayField] = day;
+      d['dispenseDate'] = isToday
+          ? f.format(LocalStorageService.parseDdMMyy(day))
+          : f.format(_parseDispensedAt(d['dispensedAt'], day));
+      d['type'] = _resolveType(d);
+    }
+    return rows;
+  }
+
+  /// Puts [rows] in place of the shown records of [days]; other days stay. Every result goes
+  /// through here: one that belongs to a range the user has left is dropped. (Before, today's
+  /// slow cloud pass landed after "yesterday" was picked: the page said 15 December and the
+  /// medicines, categories and table were today's.)
+  Future<void> _showDays(Iterable<String> days, List<Map<String, dynamic>> rows, int gen,
+      {bool fresh = true}) async {
+    final replaced = days.toSet();
+    void show() {
+      if (gen != _loadGen) return;
+      state = state.copyWith(localLoaded: true, records: [
+        for (final r in state.records)
+          if (!replaced.contains(r[_dayField])) r,
+        ...rows,
+      ]);
+    }
+
+    // The first count of all visits takes a moment: the rows do not wait for it.
+    if (!PatientVisitIndex.ready && rows.isNotEmpty) show();
     try {
-      final hasToday = missingDays.contains(todayKey);
-      final pastMissing = missingDays.where((d) => d != todayKey).toList();
+      await VisitNumber.fill(rows, fresh: fresh);
+    } catch (e, st) { logQuiet(e, st, 'branches_providers#15'); }
+    show();
+  }
 
-      if (hasToday) {
-        // With past days still to fetch, today's first pass does not emit on its
-        // own: that interim list (cached days + today) would drop the past days
-        // the local snapshot already shows. The emit after the past days below
-        // carries the same final list as before.
-        await _setupTodayListener(todayKey, currentList, emitFirst: pastMissing.isEmpty);
-      } else {
-        _todaySubscription?.cancel();
-        _subscribedTodayKey = null;
+  Future<void> _runBackgroundSync(List<String> days, String todayKey, int gen) async {
+    try {
+      if (days.contains(todayKey)) {
+        _listenToday(todayKey, gen);
+        await _refreshToday(todayKey, gen);
       }
+      final past = days.where((d) => d != todayKey).toList();
+      if (past.isEmpty || gen != _loadGen) return;
 
-      if (pastMissing.isNotEmpty) {
-        // Fetch raw docs for all past missing days in parallel
-        final Map<String, List<Map<String, dynamic>>> rawDocsMap = {};
-        await Future.wait(pastMissing.map((day) async {
-          try {
-            final docs = await _fetchDispensaryDocsForDay(day);
-            for (final d in docs) {
-              d['_syncDayKey'] = day;
-            }
-            rawDocsMap[day] = docs;
-          } catch (e) {
-            state = state.copyWith(
-                error: 'Failed to fetch raw docs for day $day: $e');
-          }
-        }));
-
-        final allRawDocs = rawDocsMap.values.expand((l) => l).toList();
-
-        List<Map<String, dynamic>> enrichedAll;
+      final rowsOf = <String, List<Map<String, dynamic>>>{};
+      final toEnrich = <Map<String, dynamic>>[];
+      final changed = <String>[];
+      await Future.wait(past.map((day) async {
         try {
-          enrichedAll =
-              await LocalStorageService.enrichRawDocs(branchId, allRawDocs);
-        } catch (_) {
-          enrichedAll = _fallbackEnrich(allRawDocs);
-        }
-
-        final displayFormat = DateFormat('dd MMM yyyy');
-        final enrichedByDay = <String, List<Map<String, dynamic>>>{};
-        for (final d in enrichedAll) {
-          final day = d['_syncDayKey'] as String? ?? todayKey;
-          d.remove('_syncDayKey');
-          d['dispenseDate'] = displayFormat
-              .format(_parseDispensedAt(d['dispensedAt'], day));
-          d['type'] = _resolveType(d);
-          enrichedByDay.putIfAbsent(day, () => []).add(d);
-        }
-
-        for (final day in pastMissing) {
-          final dayEnriched = enrichedByDay[day] ?? [];
-          if (dayEnriched.isNotEmpty) {
-            await LocalStorageService.putBranchDayCache(
-                branchId, day, 'dispensary', dayEnriched);
+          final docs = await _fetchDispensaryDocsForDay(day);
+          for (final d in docs) {
+            d[_dayField] = day;
           }
-          currentList.addAll(dayEnriched);
+          // A day whose tokens were all looked up before needs no cloud lookups again.
+          final known = {
+            for (final d in LocalStorageService.getBranchDayCache(branchId, day, 'dispensary') ?? const <Map<String, dynamic>>[])
+              _serialOf(d),
+          };
+          if (docs.every((d) => known.contains(_serialOf(d)))) {
+            rowsOf[day] = _fallbackEnrich(docs);
+          } else {
+            changed.add(day);
+            toEnrich.addAll(docs);
+          }
+        } catch (e) {
+          if (gen == _loadGen) {
+            state = state.copyWith(error: 'Failed to fetch raw docs for day $day: $e');
+          }
         }
+      }));
+      if (gen != _loadGen) return;
 
-        if (gen != _loadGen) return;
-        await _computeVisitsAndEmit(currentList);
+      List<Map<String, dynamic>> enriched;
+      try {
+        enriched = await LocalStorageService.enrichRawDocs(branchId, toEnrich);
+      } catch (_) {
+        enriched = _fallbackEnrich(toEnrich);
       }
+      for (final d in enriched) {
+        rowsOf.putIfAbsent('${d[_dayField]}', () => []).add(d);
+      }
+      for (final e in rowsOf.entries) {
+        _dated(e.value, e.key);
+      }
+      for (final day in changed) {
+        final rows = rowsOf[day];
+        if (rows != null && rows.isNotEmpty) {
+          await LocalStorageService.putBranchDayCache(branchId, day, 'dispensary', rows);
+        }
+      }
+      await _showDays(rowsOf.keys, [for (final r in rowsOf.values) ...r], gen);
     } catch (e) {
-      state = state.copyWith(error: 'Background sync failed: $e');
+      if (gen == _loadGen) state = state.copyWith(error: 'Background sync failed: $e');
     } finally {
       if (gen == _loadGen) state = state.copyWith(isSyncing: false);
     }
   }
 
-  Future<void> _setupTodayListener(
-      String todayKey, List<Map<String, dynamic>> currentList,
-      {bool emitFirst = true}) async {
-    // One-shot fetch first to populate immediately
-    await _fetchAndMergeToday(todayKey, currentList, emit: emitFirst);
+  static String _serialOf(Map d) =>
+      TokenDayMoney.serialKey((d['serial'] ?? d['id'] ?? '').toString());
 
-    if (_subscribedTodayKey == todayKey) return; // already subscribed
-
+  void _stopTodayListener() {
     _todaySubscription?.cancel();
-    _subscribedTodayKey = todayKey;
+    _todaySubscription = null;
+  }
+
+  void _listenToday(String todayKey, int gen) {
+    if (gen != _loadGen) return;
+    _stopTodayListener();
 
     final streams = <Stream<dynamic>>[];
     try {
@@ -465,131 +446,23 @@ class DispensaryNotifier
     if (streams.isNotEmpty) {
       _todaySubscription = Rx.merge(streams)
           .debounceTime(const Duration(milliseconds: 300))
-          .listen((_) async {
-        try {
-          await _fetchAndMergeToday(todayKey, List.from(state.records));
-        } catch (e) {
-          debugPrint('[DispensaryNotifier] today local listener notice: $e');
-        }
-      });
+          .listen((_) => _refreshToday(todayKey, gen));
     }
   }
 
-  Future<void> _fetchAndMergeToday(
-      String todayKey, List<Map<String, dynamic>> currentList,
-      {bool emit = true}) async {
+  Future<void> _refreshToday(String todayKey, int gen) async {
     try {
       final rawDocs = await _fetchDispensaryDocsForDay(todayKey);
-
-      List<Map<String, dynamic>> enrichedToday;
+      if (gen != _loadGen) return;
+      List<Map<String, dynamic>> rows;
       try {
-        enrichedToday =
-            await LocalStorageService.enrichRawDocs(branchId, rawDocs);
+        rows = await LocalStorageService.enrichRawDocs(branchId, rawDocs);
       } catch (_) {
-        enrichedToday = _fallbackEnrich(rawDocs);
+        rows = _fallbackEnrich(rawDocs);
       }
-
-      final displayFormat = DateFormat('dd MMM yyyy');
-      final todayDisplayStr =
-          displayFormat.format(LocalStorageService.parseDdMMyy(todayKey));
-      for (final d in enrichedToday) {
-        d['dispenseDate'] = todayDisplayStr;
-        d['type'] = _resolveType(d);
-      }
-
-      currentList.removeWhere((item) => item['dispenseDate'] == todayDisplayStr);
-      currentList.addAll(enrichedToday);
-      if (emit) await _computeVisitsAndEmit(currentList);
+      await _showDays([todayKey], _dated(rows, todayKey), gen, fresh: false);
     } catch (e) {
-      debugPrint('[DispensaryNotifier] _fetchAndMergeToday error: $e');
-    }
-  }
-
-  Future<void> _computeVisitsAndEmit(
-      List<Map<String, dynamic>> list) async {
-    await _computeVisits(list);
-    state = state.copyWith(records: List.from(list));
-  }
-
-  /// Sets `totalVisits` on every record (visits over the rolling 8-day window).
-  /// [localOnly]: days not in the day cache are read from this PC only (no
-  /// cloud, no network enrichment) — used for the instant local snapshot;
-  /// [localByDay] reuses days that snapshot already read.
-  Future<void> _computeVisits(
-    List<Map<String, dynamic>> list, {
-    bool localOnly = false,
-    Map<String, List<Map<String, dynamic>>>? localByDay,
-  }) async {
-    try {
-      final visitCountMap = <String, int>{};
-
-      // When no date filter — compute visit count over rolling 7-day window
-      final now = DateTime.now();
-      final today = DateTime(now.year, now.month, now.day);
-      final visitStart = today.subtract(const Duration(days: 7));
-      final visitDays =
-          _dateStrings(visitStart, today.add(const Duration(days: 1)));
-
-      final dayDocsList = await Future.wait(visitDays.map((day) async {
-        try {
-          final cached =
-              LocalStorageService.getBranchDayCache(branchId, day, 'dispensary');
-          if (cached != null) return cached;
-          if (localOnly) {
-            return localByDay?[day] ??
-                await _fetchDispensaryDocsForDay(day, localOnly: true);
-          }
-          return await _fetchDispensaryDocsCached(day);
-        } catch (_) {
-          return <Map<String, dynamic>>[];
-        }
-      }));
-
-      for (final dayDocs in dayDocsList) {
-        for (final doc in dayDocs) {
-          final pid = _resolvePatientId(doc);
-          if (pid.isEmpty) continue;
-          visitCountMap.update(pid, (v) => v + 1, ifAbsent: () => 1);
-        }
-      }
-
-      for (final e in list) {
-        final pid = e['patientId']?.toString() ?? '';
-        e['totalVisits'] = visitCountMap[pid] ?? 0;
-      }
-    } catch (e) {
-      debugPrint('[DispensaryNotifier] rolling visits calculation note: $e');
-    }
-  }
-
-  Future<List<Map<String, dynamic>>> _fetchDispensaryDocsCached(
-      String dayKey) async {
-    try {
-      final cached =
-          LocalStorageService.getBranchDayCache(branchId, dayKey, 'dispensary');
-      if (cached != null && cached.isNotEmpty) return cached;
-      final docs = await _fetchDispensaryDocsForDay(dayKey);
-      if (docs.isEmpty) return docs;
-      List<Map<String, dynamic>> enriched;
-      try {
-        enriched = await LocalStorageService.enrichRawDocs(branchId, docs);
-      } catch (_) {
-        enriched = _fallbackEnrich(docs);
-      }
-      final displayFormat = DateFormat('dd MMM yyyy');
-      for (final d in enriched) {
-        d['dispenseDate'] =
-            displayFormat.format(_parseDispensedAt(d['dispensedAt'], dayKey));
-        d['type'] = _resolveType(d);
-      }
-      if (enriched.isNotEmpty) {
-        await LocalStorageService.putBranchDayCache(
-            branchId, dayKey, 'dispensary', enriched);
-      }
-      return enriched;
-    } catch (e) {
-      debugPrint('[DispensaryNotifier] _fetchDispensaryDocsCached note for $dayKey: $e');
-      return const <Map<String, dynamic>>[];
+      debugPrint('[DispensaryNotifier] today refresh note: $e');
     }
   }
 
@@ -711,6 +584,8 @@ class DispensaryNotifier
     bool isMatchingBranch(String docBranchId, String targetId, String serial) {
       final b1 = LocalStorageService.sanitizeBranchId(docBranchId, fallback: docBranchId.toLowerCase().trim().replaceAll(' ', '_').replaceAll('-', '_'));
       final b2 = LocalStorageService.sanitizeBranchId(targetId, fallback: targetId.toLowerCase().trim().replaceAll(' ', '_').replaceAll('-', '_'));
+      // A copy stored under a branch its number does not belong to is never a row.
+      if (!SerialBranch.fits(serial, docBranchId) || !SerialBranch.fits(serial, targetId)) return false;
       if (b2 == 'all' || b2 == 'global' || b2.isEmpty) return true;
 
       final sUpper = serial.toUpperCase();
@@ -784,6 +659,20 @@ class DispensaryNotifier
       return parts.isNotEmpty ? parts.last.toLowerCase() : raw.toLowerCase();
     }
 
+    final fullToken = RegExp(r'(\d{6})([a-z]?)-([a-z]+)-(\d+)$');
+    bool? sameFullToken(String a, String b) {
+      final x = fullToken.firstMatch(a), y = fullToken.firstMatch(b);
+      if (x == null || y == null) return null;
+      return x[1] == y[1] &&
+          (x[2] == y[2] || x[2]!.isEmpty || y[2]!.isEmpty) &&
+          x[3] == y[3] &&
+          int.parse(x[4]!) == int.parse(y[4]!);
+    }
+
+    bool isDispensed(Map d) =>
+        '${d['dispenseStatus'] ?? ''}'.toLowerCase().trim() == 'dispensed' ||
+        '${d['status'] ?? ''}'.toLowerCase().trim() == 'dispensed';
+
     void mergeIntoCombined(Map<String, dynamic> incoming, {String? keyHint}) {
       final rawS = (incoming['serial'] ?? incoming['id'] ?? keyHint ?? '').toString().trim().toLowerCase();
       if (rawS.isEmpty) return;
@@ -795,6 +684,14 @@ class DispensaryNotifier
       if (!combined.containsKey(targetKey)) {
         for (final k in combined.keys) {
           if (k == cleanS || k.endsWith('-$cleanS') || cleanS.endsWith('-$k')) {
+            targetKey = k;
+            break;
+          }
+          // Two full token numbers are compared as a whole: the morning 001 and the evening
+          // 001 are two patients (they used to be joined into one row).
+          final same = sameFullToken(k, cleanS);
+          if (same == false) continue;
+          if (same == true) {
             targetKey = k;
             break;
           }
@@ -834,6 +731,12 @@ class DispensaryNotifier
             merged[k] = v;
           }
         });
+        // A dispensed copy says more than one still waiting.
+        if (isDispensed(incoming) && !isDispensed(existing)) {
+          for (final k in const ['status', 'dispenseStatus', 'dispensedAt', 'dispensedBy', 'dispenserName']) {
+            if (!LocalStorageService.isPlaceholderValue(incoming[k])) merged[k] = incoming[k];
+          }
+        }
         final exSerial = (merged['serial'] ?? '').toString();
         final inSerial = (incoming['serial'] ?? '').toString();
         if (inSerial.length > exSerial.length) {
@@ -842,18 +745,6 @@ class DispensaryNotifier
         combined[targetKey] = merged;
       }
     }
-
-    // 1. Cached day records
-    try {
-      final cached = LocalStorageService.getBranchDayCache(targetBranchId, dayKey, 'dispensary');
-      if (cached != null) {
-        for (final d in cached) {
-          final map = Map<String, dynamic>.from(d);
-          map['branchId'] ??= targetBranchId;
-          mergeIntoCombined(map);
-        }
-      }
-    } catch (e, st) { logQuiet(e, st, 'branches_providers#7'); }
 
     // 2. Local entriesBox (receptionist registered patient entries with full patient data)
     try {
@@ -925,7 +816,20 @@ class DispensaryNotifier
       }
     } catch (e, st) { logQuiet(e, st, 'branches_providers#10'); }
 
-    // 5. Enrich missing patient demographics from local_patients (patientsBox)
+    // 5. The day as it was kept after an earlier look: fills gaps, never replaces this PC's
+    // own records (it can be older, and it can hold only part of the day).
+    try {
+      final cached = LocalStorageService.getBranchDayCache(targetBranchId, dayKey, 'dispensary');
+      if (cached != null) {
+        for (final d in cached) {
+          final map = Map<String, dynamic>.from(d);
+          map['branchId'] ??= targetBranchId;
+          mergeIntoCombined(map);
+        }
+      }
+    } catch (e, st) { logQuiet(e, st, 'branches_providers#7'); }
+
+    // 6. Enrich missing patient demographics from local_patients (patientsBox)
     try {
       if (Hive.isBoxOpen(LocalStorageService.patientsBox)) {
         final patBox = Hive.box(LocalStorageService.patientsBox);
@@ -968,7 +872,7 @@ class DispensaryNotifier
 
     if (localOnly) return combined.values.toList();
 
-    // 6. Network sync with Firestore to fill in any online registered tokens / remote updates
+    // 7. Network sync with Firestore to fill in any online registered tokens / remote updates
     try {
       if (QuotaService.isQuotaExhausted) {
         return combined.values.toList();
@@ -985,13 +889,16 @@ class DispensaryNotifier
           DateTime.now().difference(lastFetch) <
               (isPastDay ? const Duration(hours: 6) : const Duration(minutes: 5));
 
-      // Quota Protection: skip Firestore if the day is fully cached, or if it
-      // was fetched recently — even when that fetch found no records, since
-      // empty days are never written to the day cache and the today-listener
-      // re-runs this for the last 8 days on every LAN message.
-      final cachedDay = LocalStorageService.getBranchDayCache(targetBranchId, dayKey, 'dispensary');
-      if (isRecentlyFetched || (cachedDay != null && cachedDay.isNotEmpty && isPastDay)) {
-        return combined.values.toList();
+      // Quota Protection: skip Firestore if the day was fetched recently, or if it is a past
+      // day the cloud holds nothing more of. A day used to count as complete as soon as any of
+      // it was kept (14 Dec: 15 of 37 patients stayed on screen).
+      if (isRecentlyFetched) return combined.values.toList();
+      if (isPastDay) {
+        final more = await cloudDayHasMore(targetBranchId, dayKey,
+            tokens: combined.length,
+            days: combined.values.fold(0, (a, d) => a + TokenDayMoney.daysOf(d)));
+        // Not answered (no internet, LAN desk): only a day with nothing here is tried.
+        if (!(more ?? combined.isEmpty)) return combined.values.toList();
       }
 
       final isDesktop = !kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
@@ -1007,6 +914,7 @@ class DispensaryNotifier
           candidateBranches.addAll(CampSessionService.firestoreBranchIds(canonical));
         }
 
+        var readFailed = false;
         final queues = ['zakat', 'non-zakat', 'gmwf'];
         final List<MapEntry<String, QueryDocumentSnapshot<Map<String, dynamic>>>> allFetchedDocs = [];
 
@@ -1024,6 +932,7 @@ class DispensaryNotifier
                     .timeout(const Duration(seconds: 12))
                     .then((snap) => snap.docs)
                     .catchError((e) {
+                      readFailed = true;
                       if (QuotaService.isQuotaError(e)) {
                         QuotaService.recordQuotaExceeded(error: e);
                       }
@@ -1045,8 +954,13 @@ class DispensaryNotifier
             for (final doc in dispSnap.docs) {
               allFetchedDocs.add(MapEntry(firestoreBranch, doc));
             }
-          } catch (e, st) { logQuiet(e, st, 'branches_providers#12'); }
+          } catch (e, st) {
+            readFailed = true;
+            logQuiet(e, st, 'branches_providers#12');
+          }
         }
+        // A past day that could not be read in full is tried again next time, not in 6 hours.
+        if (readFailed && isPastDay) _lastFirestoreFetch.remove(fetchKey);
 
         final List<Map<String, dynamic>> allCandidateDocs = [];
         for (final entry in allFetchedDocs) {
@@ -1085,7 +999,6 @@ class DispensaryNotifier
           }
         }
 
-        bool newlyDownloaded = false;
         for (final d in allCandidateDocs) {
           final originBranch = d['branchId']?.toString() ?? targetBranchId;
           d['branchId'] ??= originBranch;
@@ -1095,9 +1008,10 @@ class DispensaryNotifier
               status == 'deleted' ||
               status == 'void' ||
               status == 'cancelled';
-          if (!isDeleted && docId.isNotEmpty) {
+          // The cloud still holds other branches' tokens under this branch (CLAUDE.md 4zz-z20):
+          // never a row here, and never stored on this PC again.
+          if (!isDeleted && docId.isNotEmpty && SerialBranch.fits(docId, targetBranchId)) {
             mergeIntoCombined(d, keyHint: docId);
-            newlyDownloaded = true;
 
             // DOWNLOAD ONCE & PERSIST: Cache into local entriesBox so future reads use local Hive
             try {
@@ -1110,10 +1024,17 @@ class DispensaryNotifier
                   final existing = eBox.get(eKey);
                   if (existing is Map) {
                     final mergedE = Map<String, dynamic>.from(existing);
+                    // A change still waiting to upload, or a newer copy here, stays.
+                    final cloudWins = TokenDayMoney.cloudIsNewer(existing, d);
+                    var changed = false;
                     d.forEach((k, v) {
-                      if (v != null && v.toString().isNotEmpty) mergedE[k] = v;
+                      if (v == null || v.toString().isEmpty) return;
+                      if (!cloudWins && !LocalStorageService.isPlaceholderValue(mergedE[k])) return;
+                      if ('${mergedE[k]}' == '$v') return;
+                      mergedE[k] = v;
+                      changed = true;
                     });
-                    eBox.put(eKey, mergedE);
+                    if (changed) eBox.put(eKey, mergedE);
                   } else {
                     eBox.put(eKey, d);
                   }

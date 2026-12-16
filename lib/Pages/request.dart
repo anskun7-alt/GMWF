@@ -1,4 +1,6 @@
 import 'package:gmwf/utils/quiet_log.dart';
+import 'package:gmwf/services/injection_visit.dart';
+import 'package:gmwf/utils/perf_log.dart';
 import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf/services/cloud/cloud_db.dart';
@@ -71,7 +73,9 @@ class RequestUtils {
     return Icons.assignment_outlined;
   }
 
-  static String getTitle(String type, String patient) {
+  static String getTitle(String type, String patient, [Map? data]) {
+    if (type == 'token_exception' && InjectionVisit.isRequest(data)) return 'Injection Only Visit: $patient';
+    if (type == 'token_exception' && InjectionVisit.isEmergency(data)) return 'Emergency New Visit: $patient';
     return switch (type) {
       'dispense'            => 'Patient: $patient',
       'add_stock'           => 'Stock Request',
@@ -642,6 +646,10 @@ class _StableRequestTabState extends State<_StableRequestTab>
     }).then((_) => SyncService().triggerUpload()).catchError((_) {}));
   }
   bool _isApprovingAll = false;
+
+  /// Requests being decided now (id → approved / rejected): the buttons show it and a second
+  /// press does nothing.
+  final Map<String, String> _deciding = {};
   bool _toastShownForPending = false;
 
   @override
@@ -1186,7 +1194,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
             if (!_hiddenTypes.contains(r.type) &&
                 (widget.status != 'pending' || !_hiddenDecision.contains(_decisionKey(r))) &&
                 (q.isEmpty ||
-                    RequestUtils.getTitle(r.type, r.data['patientName']?.toString() ?? '—').toLowerCase().contains(q) ||
+                    RequestUtils.getTitle(r.type, r.data['patientName']?.toString() ?? '—', r.data).toLowerCase().contains(q) ||
                     r.name.toLowerCase().contains(q) ||
                     r.place.toLowerCase().contains(q) ||
                     (r.data['patientName'] ?? '').toString().toLowerCase().contains(q) ||
@@ -1239,10 +1247,10 @@ class _StableRequestTabState extends State<_StableRequestTab>
             OfficeErpColumn(
               label: 'Request',
               flex: 4,
-              sortValue: (r) => RequestUtils.getTitle(r.type, r.data['patientName']?.toString() ?? '—').toLowerCase(),
+              sortValue: (r) => RequestUtils.getTitle(r.type, r.data['patientName']?.toString() ?? '—', r.data).toLowerCase(),
               cell: (r) => OfficeErpCell.primary(
                 context,
-                RequestUtils.getTitle(r.type, r.data['patientName']?.toString() ?? '—'),
+                RequestUtils.getTitle(r.type, r.data['patientName']?.toString() ?? '—', r.data),
                 sub: (r.data['reason'] ?? '').toString(),
               ),
             ),
@@ -1400,12 +1408,14 @@ class _StableRequestTabState extends State<_StableRequestTab>
       }
 
       void decide(String newStatus) {
+        if (_deciding.containsKey(doc.id)) return;
         if (sheetContext != null) Navigator.pop(sheetContext);
-        _updateStatus(context, doc.id, newStatus, requestType, collection);
+        unawaited(_decide(context, doc.id, newStatus, requestType, collection));
       }
+      final busy = _deciding[doc.id];
 
       return OfficeErpDetailPanel(
-        title: RequestUtils.getTitle(requestType, patientName),
+        title: RequestUtils.getTitle(requestType, patientName, data),
         subtitle: _typeLabel(requestType),
         onClose: onClose,
         leading: Container(
@@ -1430,14 +1440,14 @@ class _StableRequestTabState extends State<_StableRequestTab>
                 foregroundColor: c.danger,
                 side: BorderSide(color: c.danger.withValues(alpha: 0.6)),
               ),
-              onPressed: () => decide('rejected'),
+              onPressed: busy != null ? null : () => decide('rejected'),
               icon: const Icon(Icons.close_rounded, size: 18),
-              label: const Text('Reject'),
+              label: Text(busy == 'rejected' ? 'Rejecting…' : 'Reject'),
             ),
             FilledButton.icon(
-              onPressed: () => decide('approved'),
-              icon: const Icon(Icons.check_rounded, size: 18),
-              label: const Text('Approve'),
+              onPressed: busy != null ? null : () => decide('approved'),
+              icon: Icon(busy == 'approved' ? Icons.hourglass_top_rounded : Icons.check_rounded, size: 18),
+              label: Text(busy == 'approved' ? 'Approving…' : 'Approve'),
             ),
           ],
         ],
@@ -2059,6 +2069,27 @@ class _StableRequestTabState extends State<_StableRequestTab>
     final remDays    = restriction?['remainingDays'] ?? '—';
     final isLastDay  = restriction?['isLastDay'] == true;
 
+    if (InjectionVisit.isRequest(data) || InjectionVisit.isEmergency(data)) {
+      final emergency = InjectionVisit.isEmergency(data);
+      return _notice(
+        emergency ? c.danger : c.warning,
+        emergency ? Icons.emergency_rounded : Icons.vaccines_rounded,
+        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(emergency ? 'Emergency: ${InjectionVisit.emergencyReason(data)}' : 'Injection only visit',
+              style: GText.body2Bold(c.textPrimary)),
+          const SizedBox(height: 4),
+          if (restriction?['lastBlockedDay'] != null)
+            Text(InjectionVisit.takenText(data), style: GText.caption(c.textPrimary)),
+          Text(
+            emergency
+                ? 'Approving allows a full new visit today, with new medicine.'
+                : 'Approving allows one token today. ${InjectionVisit.rule}',
+            style: GText.caption(c.textPrimary),
+          ),
+        ]),
+      );
+    }
+
     // Plain wording: the patient still has medicine from an earlier visit, so a new token
     // needs approval. 0 days left means the earlier course ends today.
     return _notice(
@@ -2334,16 +2365,19 @@ class _StableRequestTabState extends State<_StableRequestTab>
                       }
                     }
                   } catch (e, st) { logQuiet(e, st, 'request#4'); }
+                  // The cloud copy follows behind (it had no time limit: with no internet or the
+                  // daily limit used up the window never closed).
                   if (!LanFirestoreGate.isLanDesk) {
-                    try {
-                      await FirebaseFirestore.instance
-                          .collection('branches')
-                          .doc(widget.branchId)
-                          .collection('edit_requests')
-                          .doc(requestId)
-                          .update({'draftData': newProposed});
-                    } catch (e, st) { logQuiet(e, st, 'request#5'); }
+                    unawaited(_bestEffort(
+                        FirebaseFirestore.instance
+                            .collection('branches')
+                            .doc(_cloudBranchOf[requestId] ?? widget.branchId)
+                            .collection('edit_requests')
+                            .doc(requestId)
+                            .update({'draftData': newProposed}),
+                        'draft update'));
                   }
+                  if (!ctx.mounted) return;
                   Navigator.pop(ctx);
                   AppToast.showSnackBar(context,
                       const SnackBar(content: Text('Draft updated')));
@@ -2520,11 +2554,13 @@ class _StableRequestTabState extends State<_StableRequestTab>
         debugPrint('Error bulk approving ${doc.id}: $e');
         errorCount++;
       }
+      // The screen gets a turn between two requests.
+      await Future<void>.delayed(Duration.zero);
     }
 
-    try {
-      await SyncService().forceFullRefresh(widget.branchId);
-    } catch (e, st) { logQuiet(e, st, 'request#6'); }
+    unawaited(SyncService().triggerUpload().catchError((Object e, StackTrace st) {
+      logQuiet(e, st, 'request#6');
+    }));
 
     if (mounted) {
       setState(() => _isApprovingAll = false);
@@ -2673,26 +2709,23 @@ class _StableRequestTabState extends State<_StableRequestTab>
     // Direct write + queue + server made up to three cloud writes per approval.
     final uploadsHere = !LanFirestoreGate.isLanDesk;
 
-    // Only the branch doc the request lives in (writing to every alias made empty docs).
-    final candidateBranches = {_cloudBranchOf[docId] ?? targetBranch};
-    for (final bId in uploadsHere ? candidateBranches : const <String>{}) {
-      try {
-        final ref = CloudDb.instance
-            .collection('branches')
-            .doc(bId)
-            .collection(collection)
-            .doc(docId);
-
-        await _bestEffort(ref.set({
-          'status':     'approved',
-          'reviewedAt': FieldValue.serverTimestamp(),
-          'reviewedBy': reviewerUid,
-          if (reviewerName != null) 'reviewedByName': reviewerName,
-          if (docReason != null) 'doctorReason': docReason,
-        }, SetOptions(merge: true)));
-      } catch (e) {
-        debugPrint('[RequestPage] Firestore direct approval failed for $bId: $e');
-      }
+    // The other desks first: a cloud write (up to 3 s) used to be waited for before this.
+    try {
+      RealtimeManager().sendMessage({
+        'event_type': 'request_approved',
+        'branchId': targetBranch,
+        'requestId': docId,
+        'id': docId,
+        'docId': docId,
+        'status': 'approved',
+        'collection': collection,
+        'reviewedAt': DateTime.now().toIso8601String(),
+        'reviewedBy': reviewerUid,
+        if (reviewerName != null) 'reviewedByName': reviewerName,
+        if (docReason != null) 'doctorReason': docReason,
+      });
+    } catch (e) {
+      debugPrint('[RequestPage] Failed to broadcast request_approved: $e');
     }
 
     // Offline sync queue so it persists and is pushed to cloud (not on a LAN desk, see above)
@@ -2711,23 +2744,26 @@ class _StableRequestTabState extends State<_StableRequestTab>
       if (docReason != null) 'doctorReason': docReason,
     });
 
-    // Broadcast request_approved to server and all workstations
-    try {
-      RealtimeManager().sendMessage({
-        'event_type': 'request_approved',
-        'branchId': targetBranch,
-        'requestId': docId,
-        'id': docId,
-        'docId': docId,
-        'status': 'approved',
-        'collection': collection,
-        'reviewedAt': DateTime.now().toIso8601String(),
-        'reviewedBy': reviewerUid,
-        if (reviewerName != null) 'reviewedByName': reviewerName,
-        if (docReason != null) 'doctorReason': docReason,
-      });
-    } catch (e) {
-      debugPrint('[RequestPage] Failed to broadcast request_approved: $e');
+    // Only the branch doc the request lives in (writing to every alias made empty docs).
+    final candidateBranches = {_cloudBranchOf[docId] ?? targetBranch};
+    for (final bId in uploadsHere ? candidateBranches : const <String>{}) {
+      try {
+        final ref = CloudDb.instance
+            .collection('branches')
+            .doc(bId)
+            .collection(collection)
+            .doc(docId);
+
+        unawaited(_bestEffort(ref.set({
+          'status':     'approved',
+          'reviewedAt': FieldValue.serverTimestamp(),
+          'reviewedBy': reviewerUid,
+          if (reviewerName != null) 'reviewedByName': reviewerName,
+          if (docReason != null) 'doctorReason': docReason,
+        }, SetOptions(merge: true))));
+      } catch (e) {
+        debugPrint('[RequestPage] Firestore direct approval failed for $bId: $e');
+      }
     }
   }
 
@@ -2799,20 +2835,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
         throw StateError('The patient record could not be updated on this PC ($e).');
       }
 
-      // On a LAN desk the server applies and uploads it (from the message below).
-      if (!LanFirestoreGate.isLanDesk) {
-        // Local-only flags (pendingSync…) are not uploaded: written into the cloud they made
-        // every PC that downloaded the patient treat its copy as an unsent edit for good.
-        final cloudPayload = PatientRecordRules.forCloud(LocalStorageService.sanitize(appliedPatient));
-        await _bestEffort(
-          patientsRef.doc(migratedKey).set(cloudPayload, SetOptions(merge: true)),
-          'patient update',
-        );
-        if (migratedKey != patientId) {
-          await _bestEffort(patientsRef.doc(patientId).delete(), 'old patient key cleanup');
-        }
-      }
-
+      // The other desks first; the cloud write runs behind (it was waited for, 3 to 6 s).
       try {
         final sanitizedChanges = LocalStorageService.sanitize(appliedPatient);
         RealtimeManager().sendMessage({
@@ -2827,6 +2850,22 @@ class _StableRequestTabState extends State<_StableRequestTab>
         });
       } catch (e) {
         debugPrint('Failed to broadcast patient edit: $e');
+      }
+
+      // On a LAN desk the server applies and uploads it (from the message above).
+      if (!LanFirestoreGate.isLanDesk) {
+        // Local-only flags (pendingSync…) are not uploaded: written into the cloud they made
+        // every PC that downloaded the patient treat its copy as an unsent edit for good.
+        final cloudPayload = PatientRecordRules.forCloud(LocalStorageService.sanitize(appliedPatient));
+        unawaited(() async {
+          await _bestEffort(
+            patientsRef.doc(migratedKey).set(cloudPayload, SetOptions(merge: true)),
+            'patient update',
+          );
+          if (migratedKey != patientId) {
+            await _bestEffort(patientsRef.doc(patientId).delete(), 'old patient key cleanup');
+          }
+        }());
       }
     }
     else if (requestType == FamilyFix.requestType) {
@@ -2983,19 +3022,16 @@ class _StableRequestTabState extends State<_StableRequestTab>
       final medicineName = data['medicineName']?.toString();
       
       if (patientId != null) {
-        final restrictionsRef = FirebaseFirestore.instance
-            .collection('branches')
-            .doc(branch)
-            .collection('medicine_restrictions');
-        
-        unawaited(_bestEffort(restrictionsRef.doc(patientId).delete(), 'restriction delete'));
-
+        // The shift's date, as the token desk looks it up (a night shift past midnight).
+        final exceptionDay = CampSessionService.resolveShiftAndDateKey(null, branch).dateKey;
         await LocalStorageService.grantTokenException(
           branch,
           patientId,
           reason: docReason ?? 'Approved by Doctor/Supervisor',
           approvedBy: reviewerName ?? 'Doctor',
           requestId: docId,
+          dateKey: exceptionDay,
+          emergency: InjectionVisit.isEmergency(data),
         );
 
         RealtimeManager().sendMessage({
@@ -3008,6 +3044,10 @@ class _StableRequestTabState extends State<_StableRequestTab>
               'reason': docReason ?? 'Approved by Doctor',
               'approvedBy': reviewerName ?? 'Doctor',
               'medicineName': medicineName,
+              'approvedAt': DateTime.now().toIso8601String(),
+              // A re-sent approval never becomes another day's exception.
+              'dateKey': exceptionDay,
+              if (InjectionVisit.isEmergency(data)) InjectionVisit.emergencyField: true,
             },
           ),
         });
@@ -3075,6 +3115,33 @@ class _StableRequestTabState extends State<_StableRequestTab>
           }));
         }
       }
+    }
+  }
+
+  /// Decides one request with the buttons showing it; a slow one is written to gmwf_perf.log
+  /// so a real PC tells which kind of approval is slow (2026-12-16).
+  Future<void> _decide(
+    BuildContext context,
+    String docId,
+    String newStatus,
+    String requestType,
+    String collection,
+  ) async {
+    if (_deciding.containsKey(docId)) return;
+    setState(() => _deciding[docId] = newStatus);
+    // One frame, so "Approving…" is drawn before the work starts.
+    await Future<void>.delayed(const Duration(milliseconds: 16));
+    final clock = Stopwatch()..start();
+    try {
+      if (!context.mounted) return;
+      await _updateStatus(context, docId, newStatus, requestType, collection);
+    } finally {
+      // A token exception waits for the reason to be typed: not a slow approval.
+      if (clock.elapsedMilliseconds > 500 && requestType != 'token_exception') {
+        PerfLog.write('[SlowApproval] $requestType $newStatus: ${clock.elapsedMilliseconds} ms');
+      }
+      _deciding.remove(docId);
+      if (mounted) setState(() {});
     }
   }
 
@@ -3197,7 +3264,11 @@ class _StableRequestTabState extends State<_StableRequestTab>
           docReason: docReason,
         );
 
-        unawaited(SyncService().forceFullRefresh(targetBranch).catchError((_) {}));
+        // Already applied here and sent to the desks: only upload. (A full download of the
+        // branch ran here after an approval and slowed this PC down.)
+        unawaited(SyncService().triggerUpload().catchError((Object e, StackTrace st) {
+          logQuiet(e, st, 'request#approve-upload');
+        }));
       } else {
         // Update local Hive box immediately
         if (Hive.isBoxOpen('local_edit_requests')) {
@@ -3229,27 +3300,24 @@ class _StableRequestTabState extends State<_StableRequestTab>
 
         // A LAN desk does not upload: the server does, once, from request_rejected.
         final uploadsHere = !LanFirestoreGate.isLanDesk;
-        // Only the branch doc the request lives in (writing to every alias made empty docs).
-        final candidateBranches = {_cloudBranchOf[docId] ?? targetBranch};
-        for (final bId in uploadsHere ? candidateBranches : const <String>{}) {
-          try {
-            final targetRef = CloudDb.instance
-                .collection('branches')
-                .doc(bId)
-                .collection(collection)
-                .doc(docId);
-
-            await _bestEffort(targetRef.set({
-              'status':     newStatus,
-              'reviewedAt': FieldValue.serverTimestamp(),
-              'reviewedBy': reviewerUid,
-              if (reviewerName != null) 'reviewedByName': reviewerName,
-              if (docReason != null) 'doctorReason': docReason,
-              if (docReason != null && newStatus == 'rejected') 'rejectionReason': docReason,
-            }, SetOptions(merge: true)));
-          } catch (e) {
-            debugPrint('[RequestPage] Firestore direct rejection update failed for $bId: $e');
-          }
+        // The other desks first (see the approval above).
+        try {
+          RealtimeManager().sendMessage({
+            'event_type': 'request_rejected',
+            'branchId': targetBranch,
+            'requestId': docId,
+            'id': docId,
+            'docId': docId,
+            'status': newStatus,
+            'collection': collection,
+            'reviewedAt': DateTime.now().toIso8601String(),
+            'reviewedBy': reviewerUid,
+            if (reviewerName != null) 'reviewedByName': reviewerName,
+            if (docReason != null) 'doctorReason': docReason,
+            if (docReason != null && newStatus == 'rejected') 'rejectionReason': docReason,
+          });
+        } catch (e) {
+          debugPrint('[RequestPage] Failed to broadcast request_rejected: $e');
         }
 
         // Offline sync queue so the rejection is persisted (not on a LAN desk, see above)
@@ -3269,24 +3337,27 @@ class _StableRequestTabState extends State<_StableRequestTab>
           if (docReason != null && newStatus == 'rejected') 'rejectionReason': docReason,
         });
 
-        // Broadcast request_rejected to server and all workstations
-        try {
-          RealtimeManager().sendMessage({
-            'event_type': 'request_rejected',
-            'branchId': targetBranch,
-            'requestId': docId,
-            'id': docId,
-            'docId': docId,
-            'status': newStatus,
-            'collection': collection,
-            'reviewedAt': DateTime.now().toIso8601String(),
-            'reviewedBy': reviewerUid,
-            if (reviewerName != null) 'reviewedByName': reviewerName,
-            if (docReason != null) 'doctorReason': docReason,
-            if (docReason != null && newStatus == 'rejected') 'rejectionReason': docReason,
-          });
-        } catch (e) {
-          debugPrint('[RequestPage] Failed to broadcast request_rejected: $e');
+        // Only the branch doc the request lives in (writing to every alias made empty docs).
+        final candidateBranches = {_cloudBranchOf[docId] ?? targetBranch};
+        for (final bId in uploadsHere ? candidateBranches : const <String>{}) {
+          try {
+            final targetRef = CloudDb.instance
+                .collection('branches')
+                .doc(bId)
+                .collection(collection)
+                .doc(docId);
+
+            unawaited(_bestEffort(targetRef.set({
+              'status':     newStatus,
+              'reviewedAt': FieldValue.serverTimestamp(),
+              'reviewedBy': reviewerUid,
+              if (reviewerName != null) 'reviewedByName': reviewerName,
+              if (docReason != null) 'doctorReason': docReason,
+              if (docReason != null && newStatus == 'rejected') 'rejectionReason': docReason,
+            }, SetOptions(merge: true))));
+          } catch (e) {
+            debugPrint('[RequestPage] Firestore direct rejection update failed for $bId: $e');
+          }
         }
       }
 
@@ -3367,7 +3438,15 @@ class _StableRequestTabState extends State<_StableRequestTab>
         expiryAsWritten: true, // old cloud 'warehouse' documents keep their ids
       );
 
-      final warehouseSnap = await warehouse.doc(warehouseId).get().timeout(const Duration(seconds: 5));
+      // The stock itself goes through the stock book below. The old cloud 'warehouse' record
+      // needs a read; with no cloud (LAN desk, offline) it is left out. It used to hold the
+      // approval for 5 s and then fail it.
+      bool? inWarehouse;
+      if (!LanFirestoreGate.isLanDesk && NetworkHealthService().isStableOnline) {
+        try {
+          inWarehouse = (await warehouse.doc(warehouseId).get().timeout(const Duration(seconds: 2))).exists;
+        } catch (e, st) { logQuiet(e, st, 'request#warehouse'); }
+      }
 
       final barcode = (item['barcode'] ?? item['rollNo'] ?? '').toString().trim();
       final itemCode = (item['code'] ?? item['itemCode'] ?? '').toString().trim();
@@ -3400,7 +3479,9 @@ class _StableRequestTabState extends State<_StableRequestTab>
         fullWarehouseData['dose'] = dose;
       }
 
-      if (warehouseSnap.exists) {
+      if (inWarehouse == null) {
+        debugPrint('warehouse record not read; left out for $warehouseId');
+      } else if (inWarehouse) {
         batch.update(warehouse.doc(warehouseId), {
           // Increment: "read, then write read+qty" lost any change made in between.
           'quantity':      FieldValue.increment(qty),
@@ -3706,23 +3787,19 @@ class _StableRequestTabState extends State<_StableRequestTab>
     final patientId = data['patientId']?.toString();
     if (patientId == null) return;
 
-    await FirebaseFirestore.instance
+    // Never waited for: on a LAN desk the cloud link is off and this never answers.
+    unawaited(_bestEffort(FirebaseFirestore.instance
         .collection('branches')
         .doc(branch)
         .collection('patients')
         .doc(patientId)
-        .update({'prescription': items});
+        .update({'prescription': items}), 'prescription update'));
   }
 
   Future<void> _showEditItemDialog(
       String requestId, int itemIndex, Map<String, dynamic> item) async {
-    final reqRef  = FirebaseFirestore.instance
-        .collection('branches')
-        .doc(widget.branchId)
-        .collection('edit_requests')
-        .doc(requestId);
-    final reqSnap = await reqRef.get();
-    final status  = (reqSnap.data()?['status']?.toString() ?? '').toLowerCase().trim();
+    final status = ((await _requestForDraft(requestId))?['status'] ?? '').toString().toLowerCase().trim();
+    if (!mounted) return;
     if (status != 'pending') {
       AppToast.showSnackBar(context, SnackBar(
           content: Text('Cannot edit — request is not pending'),
@@ -3861,18 +3938,32 @@ class _StableRequestTabState extends State<_StableRequestTab>
     );
   }
 
+  DocumentReference<Map<String, dynamic>> _draftRef(String requestId) => FirebaseFirestore.instance
+      .collection('branches')
+      .doc(_cloudBranchOf[requestId] ?? widget.branchId)
+      .collection('edit_requests')
+      .doc(requestId);
+
+  /// This PC's copy of a request; the cloud (3 s) only when it is not here. The cloud was
+  /// waited for with no limit, and a LAN desk's cloud link is off, so the window never opened.
+  Future<Map<String, dynamic>?> _requestForDraft(String requestId) async {
+    if (Hive.isBoxOpen('local_edit_requests')) {
+      final v = Hive.box('local_edit_requests').get(requestId);
+      if (v is Map) return Map<String, dynamic>.from(v);
+    }
+    if (LanFirestoreGate.isLanDesk) return null;
+    try {
+      return (await _draftRef(requestId).get().timeout(const Duration(seconds: 3))).data();
+    } catch (e, st) {
+      logQuiet(e, st, 'request#draft');
+      return null;
+    }
+  }
+
   Future<void> _editItemInRequestAsDraft(
       String requestId, int itemIndex, Map<String, dynamic> newItem) async {
-    final ref = FirebaseFirestore.instance
-        .collection('branches')
-        .doc(widget.branchId)
-        .collection('edit_requests')
-        .doc(requestId);
-
-    final snap = await ref.get();
-    if (!snap.exists) return;
-
-    final data = snap.data() ?? {};
+    final data = await _requestForDraft(requestId);
+    if (data == null) return;
     if ((data['status'] ?? '').toString().toLowerCase().trim() != 'pending') return;
 
     final originalItems = _safeItemList(data['items']);
@@ -3886,10 +3977,16 @@ class _StableRequestTabState extends State<_StableRequestTab>
       draftItems[itemIndex] = newItem;
     }
 
-    await ref.update({
+    if (Hive.isBoxOpen('local_edit_requests')) {
+      final box = Hive.box('local_edit_requests');
+      final v = box.get(requestId);
+      if (v is Map) await box.put(requestId, {...Map<String, dynamic>.from(v), 'draftItems': draftItems});
+    }
+    if (LanFirestoreGate.isLanDesk) return;
+    unawaited(_bestEffort(_draftRef(requestId).update({
       'draftItems':   draftItems,
       'lastEditedAt': FieldValue.serverTimestamp(),
       'lastEditedBy': FirebaseAuth.instance.currentUser?.uid,
-    });
+    }), 'draft items'));
   }
 }

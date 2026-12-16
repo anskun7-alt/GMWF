@@ -17,12 +17,15 @@
 //     plus token_reversal_approved / patient_edit_approved / token_exception_approved.
 // No new event types; message formats unchanged.
 
+import 'package:gmwf/services/injection_visit.dart';
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
+import '../utils/quiet_log.dart';
+import 'family_fix.dart';
 import 'local_storage_service.dart';
 import 'request_cloud_feed.dart';
 
@@ -203,9 +206,12 @@ class ServerRequestDecisionListener {
               'branchId': branch,
               'requestId': id,
               'patientId': pid,
+              if (InjectionVisit.isEmergency(req)) InjectionVisit.emergencyField: true,
               'reason': (req['doctorReason'] ?? 'Approved').toString(),
               'approvedBy': (req['reviewedByName'] ?? req['reviewedBy'] ?? 'HQ').toString(),
               if (req['medicineName'] != null) 'medicineName': req['medicineName'],
+              // The day it was approved: one decided while the server was off is not for today.
+              if (req['reviewedAt'] != null) 'approvedAt': req['reviewedAt'].toString(),
             },
           });
         }
@@ -251,5 +257,36 @@ class ServerRequestDecisionListener {
       }
     }
     debugPrint('[ServerRequestDecisions] $id $status in the cloud → desks told');
+    final whole = {...?local?.cast<String, dynamic>(), ...cloud};
+    if (status == 'approved' &&
+        (whole['requestType'] ?? whole['type'] ?? '').toString().toLowerCase().trim() == FamilyFix.requestType) {
+      unawaited(_followFamilyFix(id, whole, branch));
+    }
+  }
+
+  /// A family fix approved at HQ: HQ uploads the decision first and the patients right after,
+  /// so this server looks for them a few times, then stores them and tells the desks.
+  static Future<void> _followFamilyFix(String id, Map<String, dynamic> request, String branch) async {
+    final want = FamilyFix.keptCount(request);
+    for (final wait in const [3, 10, 30, 90, 300]) {
+      await Future<void>.delayed(Duration(seconds: wait));
+      if (_branch == null) return; // the server was stopped
+      try {
+        final snap = await FirebaseFirestore.instance
+            .collection('branches').doc((request['cloudBranch'] ?? branch).toString())
+            .collection('patients').where('familyFix', isEqualTo: id)
+            .get(const GetOptions(source: Source.server)).timeout(const Duration(seconds: 10));
+        if (snap.docs.length < want && wait != 300) continue;
+        final msgs = await FamilyFix.storeFromCloud(request, [
+          for (final d in snap.docs) {...d.data(), 'patientId': d.id, 'id': d.id},
+        ], branch: branch);
+        for (final m in msgs) {
+          serverBroadcast?.call(Map<String, dynamic>.from(LocalStorageService.sanitize({...m, '_serverPush': true})));
+        }
+        return;
+      } catch (e, st) {
+        logQuiet(e, st, 'server_request_decision#family');
+      }
+    }
   }
 }
