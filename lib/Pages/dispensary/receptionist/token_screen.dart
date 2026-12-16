@@ -42,6 +42,7 @@ import 'package:gmwf/services/family_fix.dart';
 import 'package:gmwf/services/family_spouse.dart';
 import 'package:gmwf/services/family_tree.dart';
 import 'package:gmwf/pages/dispensary/receptionist/family_tree_view.dart';
+import 'package:gmwf/widgets/gmwf_menu_button.dart';
 import 'package:gmwf/services/spouse_child_match.dart';
 import 'package:gmwf/pages/dispensary/widgets/family_fix_dialog.dart';
 import 'package:gmwf/widgets/gmwf_dialog.dart';
@@ -1321,10 +1322,55 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
           ),
           if (phones.isNotEmpty) _listFact(c, Icons.phone_outlined, phones.first),
           if (one != null && one.couple) _listFact(c, Icons.link_rounded, 'Husband and wife linked', tone: c.brand),
+          if (one != null && one.cnics.isNotEmpty) _editFamilyButton(one),
         ]),
       ),
-      for (final f in families) Padding(padding: const EdgeInsets.only(bottom: 10), child: tree(f)),
+      for (final f in families) ...[
+        if (one == null && f.cnics.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Align(alignment: AlignmentDirectional.centerEnd, child: _editFamilyButton(f)),
+          ),
+        Padding(padding: const EdgeInsets.only(bottom: 10), child: tree(f)),
+      ],
     ]);
+  }
+
+  /// "Edit family" on each family of the list (user, 2026-12-16): the same Fix family window.
+  /// A couple has two CNICs, each with its own window: the button asks whose.
+  Widget _editFamilyButton(FamilyTree f) {
+    Future<void> open(String cnic) async {
+      final sent = await showFamilyFixDialog(context,
+          cnic: cnic, branchId: widget.branchId, seed: [for (final p in f.everyone) p.record]);
+      if (sent && mounted) setState(() {});
+    }
+
+    // Father first, as in the tree.
+    final cnics = <String>{
+      for (final p in f.parents) if (f.cnics.contains(p.cnic)) p.cnic,
+      ...f.cnics,
+    }.toList();
+    if (cnics.length == 1) {
+      return OutlinedButton.icon(
+        style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
+        onPressed: () => open(cnics.first),
+        icon: const Icon(Icons.family_restroom_rounded, size: 17),
+        label: const Text('Edit family'),
+      );
+    }
+    String who(String cnic) {
+      final h = f.parents.where((p) => p.cnic == cnic).firstOrNull;
+      final link = f.missing.where((s) => s.cnic.replaceAll(RegExp(r'\D'), '') == cnic).firstOrNull;
+      final name = h != null ? _getPatientDisplayName(h.record) : (link?.name ?? '');
+      return [if (name.isNotEmpty) name, PatientRecordRules.dashedCnic(cnic)].join(' · ');
+    }
+
+    return GmwfMenuButton<String>(
+      label: 'Edit family',
+      icon: Icons.family_restroom_rounded,
+      onSelected: open,
+      items: [for (final d in cnics) GmwfMenuItem(d, who(d), icon: Icons.badge_outlined)],
+    );
   }
 
   Widget _listFact(GComfortColors c, IconData icon, String text, {Color? tone}) => Container(

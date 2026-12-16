@@ -761,25 +761,80 @@ class _FamilyFixDialogState extends State<FamilyFixDialog> {
         ]),
       );
 
+  // The spouse's family, looked up once per CNIC (the window redraws on every key).
+  final _spouseFamilies = <String, Map<String, Map<String, dynamic>>>{};
+  Map<String, Map<String, dynamic>> _spouseFamily(String cnic) =>
+      _spouseFamilies[cnic] ??= FamilyFix.membersOf(_patientEntries, cnic);
+
   Widget _tree(GComfortColors c) {
     String nameOf(_Row r) => r.nameCtrl.text.trim().isEmpty ? 'No name yet' : r.nameCtrl.text.trim();
     final holder = _rows.where((r) => r.member.isHolder && r.member.action != FamilyFixAction.remove).firstOrNull;
     final children = _rows.where((r) => !r.member.isHolder && r.member.action != FamilyFixAction.remove).toList();
     final removed = _rows.where((r) => r.member.action == FamilyFixAction.remove).toList();
 
-    Widget node(_Row? r, {required String label, required Color tone, IconData? badge}) => SizedBox(
-          width: 104,
+    // The linked spouse (now or after approval) and the children saved on the spouse's CNIC:
+    // shown here, edited in the spouse's own family (user, 2026-12-16: "spouse not showing").
+    final now = _spouseNow;
+    final added = _spouseAdd.firstOrNull;
+    final spouseCnic = now?.cnic ?? added?['cnic'] as String? ?? '';
+    final theirs = spouseCnic.isEmpty ? const <String, Map<String, dynamic>>{} : _spouseFamily(spouseCnic);
+    final spouseRec = FamilyFix.adultOf(theirs)?.value;
+    final spouseGender = FamilySpouse.genderKey(spouseRec?['gender'] ?? spouseRec?['patientGender']);
+    final holderGender = FamilySpouse.genderKey(holder?.member.gender);
+    final showSpouse = spouseCnic.isNotEmpty && FamilySpouse.cannotBeSpouses(holderGender, spouseGender) == null;
+    final spouseIsFather = spouseGender == 'm' || (spouseGender.isEmpty && holderGender == 'f');
+    final spouseIsMother = spouseGender == 'f' || (spouseGender.isEmpty && holderGender == 'm');
+    final linkName = (now?.name ?? (added?['name'] ?? '').toString()).trim();
+    final recName = spouseRec == null ? '' : FamilyNameRules.nameOf(spouseRec);
+    final spouseName = recName.isNotEmpty ? recName : (linkName.isNotEmpty ? linkName : 'No name yet');
+
+    // A child answered "same person" below shows once: only the record that is kept.
+    final hidden = <String>{
+      for (final p in _childPairs())
+        if (_childChoice[p.key] == 'a') p.bId else if (_childChoice[p.key] == 'b') p.aId,
+    };
+    children.removeWhere((r) {
+      final p = _originals[r.member.recordKey];
+      return p != null && hidden.contains(SpouseChildMatch.idOf({...p, 'patientId': p['patientId'] ?? r.member.recordKey}));
+    });
+    final spouseKids = [
+      if (showSpouse)
+        for (final e in theirs.entries)
+          if (FamilyNameRules.isChild(e.value) &&
+              !hidden.contains(SpouseChildMatch.idOf({...e.value, 'patientId': e.value['patientId'] ?? e.key})))
+            e.value,
+    ];
+
+    Widget person(String name, {required String label, required Color tone, IconData? badge, String? sub}) => SizedBox(
+          width: 112,
           child: Column(children: [
-            _avatar(c, r == null ? '?' : nameOf(r), tone, size: 42, badge: badge),
+            _avatar(c, name, tone, size: 42, badge: badge),
             const SizedBox(height: 4),
-            Text(r == null ? 'Not picked' : nameOf(r),
+            Text(name,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
                 style: GText.caption(c.textPrimary).copyWith(fontWeight: FontWeight.w600)),
             Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.caption(tone)),
+            if (sub != null)
+              Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.caption(c.textSecondary)),
           ]),
         );
+    Widget node(_Row? r, {required String label, required Color tone, IconData? badge}) =>
+        person(r == null ? '?' : nameOf(r), label: label, tone: tone, badge: badge);
+    String childLabel(int? age) => ['Child', if (age != null && age > 0) '$age yrs'].join(' · ');
+
+    final holderNode = node(holder,
+        label: holder == null ? 'Pick the CNIC holder' : 'Holds the CNIC',
+        tone: holder == null ? c.warning : c.brand,
+        badge: holder == null ? null : GIcons.crown);
+    final spouseNode = !showSpouse
+        ? null
+        : person(spouseName,
+            label: spouseIsFather ? 'Husband' : (spouseIsMother ? 'Wife' : 'Spouse'),
+            tone: c.brand,
+            sub: spouseRec == null && now != null ? 'Not on this PC' : spouseCnic);
+    final kidsCount = children.length + spouseKids.length;
 
     return Container(
       padding: const EdgeInsets.fromLTRB(Gsp.sp3, Gsp.sp3, Gsp.sp3, Gsp.sp2),
@@ -792,17 +847,37 @@ class _FamilyFixDialogState extends State<FamilyFixDialog> {
         Text('After approval', style: GText.caption(c.textMuted).copyWith(fontWeight: FontWeight.w700, letterSpacing: 0.3)),
         const SizedBox(height: Gsp.sp2),
         Center(
-          child: node(holder,
-              label: holder == null ? 'Pick the CNIC holder' : 'Holds the CNIC',
-              tone: holder == null ? c.warning : c.brand,
-              badge: holder == null ? null : GIcons.crown),
+          child: spouseNode == null
+              ? holderNode
+              // Husband first, then wife, joined by the link; the children hang from both.
+              : Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Flexible(child: spouseIsFather ? spouseNode : holderNode),
+                  SizedBox(
+                    width: 28,
+                    height: 44,
+                    child: Stack(alignment: Alignment.center, clipBehavior: Clip.none, children: [
+                      Positioned(left: -28, right: -28, child: Container(height: 2, color: c.border)),
+                      Container(
+                        width: 24,
+                        height: 24,
+                        decoration: BoxDecoration(
+                          color: c.surface,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: c.brand.withValues(alpha: 0.5), width: 1.5),
+                        ),
+                        child: Icon(Icons.link_rounded, size: 14, color: c.brand),
+                      ),
+                    ]),
+                  ),
+                  Flexible(child: spouseIsFather ? holderNode : spouseNode),
+                ]),
         ),
-        if (children.isNotEmpty) ...[
+        if (kidsCount > 0) ...[
           Center(child: Container(width: 2, height: 12, color: c.border)),
           Center(
             child: Container(
               height: 2,
-              width: (children.length * 112.0 - 112).clamp(0, 600).toDouble(),
+              width: (kidsCount * 120.0 - 120).clamp(0, 600).toDouble(),
               color: c.border,
             ),
           ),
@@ -810,12 +885,12 @@ class _FamilyFixDialogState extends State<FamilyFixDialog> {
           Center(
             child: Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [
               for (final r in children)
-                node(r,
-                    label: [
-                      'Child',
-                      if (int.tryParse(r.ageCtrl.text.trim()) != null) '${r.ageCtrl.text.trim()} yrs',
-                    ].join(' · '),
-                    tone: c.info),
+                node(r, label: childLabel(int.tryParse(r.ageCtrl.text.trim())), tone: c.info),
+              for (final p in spouseKids)
+                person(FamilyNameRules.nameOf(p),
+                    label: childLabel(FamilyNameRules.ageInYears(p)),
+                    tone: c.info,
+                    sub: "on $spouseName's CNIC"),
             ]),
           ),
         ],

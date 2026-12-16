@@ -1,55 +1,57 @@
-# GMWF 1.6.8 — Release notes
+# GMWF 1.6.8 — What is new, and what the older version did not have
 
-Date: 16 December 2026 · Branch `1.6.8` · Follows 1.6.7.6.
+16 December 2026. Compared with 1.6.7 (last build 1.6.7.6, 14 December).
 
-**Update all PCs of a branch on the same day, the server PC first.** Older versions skip the new
-parts (Change CNIC, family allergies, exceptions).
+**Update all PCs of a branch on the same day, the server PC first.** Older versions skip the new parts.
 
-Staff guide (English and Urdu, with what to avoid): `docs/guides_1.6.8/WHATS_NEW_EN` / `_UR`.
+## Reception and families
 
-## Short text for the update notice
-- Wrong CNIC? Change it in Fix family: choose who moves, who stays, and what happens to the spouse.
-- Doctors can add allergies and long-term illnesses, for one patient or the whole family.
-- Husband, wife and their children show as one family, also in the doctor's queue.
-- Medicine still left? Ask for an injection only or an emergency visit.
-- Approvals show at once on the other desks.
-- Avoid double entries: search CNIC, phone, then name before Register.
-- Avoid double stock: look for "Requested +50" before you add.
-- "Not uploaded yet" is saved. Never enter it again.
-
-## Patients and families
-- **Change CNIC** is done only in Fix family: each child on the new, the old or the spouse's CNIC;
-  a CNIC already in use can be joined when it is the same person; the spouse link stays. The Edit
-  windows at reception, on the Patients screen and in the patient file open the same window. It
-  goes as a request and another person approves it.
-- One family for both parents, the same on every screen. One spouse per person, one man and one woman.
-- No token for a child until an adult is saved on the CNIC.
-- The same name as adult and child on one CNIC is joined automatically (a copy is kept).
-- Fixing a family is much faster, and no longer loses the new CNIC holder.
+- **Change a CNIC in one place.** Before: no way to say where each child or the spouse goes. Now: Fix family asks who moves, who stays, what happens to the spouse, and what to do when the CNIC is already used.
+- **The spouse shows in the Fix family tree**, with the children saved on the spouse's CNIC. Before: only the people on the opened CNIC.
+- **"Edit family" button** in the family list. Before: you had to open one person first.
+- **Husband, wife and their children are one family** on every screen, whoever you search. Before: it depended on whose CNIC you searched.
+- **Patient still has medicine?** Ask for an injection only, or an emergency visit with the reason. Before: one request for everything, and medicine could be given twice.
+- **A CNIC change by a manager also needs approval.** Before: it was saved at once from the Edit window.
+- **The same person saved as adult and child is joined automatically** (a copy is kept). Before: by hand only.
 
 ## Doctor
-- Allergies and long-term illnesses: added and seen by doctors, with a warning when a medicine
-  matches. For a family, each person is "Has it", "Immune" or "Not known".
-- Families together in the queue, switched on or off per PC.
-- 1 to 3 days also with an injection: tablets for all days, injections and drips for one day.
-- Injections: how to give, body pictures, two in one syringe, no impossible pairs.
 
-## Reception and dispensing
-- Patient still has medicine: injection only, or an emergency visit with the reason.
-- "Days given" was removed from the dispense screen; the doctor's days are used.
-- Multi-day money is counted correctly in the branch summary.
-- Tokens are kept in the branch their number belongs to.
+- **Allergies and long-term illnesses.** Before: there was no place for them. Now: the doctor adds them and is warned when a medicine matches.
+- **For the whole family or some people:** each person is "Has it", "Immune" or "Not known". New.
+- **Families sit together in the queue**, with a button to switch it off. Before: a plain list.
+- **1 to 3 days also with an injection:** tablets for all the days, injections and drips for one day. Before: one day only with an injection.
 
-## Stock
-- New stock needs approval only in Gujrat (can be switched per branch).
-- "Requested +50" shows what was already asked for.
-- Shelf count: today's count beside the two before. It never changes the app figure.
-- Deleting a batch asks what happened to the units; deleted batches stay listed.
+## Dispenser and stock
 
-## Managers
-- Branches management › Token exceptions: needs the doctor, no approval, or not allowed.
+- **"Requested +50"** shows stock somebody already asked for. Before: the same stock could be requested twice without knowing.
+- **Shelf count** in the Medicine ledger: today's count beside the two before. Before: only in Excel.
+- **New stock needs approval only in Gujrat**, and can be switched per branch. Before: every branch, always.
+- **"Days given" is gone** from the dispense screen. The doctor's days are used.
 
-## Still open
-- Not yet seen in daily use across several PCs: watch one clinic day in one branch first.
-- Old records filed under the wrong branch in the cloud are not cleaned yet, so some past-day
-  counts on the dashboard are too high.
+## Managers and head office
+
+- **Token exceptions per branch:** the doctor approves, no approval, or not allowed. Before: always the doctor.
+- **Approvals show at once on the other desks of the branch.** Before: often only after a refresh.
+- **Allergies, illnesses and the family** on the Patients screen. New.
+
+## Fixed
+
+- Money for 2 and 3 day visits was counted as one day in the branch summary.
+- Tokens of one branch could be saved under another branch.
+- The "has medicine" block stayed when the doctor changed the days.
+- Fixing a family could lose the new CNIC holder, and was slow.
+- The patient history kept only the first change of an edit.
+
+## To avoid double entries
+
+- Search the CNIC, then the phone, then the name before you press Register.
+- Wrong CNIC, name or age? Correct it. Never register the person again.
+- Press Issue once and wait for the number.
+- Look for "Requested +50" before you add stock, and let one person enter each delivery.
+- Never add stock to match the shelf: write the difference in Shelf count.
+- "Not uploaded yet" is saved. Never enter it again on this or another PC.
+
+## Files
+
+- Windows 64-bit: `GMWF-v1.6.8-x64.exe`
+- Android: `app-release.apk`
