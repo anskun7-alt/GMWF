@@ -278,7 +278,6 @@ class _PatientListState extends State<PatientList> {
 
   List<Map<String, dynamic>> _cachedAllPatients = [];
   bool _isQueueInitialized = false;
-  String? _manuallySelectedSerial;
 
   void _refreshQueueCache() {
     try {
@@ -319,6 +318,7 @@ class _PatientListState extends State<PatientList> {
   @override
   void dispose() {
     _debounceRebuildTimer?.cancel();
+    _openMissingTimer?.cancel();
     _scroll.dispose();
     _searchCtrl.dispose();
     _realtimeSub?.cancel();
@@ -508,35 +508,43 @@ class _PatientListState extends State<PatientList> {
     if (!_isQueueInitialized) {
       _refreshQueueCache();
     }
-    final activePending = DispenseQueue.pendingInTokenOrder(_cachedAllPatients);
-
-    if (activePending.isEmpty) {
-      _manuallySelectedSerial = null;
-      if (widget.selectedPatient != null &&
-          (widget.selectedPatient?['serial']?.toString() ?? '').isNotEmpty) {
-        widget.onPatientSelected({});
+    // The open token stays open until it is finished (2026-12-18). Before, this jumped to a
+    // newly prescribed token that sorted lower, or to another token whenever the open one was
+    // missing for one rebuild or claimed by another desk, while it was still not dispensed.
+    final currentSerial = (widget.selectedPatient?['serial'] ?? widget.selectedPatient?['id'] ?? '').toString();
+    if (currentSerial.isNotEmpty) {
+      final open = DispenseQueue.stillOpen(_cachedAllPatients, currentSerial);
+      if (open == true) {
+        _openMissingSince = null;
+        return;
       }
+      if (open == null) {
+        final since = _openMissingSince ??= DateTime.now();
+        final left = DispenseQueue.openMissingGrace - DateTime.now().difference(since);
+        if (left > Duration.zero) {
+          _openMissingTimer?.cancel();
+          _openMissingTimer = Timer(left + const Duration(milliseconds: 50), () {
+            if (!mounted) return;
+            _refreshQueueCache();
+            _tryAutoSelectSmallestPending();
+          });
+          return;
+        }
+      }
+    }
+    _openMissingSince = null;
+    _openMissingTimer?.cancel();
+
+    final activePending = DispenseQueue.pendingInTokenOrder(_cachedAllPatients);
+    if (activePending.isEmpty) {
+      if (currentSerial.isNotEmpty) widget.onPatientSelected({});
       return;
     }
-
-    final currentSerial = widget.selectedPatient?['serial']?.toString() ?? '';
-    final currentIsStillActive = activePending
-        .any((p) => DispenseQueue.sameSerial(p['serial'], currentSerial));
-    final smallest = activePending.first;
-    final isManualSelection = _manuallySelectedSerial != null &&
-        _manuallySelectedSerial!.isNotEmpty &&
-        DispenseQueue.sameSerial(_manuallySelectedSerial, currentSerial);
-
-    if (currentSerial.isEmpty || !currentIsStillActive) {
-      _manuallySelectedSerial = null;
-      widget.onPatientSelected(smallest);
-    } else if (!isManualSelection &&
-        !DispenseQueue.sameSerial(smallest['serial'], currentSerial)) {
-      // Auto-selected patient is no longer the smallest waiting token (e.g. a smaller
-      // token finished at the doctor or arrived from LAN catch-up): move to the smallest.
-      widget.onPatientSelected(smallest);
-    }
+    widget.onPatientSelected(activePending.first);
   }
+
+  DateTime? _openMissingSince;
+  Timer? _openMissingTimer;
 
   // The box open in progress. Only reached while the box is NOT open, so a
   // rebuild shares the running open instead of starting another; once it has
@@ -1004,7 +1012,6 @@ class _PatientListState extends State<PatientList> {
       color: Colors.transparent,
       child: InkWell(
         onTap: () {
-          _manuallySelectedSerial = (e['serial'] ?? e['id'])?.toString();
           widget.onPatientSelected(e);
         },
         borderRadius: BorderRadius.circular(10),

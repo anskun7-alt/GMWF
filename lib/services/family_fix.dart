@@ -602,14 +602,55 @@ class FamilyFix {
         for (final k in [m.recordKey, ...m.aliasKeys])
           if (k.isNotEmpty && pBox.get(k) is Map) k: _plain(pBox.get(k)),
     };
+    // A kept person whose record is not under the requested key on THIS PC (Karachi,
+    // 2026-12-18: "Bisma is not on this PC any more", the approver's PC never had Saddar's
+    // record, or holds it under another key). Found, in order: one of its other keys; the same
+    // person on this PC under the family (same name); the copy the request carries
+    // (originalMembers, the record as the receptionist saw it). A person deleted since is never
+    // brought back from that copy.
+    final requestCopies = request['originalMembers'] is Map ? _plain(request['originalMembers']) : const <String, dynamic>{};
+    Map<String, Map<String, dynamic>>? familyHere;
+    for (final m in members) {
+      if (m.action != FamilyFixAction.keep || m.recordKey.isEmpty || before.containsKey(m.recordKey)) continue;
+      final alias = m.aliasKeys.where(before.containsKey).firstOrNull;
+      if (alias != null) {
+        m.aliasKeys
+          ..remove(alias)
+          ..add(m.recordKey);
+        m.recordKey = alias;
+        continue;
+      }
+      familyHere ??= membersOf(pBox.toMap().entries, oldCnic);
+      final want = FamilyNameRules.nameKey(m.originalName.isNotEmpty ? m.originalName : m.name);
+      final taken = {for (final x in members) x.recordKey};
+      final same = familyHere.entries
+          .where((e) => !taken.contains(e.key) && FamilyNameRules.nameKey(FamilyNameRules.nameOf(e.value)) == want)
+          .firstOrNull;
+      if (same != null) {
+        m.recordKey = same.key;
+        before[same.key] = _plain(same.value)..remove(aliasField);
+        continue;
+      }
+      final copy = requestCopies[m.recordKey];
+      if (copy is Map) {
+        final rec = _plain(copy)..remove(aliasField);
+        final pid = (rec['patientId'] ?? rec['id'] ?? m.recordKey).toString();
+        if (rec['isDeleted'] == true || PatientRecordRules.isDeleted(pid) || PatientRecordRules.isDeleted(m.recordKey)) continue;
+        before[m.recordKey] = rec;
+      }
+    }
     Map<String, dynamic>? stored(String key) => before[key];
 
     // Everyone kept must still be here: checked before the first change, so a family is never
     // left half fixed.
     for (final m in members) {
       if (m.action == FamilyFixAction.keep && stored(m.recordKey) == null) {
-        throw StateError('${m.originalName.isNotEmpty ? m.originalName : m.name} is not on this PC any more '
-            '(changed or removed elsewhere). Reject this fix and send it again.');
+        final person = m.originalName.isNotEmpty ? m.originalName : m.name;
+        throw StateError(requestCopies[m.recordKey] is Map
+            ? '$person was deleted after this fix was asked for. Restore them first (Patients › Restore deleted), '
+                'then approve again; or reject this fix and send a new one.'
+            : 'This PC has no record of $person and the request carries no copy (sent by an older version). '
+                'Approve it on a PC of that branch, or reject it and send the fix again.');
       }
     }
 

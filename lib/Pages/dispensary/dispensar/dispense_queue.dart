@@ -661,7 +661,31 @@ class DispenseQueue {
   /// serial in lower case, so an exact compare took the open patient as gone and switched.
   static bool sameSerial(Object? a, Object? b) {
     final x = (a ?? '').toString().trim().toUpperCase();
-    return x.isNotEmpty && x == (b ?? '').toString().trim().toUpperCase();
+    final y = (b ?? '').toString().trim().toUpperCase();
+    if (x.isEmpty || y.isEmpty) return false;
+    if (x == y) return true;
+    // One copy stored with a branch prefix ("GUJRAT-181226E-GRT-007"): the same token
+    // (2026-12-18). Only a full serial (two dashes or more) is compared this way.
+    final (long, short) = x.length > y.length ? (x, y) : (y, x);
+    return '-'.allMatches(short).length >= 2 && long.endsWith('-$short');
+  }
+
+  /// How long an open token may be missing from the list (a LAN write in flight, a record
+  /// being rewritten) before the desk moves on to the next one.
+  static const Duration openMissingGrace = Duration(seconds: 6);
+
+  /// The open token stays open while it is in [queue] and not finished (2026-12-18, user:
+  /// "nothing should break the queue"). A token that sorts lower arriving from the doctor, or
+  /// another desk's claim, never takes the screen away: only Dispense, Hold / Skip, a click
+  /// on another token, or the token being finished elsewhere does. Returns null when the token
+  /// is not in [queue] at all (the caller waits [openMissingGrace] before moving on).
+  static bool? stillOpen(List<Map<String, dynamic>> queue, Object? serial) {
+    final s = (serial ?? '').toString().trim();
+    if (s.isEmpty) return false;
+    for (final p in queue) {
+      if (sameSerial(p['serial'] ?? p['id'], s)) return !isDispensed(p) && !isOnHold(p);
+    }
+    return null;
   }
 
   /// Who the dispense form should show: keeps [currentSerial] while it is still

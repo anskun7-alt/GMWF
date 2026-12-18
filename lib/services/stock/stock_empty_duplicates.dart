@@ -19,6 +19,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../../utils/quiet_log.dart';
+import '../master_proforma_service.dart';
 import 'stock_ledger.dart';
 import 'stock_reader.dart';
 
@@ -30,6 +31,18 @@ class StockEmptyDuplicates {
 
   static const String reasonDuplicate = 'Empty extra record (0 units; another batch of this medicine has the stock)';
   static const String reasonRemoved = 'Removed: all units taken off, so the batch is no longer listed';
+  static const String reasonLeftover =
+      'Leftover empty record from an old approval (no catalogue code; another batch of this medicine is listed)';
+
+  /// Made by the old stale-approval bug: id starts "null--" (camp saved as the text "null")
+  /// and its barcode is not a catalogue number.
+  static bool isBrokenLeftover(Map r) {
+    final id = (r['medicineId'] ?? r['id'] ?? '').toString().toLowerCase();
+    if (!id.startsWith('null--')) return false;
+    final bar = (r['barcode'] ?? r['rollNo'] ?? '').toString();
+    return MasterProformaService.normalizeProformaBarcode(bar) == null;
+  }
+
   static bool _running = false;
   static bool _again = false;
 
@@ -55,7 +68,31 @@ class StockEmptyDuplicates {
       groups.putIfAbsent('${_scope(r)}|${StockReader.groupKey(r)}', () => []).add(r);
     }
     final out = <({Map<String, dynamic> record, String reason})>[];
+    // (c) A leftover from the old stale-approval bug (§4s): id "null--…", a broken catalogue
+    // code (Gujrat "t7") and 0 units, while another live batch of the same medicine and form
+    // (any strength) is in the same place. It showed the doctor a medicine the branch never
+    // stocked (Gujrat "CPM 5 mg" = catalogue 019, shelf has 017 4 mg), so it was prescribed as a
+    // custom line and the dispenser saw 019 (2026-12-18).
+    final byMedicine = <String, int>{};
+    String medKey(Map r) {
+      final k = StockReader.groupKey(r);
+      final cut = k.lastIndexOf('|');
+      return '${_scope(r)}|${cut < 0 ? k : k.substring(0, cut)}';
+    }
+
+    for (final r in records) {
+      if (r['deleted'] == true) continue;
+      byMedicine[medKey(r)] = (byMedicine[medKey(r)] ?? 0) + 1;
+    }
+    final junk = <Map<String, dynamic>>{};
+    for (final r in records) {
+      if (r['deleted'] == true || !_isEmpty(r) || !isBrokenLeftover(r)) continue;
+      if ((byMedicine[medKey(r)] ?? 0) < 2) continue;
+      out.add((record: r, reason: reasonLeftover));
+      junk.add(r);
+    }
     for (final list in groups.values) {
+      list.removeWhere(junk.contains);
       final empties = list.where(_isEmpty).toList();
       if (empties.isEmpty) continue;
       final taken = <Map<String, dynamic>>{};

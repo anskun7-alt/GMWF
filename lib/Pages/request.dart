@@ -3380,7 +3380,10 @@ class _StableRequestTabState extends State<_StableRequestTab>
       debugPrint('❌ _updateStatus error: $e');
       debugPrint(stack.toString());
       AppToast.showSnackBar(context, 
-          SnackBar(content: Text("Error: $e"), backgroundColor: context.mounted ? context.comfort.danger : null));
+          SnackBar(
+              // A rule's own sentence (StateError) is shown as it is, without "Bad state:".
+              content: Text(e is StateError ? "Not approved: ${e.message}" : "Error: $e"),
+              backgroundColor: context.mounted ? context.comfort.danger : null));
     }
   }
 

@@ -1,15 +1,35 @@
 // lib/services/stock/days_given.dart
 //
-// Days of medicine given at the dispense desk. They are always the doctor's days
-// (`daysOfMedicine`): the dispenser cannot pick another number (user, 2026-12-16: it can be
-// misused). Visits of 11-16 December 2026 may carry another number with a reason, from when
-// the desk could pick it; reports still show those.
+// Days of medicine given at the dispense desk. Normally the doctor's days (`daysOfMedicine`).
+// A branch / camp where HQ switched "Dispenser can change days given" on (Branches management,
+// `BranchDeskSettings.dispenserPicksDays`, default off; user 2026-12-18) lets the dispenser
+// give 1-3 days with a reason; elsewhere the desk cannot pick (user, 2026-12-16: misuse).
+// Money at reception always keeps the doctor's days.
 //
 // Stored on the token / dispensary record (new optional fields; older builds ignore them):
 //   daysGiven, daysGivenReason, daysGivenBy, daysGivenAt.
 
 class DaysGiven {
   static const int minDays = 1;
+  static const int maxDays = 3;
+
+  /// Reasons offered when the days given differ from the doctor's.
+  static const List<String> reasons = [
+    'Patient asked, doctor agreed',
+    'Doctor told me in person',
+    'Not enough stock for more days',
+    'Patient lives far / travelling',
+    'Medicine already at home for some days',
+  ];
+
+  /// A reason is needed (and must not be blank) whenever the days differ.
+  static String? check({required int prescribed, required int given, required String reason}) {
+    if (given < minDays || given > maxDays) return 'Pick 1, 2 or 3 days.';
+    if (given != prescribed && reason.trim().isEmpty) {
+      return 'Say why $given day${given == 1 ? '' : 's'} were given when the doctor wrote $prescribed.';
+    }
+    return null;
+  }
   static int? _int(Object? v) {
     if (v is int) return v;
     if (v is num) return v.toInt();
@@ -46,8 +66,16 @@ class DaysGiven {
   }
 
   /// Fields saved on the token when dispensed.
-  static Map<String, dynamic> fields({required int days, required String by, DateTime? at}) => {
+  static Map<String, dynamic> fields({
+    required int days,
+    required String by,
+    DateTime? at,
+    int? prescribed,
+    String reason = '',
+  }) =>
+      {
         'daysGiven': days,
+        if (prescribed != null && days != prescribed && reason.trim().isNotEmpty) 'daysGivenReason': reason.trim(),
         'daysGivenBy': by,
         'daysGivenAt': (at ?? DateTime.now()).toIso8601String(),
       };

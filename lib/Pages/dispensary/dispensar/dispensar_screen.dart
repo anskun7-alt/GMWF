@@ -576,14 +576,17 @@ class _DispensarScreenState extends State<DispensarScreen> with AutomaticKeepAli
 
         final curSelectedSerial = (_selectedQueueEntry?['serial'] ?? _selectedQueueEntry?['id'] ?? '').toString();
         if (CampSessionService.isSameSerial(cleanSerial, curSelectedSerial, widget.branchId)) {
+          // Same token, new prescription: keep the serial as the list knows it, so the open
+          // patient is never taken for a different (or missing) one (2026-12-18).
+          final open = <String, dynamic>{...updated, 'serial': curSelectedSerial};
           if (mounted) {
             setState(() {
-              _selectedQueueEntry = updated;
+              _selectedQueueEntry = open;
             });
           } else {
-            _selectedQueueEntry = updated;
+            _selectedQueueEntry = open;
           }
-          if (widget.headless) widget.onSelectedEntryChanged?.call(updated);
+          if (widget.headless) widget.onSelectedEntryChanged?.call(open);
         }
       }
       _scheduleRefresh();

@@ -3228,6 +3228,39 @@ class MasterProformaService {
     return '999';
   }
 
+  /// The barcode of the ONE catalogue item that is the same medicine (name read through
+  /// [cleanBrandToFormula], so "Chlorpheniramine" = "Chloropheniramine"), same form and same
+  /// strength as given; null when there is none or more than one (2026-12-18). Never falls back
+  /// to another strength: a custom "CPM 5 mg" is 019, never 017 (4 mg) or 018.
+  static String? findSameMedicineStrength(String name, String type, String dose) {
+    String med(Object? v) =>
+        cleanBrandToFormula((v ?? '').toString()).toLowerCase().replaceAll(RegExp(r'\s+'), ' ').trim();
+    String form(Object? v) {
+      final t = (v ?? '').toString().toLowerCase().replaceAll(RegExp(r'[^a-z]'), '');
+      if (t.startsWith('tab')) return 'tablet';
+      if (t.startsWith('cap')) return 'capsule';
+      if (t == 'syp' || t.startsWith('syrup')) return 'syrup';
+      if (t.startsWith('inj')) return 'injection';
+      if (t.startsWith('inf') || t.startsWith('drip')) return 'infusion';
+      return t;
+    }
+
+    String strength(Object? v) => (v ?? '').toString().toLowerCase().replaceAll(RegExp(r'\s+'), '');
+    final n = med(name);
+    final f = form(type);
+    final d = strength(dose);
+    if (n.isEmpty || d.isEmpty) return null;
+    final found = <String>{};
+    for (final item in getAllProformaItems()) {
+      if (med(item['formula']) != n && med(item['name']) != n) continue;
+      if (f.isNotEmpty && form(item['type']) != f) continue;
+      if (strength(item['dose']) != d) continue;
+      final bar = normalizeProformaBarcode((item['barcode'] ?? item['rollNo'] ?? '').toString());
+      if (bar != null) found.add(bar);
+    }
+    return found.length == 1 ? found.first : null;
+  }
+
   /// Helper to check if a Name + Dose + Type exact match exists in Proforma catalog
   static Map<String, dynamic>? findExactNameDoseTypeMatch(String name, String type, String dose) {
     final cleanN = name.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');

@@ -119,6 +119,8 @@ class _HybridAllInOneScreenState extends State<HybridAllInOneScreen> {
   /// Always keeps the smallest unclaimed waiting token loaded, EXCEPT while
   /// the dispenser is actively inside a dispense confirmation/save flow
   /// (`_isDispenseBusy`) so we never yank a patient mid-dispense.
+  DateTime? _openMissingSince;
+
   void _advance() {
     if (!mounted) return;
     try {
@@ -130,27 +132,34 @@ class _HybridAllInOneScreenState extends State<HybridAllInOneScreen> {
       }
 
       final current = _dispensingSerial;
-      if (_isDispenseBusy && current != null && current.isNotEmpty) {
-        final stillWaiting = DispenseQueue.pickNext(queue, currentSerial: current, skipSerial: _justDispensed);
-        if (DispenseQueue.sameSerial(stillWaiting?['serial'], current)) return;
-        final anyShift = DispenseQueue.pickNext(_queue('all'), currentSerial: current, skipSerial: _justDispensed);
-        if (DispenseQueue.sameSerial(anyShift?['serial'], current)) return;
+      // The open patient stays until finished (2026-12-18, user: "nothing breaks the queue").
+      // Before, a newly prescribed token that sorted lower took the pane over while the open
+      // one was still not dispensed. Checked in every shift so a filter change never moves it.
+      if (current != null && current.isNotEmpty && !DispenseQueue.sameSerial(current, _justDispensed)) {
+        final open = DispenseQueue.stillOpen(_queue('all'), current);
+        if (open == true) {
+          _openMissingSince = null;
+          return;
+        }
+        if (open == null) {
+          final since = _openMissingSince ??= DateTime.now();
+          final left = DispenseQueue.openMissingGrace - DateTime.now().difference(since);
+          if (left > Duration.zero) {
+            _advanceDebounce?.cancel();
+            _advanceDebounce = Timer(left + const Duration(milliseconds: 50), _advance);
+            return;
+          }
+        }
       }
+      _openMissingSince = null;
 
-      // Always prefer the smallest unclaimed pending token in fair queue order.
+      // Nothing open (or it is finished): the smallest unclaimed waiting token.
       final smallest = DispenseQueue.pickNext(queue, skipSerial: _justDispensed);
       if (smallest != null) {
         if (!DispenseQueue.sameSerial(smallest['serial'], current) || _dispensing == null) {
           setState(() => _dispensing = smallest);
         }
         return;
-      }
-
-      // No waiting token in the selected shift filter: if the user switched shift filter
-      // while a patient from another shift is still waiting, keep them open.
-      if (current != null && current.isNotEmpty) {
-        final anyShift = DispenseQueue.pickNext(_queue('all'), currentSerial: current, skipSerial: _justDispensed);
-        if (DispenseQueue.sameSerial(anyShift?['serial'], current)) return;
       }
 
       if (_dispensing != null) {

@@ -27,6 +27,7 @@ import 'package:gmwf/services/stock/stock_movement.dart';
 import 'package:gmwf/services/stock/stock_pool.dart';
 import 'package:gmwf/pages/dispensary/widgets/cannula_size_picker.dart';
 import 'package:gmwf/services/stock/days_given.dart';
+import 'package:gmwf/pages/dispensary/widgets/days_given_picker.dart';
 import 'package:gmwf/services/injection_visit.dart';
 import 'package:gmwf/pages/dispensary/widgets/injection_visit_note.dart';
 import 'package:gmwf/services/stock/stock_reader.dart';
@@ -786,7 +787,11 @@ class _PatientFormState extends State<PatientForm> {
           if (normLedger != null) return normLedger;
         }
       }
-      final group = StockReader.groupForLine(pool, itemMap);
+      // Only a line linked to stock reads its barcode from a batch (2026-12-18). A custom line
+      // matched by name could land on a leftover empty batch with a broken code (Gujrat:
+      // "null--…cpm…5-mg", code "t7") and show its guessed barcode 019 instead of the 017 on the
+      // shelf. Custom lines go to the catalogue look-up below.
+      final group = invId.isEmpty ? null : StockReader.groupForLine(pool, itemMap);
       if (group != null) {
         for (final b in group.batches) {
           final bBar = (b['barcode'] ?? b['rollNo'] ?? '').toString().trim();
@@ -841,6 +846,15 @@ class _PatientFormState extends State<PatientForm> {
       dose = '';
     }
 
+    // A custom line (no stock link) with a strength: only a catalogue item of that SAME
+    // medicine, form and strength, and only when it is the one such item (2026-12-18). The
+    // look-ups below fall back to "any strength" or a loose name match, which turned a custom
+    // "CPM 5 mg" into whichever CPM came first. No sure match = the name is shown instead.
+    if (invId.isEmpty && dose.isNotEmpty) {
+      final strict = MasterProformaService.findSameMedicineStrength(rawName, type, dose);
+      return strict ?? '---';
+    }
+
     for (final candidateName in {rawName, cleanedName}) {
       if (candidateName.isEmpty) continue;
       final exactNtd = MasterProformaService.findExactNameDoseTypeMatch(candidateName, type, dose) ??
@@ -870,6 +884,34 @@ class _PatientFormState extends State<PatientForm> {
 
     if (rawCode.isNotEmpty) return rawCode;
     return rawBar.isNotEmpty ? rawBar : '---';
+  }
+
+  /// For a custom line: what this place has in stock of the same medicine and form, when it is
+  /// not the barcode shown (2026-12-18). "Custom, not from stock · In stock here: TAB-017 4 mg".
+  String? _stockedHereHint(dynamic item, String shownBarcode) {
+    if (item is! Map) return null;
+    final pool = _patientPool();
+    if (pool == null) return null;
+    try {
+      final shown = MasterProformaService.normalizeProformaBarcode(shownBarcode);
+      final here = <String>[];
+      for (final g in StockReader.inStockSameMedicine(pool, item)) {
+        final b = g.primary;
+        final bar = MasterProformaService.normalizeProformaBarcode((b['barcode'] ?? b['rollNo'] ?? '').toString()) ??
+            MasterProformaService.resolveOfficialBarcodeForStockItem(b);
+        if (bar != null && bar == shown) return null; // the shown barcode is on this shelf
+        final dose = (b['dose'] ?? b['strength'] ?? '').toString().trim();
+        final label = bar == null
+            ? (b['name'] ?? '').toString().trim()
+            : MasterProformaService.displayBarcode(bar, (b['type'] ?? item['type'])?.toString());
+        here.add([label, if (dose.isNotEmpty) dose].join(' · '));
+      }
+      if (here.isEmpty) return null;
+      return 'Custom (not from stock). In stock here: ${here.toSet().join(', ')}';
+    } catch (e, st) {
+      logQuiet(e, st, 'patient_form#stockedHint');
+      return null;
+    }
   }
 
   String _firstNonEmpty(List<dynamic> candidates) {
@@ -1004,8 +1046,34 @@ class _PatientFormState extends State<PatientForm> {
       final rec = DaysGiven.recorded(_data) ?? DaysGiven.recorded(widget.queueEntry);
       if (rec != null) return rec;
     }
+    if (_mayPickDays && _daysGivenChoice != null) return _daysGivenChoice!;
     return _daysOfMedicine;
   }
+
+  // Days picked at the desk where the branch / camp allows it (Branches management switch
+  // "Dispenser can change days given", default off; user 2026-12-18). Null = the doctor's.
+  int? _daysGivenChoice;
+  String _daysGivenReason = '';
+
+  bool get _mayPickDays => !InjectionVisit.isOn(widget.queueEntry) &&
+      BranchDeskSettings.dispenserPicksDays(widget.branchId, camp: _patientPool()?.camp);
+
+  Widget _daysGivenPicker({bool compact = false}) => Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: DaysGivenPicker(
+          prescribed: _daysOfMedicine,
+          given: _daysGiven,
+          reason: _daysGivenChoice != null
+              ? _daysGivenReason
+              : (_data['daysGivenReason'] ?? widget.queueEntry['daysGivenReason'] ?? '').toString(),
+          locked: _isDispensed || _isDispensing,
+          compact: compact,
+          onChanged: (d, why) => setState(() {
+            _daysGivenChoice = d;
+            _daysGivenReason = why;
+          }),
+        ),
+      );
 
   /// The line under the days: what is given once on a visit of more days, or an old visit
   /// given for other days.
@@ -1349,7 +1417,15 @@ class _PatientFormState extends State<PatientForm> {
 
   Future<void> _dispenseOnlyBody() async {
     if (_isDispensed || _isDispensing) return;
-    final days = _daysOfMedicine;
+    // Money and records keep the doctor's days; stock goes out for the days given.
+    final prescribedDays = _daysOfMedicine;
+    var days = _mayPickDays ? _daysGiven : prescribedDays;
+    if (days != prescribedDays &&
+        DaysGiven.check(prescribed: prescribedDays, given: days, reason: _daysGivenReason) != null) {
+      final why = await askDaysGivenReason(context, prescribed: prescribedDays, given: days);
+      if (!mounted || why == null) return;
+      setState(() => _daysGivenReason = why);
+    }
     final refusal = InjectionVisit.refusal(widget.queueEntry, _getPrescriptionsList());
     if (refusal != null) {
       AppToast.show(message: '$refusal Ask the doctor to correct it.', kind: GToastKind.error);
@@ -1532,7 +1608,13 @@ class _PatientFormState extends State<PatientForm> {
       final nowIso = now.toIso8601String();
       final dispenserName = widget.dispenserName ?? 'Unknown Dispenser';
       // The days given stay on record, so a later edit of the prescription cannot hide them.
-      final daysGivenFields = DaysGiven.fields(days: days, by: dispenserName, at: now);
+      final daysGivenFields = DaysGiven.fields(
+        days: days,
+        by: dispenserName,
+        at: now,
+        prescribed: prescribedDays,
+        reason: _daysGivenReason,
+      );
 
       // 1. Update local entries box immediately (preserve existing patient & prescription data)
       final entriesBox = Hive.box(LocalStorageService.entriesBox);
@@ -1666,7 +1748,7 @@ class _PatientFormState extends State<PatientForm> {
         'dateKey': dateKey,
         'queueType': queueType,
         'branchId': widget.branchId,
-        'daysOfMedicine': days,
+        'daysOfMedicine': prescribedDays,
         ...daysGivenFields,
       };
 
@@ -1726,7 +1808,7 @@ class _PatientFormState extends State<PatientForm> {
             'branchId': widget.branchId,
             'serial': normSerial,
             'dateKey': dateKey,
-            'daysOfMedicine': days,
+            'daysOfMedicine': prescribedDays,
             ...daysGivenFields,
             if ((fullEntry['entryUid'] ?? widget.queueEntry['entryUid'] ?? _data['entryUid']) != null)
               'entryUid': (fullEntry['entryUid'] ?? widget.queueEntry['entryUid'] ?? _data['entryUid']),
@@ -1787,7 +1869,7 @@ class _PatientFormState extends State<PatientForm> {
         'prescribedBy': doctorName.isNotEmpty ? doctorName : 'Unknown',
         'tokenBy': tokenBy.isNotEmpty ? tokenBy : 'Unknown',
         'createdByName': tokenBy.isNotEmpty ? tokenBy : 'Unknown',
-        'daysOfMedicine': days,
+        'daysOfMedicine': prescribedDays,
         ...daysGivenFields,
       };
       await LocalStorageService.saveLocalDispensaryRecord(dispensaryRecord);
@@ -2037,6 +2119,7 @@ class _PatientFormState extends State<PatientForm> {
         final displayLabel = (isCustomMed && hasNoBarcode)
             ? displayName
             : MasterProformaService.displayBarcode(displayBarcode, item['type']?.toString());
+        final stockedHint = isCustomMed ? _stockedHereHint(item, displayBarcode) : null;
         final urduLine = PatientFormHelper.buildUrduDosageLine(item);
         final mealUrdu = PatientFormHelper.getMealUrdu(item['meal']?.toString() ?? '');
         final isInj = _isQtyOnly(item is Map ? item : const {});
@@ -2063,7 +2146,7 @@ class _PatientFormState extends State<PatientForm> {
                 ? 'Qty $perDayQty'
                 : (isUnclassified ? 'Unclassified · qty $totalQty' : '$perDayQty/day · qty $totalQty'));
 
-        final tooltipLines = _buildMedTooltipLines(
+        final tooltipLines = <String>[if (stockedHint != null) stockedHint] + _buildMedTooltipLines(
           displayName: displayName,
           rawName: rawName,
           dose: dose,
@@ -2128,6 +2211,17 @@ class _PatientFormState extends State<PatientForm> {
                                   ],
                                 ),
                               ),
+                              if (stockedHint != null) ...[
+                                const SizedBox(height: 2),
+                                Text(
+                                  stockedHint,
+                                  style: TextStyle(
+                                    fontSize: isMobile ? 11.5 : 12.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: context.comfort.warning,
+                                  ),
+                                ),
+                              ],
                             ],
                           ),
                         ),
@@ -2277,6 +2371,7 @@ class _PatientFormState extends State<PatientForm> {
           ),
         ),
         ..._daysNote(),
+        if (_mayPickDays) _daysGivenPicker(compact: true),
         if (refundAmt > 0) ...[
           const SizedBox(height: 8),
           Container(
@@ -3982,6 +4077,7 @@ class _PatientFormState extends State<PatientForm> {
             ],
           ),
           ..._daysNote(),
+          if (_mayPickDays) _daysGivenPicker(compact: true),
           if (labTests.isNotEmpty) ...[
             const SizedBox(height: 6),
             Wrap(
@@ -4124,6 +4220,7 @@ class _PatientFormState extends State<PatientForm> {
             final displayLabel = (isCustomMed && hasNoBarcode)
                 ? displayName  // e.g. "Tab Panadol Extra"
                 : MasterProformaService.displayBarcode(displayBarcode, item['type']?.toString());
+            final stockedHint = isCustomMed ? _stockedHereHint(item, displayBarcode) : null;
             final isInj = _isQtyOnly(item is Map ? item : const {});
             final isSyrup = !isInj && _isSyrupType(item['type']?.toString(), item['name']?.toString());
             final perDayQty = StockMath.perDay(item is Map ? item : const {});
@@ -4255,7 +4352,7 @@ class _PatientFormState extends State<PatientForm> {
                 InjectionAdmin.syringeGroups(rxAll)[shown[pos + 1]] == syringeNo;
             final sharedBox = inSyringe && !nextInSame ? _mixedSyringeBox(syringeNo, rxAll, labelFor) : null;
 
-            final tooltipLines = _buildMedTooltipLines(
+            final tooltipLines = <String>[if (stockedHint != null) stockedHint] + _buildMedTooltipLines(
               displayName: displayName,
               rawName: rawName,
               dose: dose,
@@ -4309,16 +4406,33 @@ class _PatientFormState extends State<PatientForm> {
                     // 2. Medicine Barcode + Type (dispenser view); for custom
                     // medicines that have no barcode, the medicine name is shown.
                     Expanded(
-                      child: Text(
-                        displayLabel,
-                        style: TextStyle(
-                          color: t.textPrimary,
-                          fontSize: widget.isCompactPreview ? 12.5 : 13.5,
-                          fontWeight: FontWeight.w800,
-                          fontStyle: (isCustomMed && hasNoBarcode) ? FontStyle.italic : FontStyle.normal,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            displayLabel,
+                            style: TextStyle(
+                              color: t.textPrimary,
+                              fontSize: widget.isCompactPreview ? 12.5 : 13.5,
+                              fontWeight: FontWeight.w800,
+                              fontStyle: (isCustomMed && hasNoBarcode) ? FontStyle.italic : FontStyle.normal,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          if (stockedHint != null)
+                            Text(
+                              stockedHint,
+                              style: TextStyle(
+                                color: context.comfort.warning,
+                                fontSize: widget.isCompactPreview ? 10.5 : 11.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                        ],
                       ),
                     ),
                     const SizedBox(width: 6),

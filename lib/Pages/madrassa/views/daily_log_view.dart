@@ -825,96 +825,165 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
   }
 
   Future<void> _showLeaveInbox(List<_LeaveRequest> requests) async {
-    final c = context.comfort;
     final urdu = context.isUrdu;
-    // Shared dialog (user, 2026-12-08): one request per row with the day as a tag
-    // and the reason on its own line; History and Approve all are labelled buttons
-    // at the foot, so nothing is squeezed into the title on a phone.
-    final picked = await showDialog<_LeaveRequest>(
+    // Shared dialog (user, 2026-12-08): one request per row with the day as a tag and the
+    // reason on its own line. 2026-12-18 (user: "more options like reject all"): a tick box
+    // per row, Approve / Decline on each row, and Decline / Approve for the ticked rows (or
+    // all of them when none is ticked) at the foot. Tapping the row still opens the details.
+    final pending = List<_LeaveRequest>.from(requests);
+    final ticked = <_LeaveRequest>{};
+    final result = await showDialog<({String action, List<_LeaveRequest> list})>(
       context: context,
-      builder: (ctx) => _urduSafe(GmwfDialog(
-        icon: GIcons.notifications,
-        tone: _amber,
-        title: urdu ? 'رخصت کی درخواستیں' : 'Leave requests',
-        subtitle: requests.isEmpty
-            ? null
-            : (urdu
-                ? '${requests.length} منتظر · فیصلے کے لیے درخواست کھولیں'
-                : '${requests.length} waiting · open one to approve or deny'),
-        maxWidth: 480,
-        maxHeight: 620,
-        bodyPadding: EdgeInsets.zero,
-        body: requests.isEmpty
-            ? Padding(
-                padding: const EdgeInsets.all(Gsp.sp6),
-                child: AppEmptyState(
-                  icon: GIcons.checkCircle,
-                  title: urdu ? 'کوئی درخواست باقی نہیں' : 'No requests waiting',
-                  subtitle: urdu ? 'والدین کی نئی درخواستیں یہاں آئیں گی۔' : 'New requests from parents show up here.',
-                  compact: true,
-                ),
-              )
-            : Column(mainAxisSize: MainAxisSize.min, children: [
-                for (final (i, r) in requests.indexed) ...[
-                  if (i > 0) Divider(height: 1, color: c.border),
-                  InkWell(
-                    onTap: () => Navigator.pop(ctx, r),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: Gsp.sp4, vertical: Gsp.sp3),
-                      child: Row(children: [
-                        Expanded(
-                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                            Row(children: [
-                              Flexible(child: MadrassaUrduAwareText((r.student['name'] ?? '—').toString(), color: c.textPrimary)),
-                              const SizedBox(width: Gsp.sp2),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                decoration: BoxDecoration(color: c.warningBg, borderRadius: BorderRadius.circular(Gr.rFull)),
-                                child: Text(_friendlyDate(r.dateKey), style: GText.caption(_amberText).copyWith(fontWeight: FontWeight.w600)),
-                              ),
-                            ]),
-                            if ((r.log['leaveReason'] ?? '').toString().trim().isNotEmpty)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 2),
-                                child: MadrassaUrduAwareText(
-                                  (r.log['leaveReason'] ?? '').toString().trim(),
-                                  color: c.textSecondary,
-                                  size: 12,
-                                  bold: false,
-                                ),
-                              ),
-                          ]),
-                        ),
-                        const SizedBox(width: Gsp.sp2),
-                        Text(urdu ? 'کھولیں' : 'Open', style: GText.label(c.brand)),
-                        Icon(GIcons.chevronRight, size: 18, color: c.brand),
-                      ]),
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setD) {
+        final c = ctx.comfort;
+        final target = ticked.isEmpty ? pending : pending.where(ticked.contains).toList();
+        final scope = ticked.isEmpty
+            ? (urdu ? 'سب' : 'all')
+            : (urdu ? 'منتخب' : 'ticked');
+        Widget rowButton(String label, IconData icon, Color tone, VoidCallback onTap) => TextButton.icon(
+              style: TextButton.styleFrom(
+                foregroundColor: tone,
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+              ),
+              onPressed: onTap,
+              icon: Icon(icon, size: 16),
+              label: Text(label),
+            );
+        return _urduSafe(GmwfDialog(
+          icon: GIcons.notifications,
+          tone: _amber,
+          title: urdu ? 'رخصت کی درخواستیں' : 'Leave requests',
+          subtitle: pending.isEmpty
+              ? null
+              : (urdu
+                  ? '${pending.length} منتظر · ہر قطار پر منظور / مسترد، یا نشان لگا کر اکٹھے'
+                  : '${pending.length} waiting · decide each row, or tick several and decide together'),
+          maxWidth: 560,
+          maxHeight: 660,
+          bodyPadding: EdgeInsets.zero,
+          belowHeader: pending.length < 2
+              ? null
+              : Padding(
+                  padding: const EdgeInsets.fromLTRB(Gsp.sp3, 0, Gsp.sp4, Gsp.sp1),
+                  child: Row(children: [
+                    Checkbox(
+                      tristate: true,
+                      value: ticked.isEmpty ? false : (ticked.length == pending.length ? true : null),
+                      onChanged: (_) => setD(() {
+                        if (ticked.length == pending.length) {
+                          ticked.clear();
+                        } else {
+                          ticked
+                            ..clear()
+                            ..addAll(pending);
+                        }
+                      }),
                     ),
+                    Text(
+                      ticked.isEmpty
+                          ? (urdu ? 'سب منتخب کریں' : 'Tick all')
+                          : (urdu ? '${ticked.length} منتخب' : '${ticked.length} ticked'),
+                      style: GText.caption(c.textSecondary),
+                    ),
+                  ]),
+                ),
+          body: pending.isEmpty
+              ? Padding(
+                  padding: const EdgeInsets.all(Gsp.sp6),
+                  child: AppEmptyState(
+                    icon: GIcons.checkCircle,
+                    title: urdu ? 'کوئی درخواست باقی نہیں' : 'No requests waiting',
+                    subtitle: urdu ? 'والدین کی نئی درخواستیں یہاں آئیں گی۔' : 'New requests from parents show up here.',
+                    compact: true,
                   ),
-                ],
-              ]),
-        actions: [
-          OutlinedButton.icon(
-            onPressed: () {
-              Navigator.pop(ctx);
-              _showLeaveHistory();
-            },
-            icon: const Icon(GIcons.history, size: 16),
-            label: Text(urdu ? 'ریکارڈ' : 'History'),
-          ),
-          if (requests.length > 1)
-            GmwfPrimaryButton(
-              label: urdu ? 'سب منظور (${requests.length})' : 'Approve all (${requests.length})',
-              icon: GIcons.checkCircle,
-              onPressed: () {
-                Navigator.pop(ctx);
-                _approveAllLeaves(requests);
-              },
+                )
+              : Column(mainAxisSize: MainAxisSize.min, children: [
+                  for (final (i, r) in pending.indexed) ...[
+                    if (i > 0) Divider(height: 1, color: c.border),
+                    InkWell(
+                      onTap: () => Navigator.pop(ctx, (action: 'open', list: [r])),
+                      child: Padding(
+                        padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp2, Gsp.sp2, Gsp.sp2, Gsp.sp2),
+                        child: Row(children: [
+                          Checkbox(
+                            value: ticked.contains(r),
+                            onChanged: (v) => setD(() => v == true ? ticked.add(r) : ticked.remove(r)),
+                          ),
+                          Expanded(
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                              Row(children: [
+                                Flexible(child: MadrassaUrduAwareText((r.student['name'] ?? '—').toString(), color: c.textPrimary)),
+                                const SizedBox(width: Gsp.sp2),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                  decoration: BoxDecoration(color: c.warningBg, borderRadius: BorderRadius.circular(Gr.rFull)),
+                                  child: Text(_friendlyDate(r.dateKey), style: GText.caption(_amberText).copyWith(fontWeight: FontWeight.w600)),
+                                ),
+                              ]),
+                              if ((r.log['leaveReason'] ?? '').toString().trim().isNotEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 2),
+                                  child: MadrassaUrduAwareText(
+                                    (r.log['leaveReason'] ?? '').toString().trim(),
+                                    color: c.textSecondary,
+                                    size: 12,
+                                    bold: false,
+                                  ),
+                                ),
+                            ]),
+                          ),
+                          const SizedBox(width: Gsp.sp1),
+                          rowButton(urdu ? 'مسترد' : 'Decline', GIcons.cancel, c.danger,
+                              () => Navigator.pop(ctx, (action: 'deny', list: [r]))),
+                          rowButton(urdu ? 'منظور' : 'Approve', GIcons.checkCircle, c.success,
+                              () => Navigator.pop(ctx, (action: 'approve', list: [r]))),
+                        ]),
+                      ),
+                    ),
+                  ],
+                ]),
+          actions: [
+            OutlinedButton.icon(
+              onPressed: () => Navigator.pop(ctx, (action: 'history', list: const <_LeaveRequest>[])),
+              icon: const Icon(GIcons.history, size: 16),
+              label: Text(urdu ? 'ریکارڈ' : 'History'),
             ),
-        ],
-      )),
+            if (pending.length > 1 || ticked.isNotEmpty) ...[
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(foregroundColor: c.danger, side: BorderSide(color: c.danger.withValues(alpha: 0.5))),
+                onPressed: () => Navigator.pop(ctx, (action: 'deny', list: target)),
+                icon: const Icon(GIcons.cancel, size: 16),
+                label: Text(urdu ? '$scope مسترد (${target.length})' : 'Decline $scope (${target.length})'),
+              ),
+              GmwfPrimaryButton(
+                label: urdu ? '$scope منظور (${target.length})' : 'Approve $scope (${target.length})',
+                icon: GIcons.checkCircle,
+                onPressed: () => Navigator.pop(ctx, (action: 'approve', list: target)),
+              ),
+            ],
+          ],
+        ));
+      }),
     );
-    if (picked != null && mounted) await _openLeaveRequest(picked);
+    if (result == null || !mounted) return;
+    switch (result.action) {
+      case 'history':
+        await _showLeaveHistory();
+      case 'open':
+        await _openLeaveRequest(result.list.first);
+      case 'approve':
+      case 'deny':
+        final approve = result.action == 'approve';
+        if (result.list.length == 1) {
+          await _decideLeaveNow(result.list.first, approve: approve);
+        } else {
+          await _decideAllLeaves(result.list, approve: approve);
+        }
+        // Back to the list while requests are still waiting.
+        final left = requests.where((r) => !result.list.contains(r)).toList();
+        if (left.isNotEmpty && mounted) await _showLeaveInbox(left);
+    }
   }
 
   /// Leave audit trail (user, 2026-12-03): every request, approval and decline
@@ -1132,23 +1201,30 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
   }
 
   /// Approves every waiting request after one confirmation.
-  Future<void> _approveAllLeaves(List<_LeaveRequest> requests) async {
+  Future<void> _approveAllLeaves(List<_LeaveRequest> requests) => _decideAllLeaves(requests, approve: true);
+
+  /// Approves or declines several requests after one confirmation.
+  Future<void> _decideAllLeaves(List<_LeaveRequest> requests, {required bool approve}) async {
     if (requests.isEmpty) return;
     final c = context.comfort;
     final urdu = context.isUrdu;
+    final n = requests.length;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => _urduSafe(GmwfDialog(
-        icon: GIcons.checkCircle,
-        title: urdu ? 'سب منظور کریں؟' : 'Approve all leave requests?',
+        icon: approve ? GIcons.checkCircle : GIcons.cancel,
+        tone: approve ? null : c.danger,
+        title: approve
+            ? (urdu ? '$n درخواستیں منظور کریں؟' : 'Approve $n leave request(s)?')
+            : (urdu ? '$n درخواستیں مسترد کریں؟' : 'Decline $n leave request(s)?'),
         maxWidth: 440,
         onClose: () => Navigator.pop(ctx, false),
         body: SizedBox(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Text(
-              urdu
-                  ? '${requests.length} درخواستیں منظور ہوں گی اور ان دنوں میں L لگ جائے گا:'
-                  : '${requests.length} request(s) will be approved and marked Leave (L):',
+              approve
+                  ? (urdu ? 'ان دنوں میں L (رخصت) لگ جائے گا:' : 'These days will be marked Leave (L):')
+                  : (urdu ? 'ان دنوں میں A (غیر حاضر) لگ جائے گا:' : 'These days will be marked Absent (A):'),
               style: GText.body2(c.textSecondary),
             ),
             const SizedBox(height: Gsp.sp2),
@@ -1170,8 +1246,9 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(urdu ? 'واپس' : 'Cancel')),
           GmwfPrimaryButton(
-            label: urdu ? 'سب منظور' : 'Approve all (${requests.length})',
-            icon: GIcons.checkCircle,
+            label: approve ? (urdu ? 'منظور ($n)' : 'Approve ($n)') : (urdu ? 'مسترد ($n)' : 'Decline ($n)'),
+            icon: approve ? GIcons.checkCircle : GIcons.cancel,
+            danger: !approve,
             onPressed: () => Navigator.pop(ctx, true),
           ),
         ],
@@ -1180,12 +1257,16 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
     if (ok != true || !mounted) return;
     var done = 0;
     for (final r in List<_LeaveRequest>.from(requests)) {
-      if (await _decideLeaveNow(r, approve: true, quiet: true)) done++;
+      if (await _decideLeaveNow(r, approve: approve, quiet: true)) done++;
     }
     if (!mounted) return;
     AppToast.showSnackBar(
       context,
-      SnackBar(content: Text(urdu ? '$done رخصتیں منظور ہو گئیں' : '$done leave request(s) approved')),
+      SnackBar(
+        content: Text(approve
+            ? (urdu ? '$done رخصتیں منظور ہو گئیں' : '$done leave request(s) approved')
+            : (urdu ? '$done رخصتیں مسترد ہو گئیں' : '$done leave request(s) declined')),
+      ),
     );
   }
 

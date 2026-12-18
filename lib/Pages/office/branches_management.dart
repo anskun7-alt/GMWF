@@ -1325,6 +1325,10 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
     final String message;
     if (rule == DeskSetting.stockAddApproval) {
       message = value ? 'New stock in $place now needs approval.' : 'New stock in $place is added directly again.';
+    } else if (rule == DeskSetting.dispenserDays) {
+      message = value
+          ? 'The dispenser in $place can now give 1, 2 or 3 days (with a reason).'
+          : 'The dispenser in $place now gives the doctor\'s days only.';
     } else {
       message = value
           ? 'The dispenser in $place now sees medicine names.'
@@ -1440,6 +1444,7 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
     Widget placeCard(String? camp, String label) {
       final approval = BranchDeskSettings.isStockAddApprovalNeeded(branchId, camp: camp);
       final names = BranchDeskSettings.dispenserSeesMedicineNames(branchId, camp: camp);
+      final days = BranchDeskSettings.dispenserPicksDays(branchId, camp: camp);
       final hidden = ProformaBranchAccess.hiddenBarcodes(branchId, camp: camp).length;
       final place = camp == null ? branchId : (ProformaBranchAccess.placeKey(branchId, camp: camp) ?? branchId);
       final rows = <Widget>[
@@ -1463,6 +1468,16 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
               'Doctors, supervisors, managers and HQ always see names. A medicine with no barcode keeps its name.',
           names,
           (v) => _setMedicineRule(branchId, DeskSetting.medicineNames, v, camp: camp, place: label),
+        ),
+        rule(
+          GIcons.calendar,
+          'Dispenser can change days given',
+          days ? 'On — 1, 2 or 3 days, reason asked' : 'Off — always the doctor\'s days',
+          'On: the dispense screen shows "Days given" (1 / 2 / 3 days). Picking another number than the doctor wrote asks for a reason; stock is taken for the days given and the reason shows in the reports.\n'
+              'Off: the medicine always goes out for the doctor\'s days.\n'
+              'Money at reception never changes.',
+          days,
+          (v) => _setMedicineRule(branchId, DeskSetting.dispenserDays, v, camp: camp, place: label),
         ),
         Padding(
           padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp3, Gsp.sp1, Gsp.sp2, Gsp.sp2),

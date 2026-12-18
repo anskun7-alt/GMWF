@@ -73,6 +73,7 @@ enum DeskSetting {
   doctorApproval('allowDoctorInventoryApproval'),
   stockAddApproval('stockAddNeedsApproval'),
   medicineNames('dispenserSeesMedicineNames'),
+  dispenserDays('dispenserPicksDays'),
   donationBox('allowDonationBox'),
   foodDetailsPolicy('foodDetailsPolicy'),
   madrassaMode('madrassaProgramMode'),
@@ -187,6 +188,10 @@ class BranchDeskSettings {
   /// The dispenser sees medicine names (user, 2026-12-09), per camp.
   static Map<String, bool>? explicitMedicineNames(Map? record) =>
       campRuleIn(record, DeskSetting.medicineNames.field);
+
+  /// The dispenser may give 1-3 days instead of the doctor's (user, 2026-12-18), per camp.
+  static Map<String, bool>? explicitDispenserDays(Map? record) =>
+      campRuleIn(record, DeskSetting.dispenserDays.field);
 
   // ── Patient care details, per camp and session ────────────────────────────
 
@@ -413,6 +418,8 @@ class BranchDeskSettings {
         return explicitStockAddApproval(record);
       case DeskSetting.medicineNames:
         return explicitMedicineNames(record);
+      case DeskSetting.dispenserDays:
+        return explicitDispenserDays(record);
       case DeskSetting.donationBox:
         return explicitDonationBox(record);
       case DeskSetting.foodDetailsPolicy:
@@ -511,6 +518,21 @@ class BranchDeskSettings {
     return campRuleValue(explicitMedicineNames(rec), c, fallback: medicineNamesDefault);
   }
 
+  /// Whether the dispenser of a branch / camp may give another number of days (1-3) than
+  /// the doctor wrote, with a reason. Default OFF (user, 2026-12-16: it can be misused;
+  /// 2026-12-18: "enable or disable from the branches management").
+  static bool dispenserPicksDays(String branchId, {String? camp}) {
+    final b = _clean(branchId);
+    if (!_isRealBranch(b)) return false;
+    final rec = recordOf(b);
+    final c = campModeIn(rec) == campsSeparate ? camp : null;
+    return campRuleValue(explicitDispenserDays(rec), c, fallback: false);
+  }
+
+  /// Dispenser days picker on / off (Branches management).
+  static Future<void> setDispenserPicksDays(String branchId, bool allowed, {String? camp}) =>
+      setCampRule(branchId, DeskSetting.dispenserDays, allowed, camp: camp);
+
   /// Whether the branch uses donation boxes. Default off.
   static bool isDonationBoxAllowed(String branchId) {
     final b = _clean(branchId);
@@ -591,6 +613,7 @@ class BranchDeskSettings {
         }
       case DeskSetting.stockAddApproval:
       case DeskSetting.medicineNames:
+      case DeskSetting.dispenserDays:
       case DeskSetting.careDetails:
         // One stored copy (top level): the whole per-camp map.
         map[setting.field] = Map<String, dynamic>.from(_plain(value) as Map);
@@ -751,7 +774,9 @@ class BranchDeskSettings {
   /// Sets a per-camp rule for [camp] (null = the whole branch); the other camps' values
   /// stay as they are.
   static Future<void> setCampRule(String branchId, DeskSetting setting, bool value, {String? camp}) {
-    assert(setting == DeskSetting.stockAddApproval || setting == DeskSetting.medicineNames);
+    assert(setting == DeskSetting.stockAddApproval ||
+        setting == DeskSetting.medicineNames ||
+        setting == DeskSetting.dispenserDays);
     final current = campRuleIn(recordOf(branchId), setting.field) ?? const <String, bool>{};
     return setSettings(branchId, {
       setting: <String, bool>{...current, campKey(camp): value},
@@ -876,6 +901,7 @@ class BranchDeskSettings {
         };
       case DeskSetting.stockAddApproval:
       case DeskSetting.medicineNames:
+      case DeskSetting.dispenserDays:
       case DeskSetting.careDetails:
         return {setting.field: Map<String, dynamic>.from(_plain(value) as Map)};
       case DeskSetting.donationBox:

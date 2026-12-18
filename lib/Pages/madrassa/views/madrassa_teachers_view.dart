@@ -23,6 +23,7 @@ import 'package:intl/intl.dart';
 
 import '../../../design/design_system.dart';
 import '../../../services/image_upload_service.dart';
+import '../../../services/teacher_employee_link.dart';
 import '../dialogs/madrassa_edit_teacher_dialog.dart';
 import '../dialogs/register_teacher_dialog.dart';
 import '../utils/madrassa_local_storage.dart';
@@ -719,8 +720,13 @@ class _MadrassaTeachersViewState extends State<MadrassaTeachersView> {
       if (changedStatus == null && existingStatus != null) continue;
       // Never marked: still shown and saved as present, but flagged so a real
       // status from another PC wins over it when the two meet.
-      final isAuto = changedStatus == null && existingStatus == null;
-      final finalStatus = (changedStatus ?? existingStatus ?? 'present').toLowerCase();
+      // A day the employee record already has (biometric punch or an Office mark) is
+      // taken from there instead of an automatic "present".
+      final officeStatus = changedStatus == null && existingStatus == null
+          ? TeacherEmployeeLink.employeeStatus(t, dateKey)
+          : null;
+      final isAuto = changedStatus == null && existingStatus == null && officeStatus == null;
+      final finalStatus = (changedStatus ?? existingStatus ?? officeStatus ?? 'present').toLowerCase();
       final reason = (_localAttendanceChanges[id]?['leaveReason'] ?? entries[id]?['leaveReason'] ?? '').toString().trim();
 
       entries[id] = {
@@ -734,6 +740,7 @@ class _MadrassaTeachersViewState extends State<MadrassaTeachersView> {
         'markedAt': DateTime.now().toIso8601String(),
         'markedBy': widget.principalUsername,
         'autoPresent': isAuto,
+        if (officeStatus != null) 'fromEmployee': true,
       };
     }
 
@@ -744,6 +751,13 @@ class _MadrassaTeachersViewState extends State<MadrassaTeachersView> {
         entries: entries,
         editorName: widget.principalUsername,
       );
+      // The same marks go to each linked employee's day in Office attendance.
+      unawaited(TeacherEmployeeLink.mirror(
+        teachers: teachers,
+        entries: entries,
+        dateKey: dateKey,
+        editorName: widget.principalUsername,
+      ));
 
       if (mounted) {
         setState(() {
@@ -998,8 +1012,17 @@ class _MadrassaTeachersViewState extends State<MadrassaTeachersView> {
           return true;
         }).toList();
 
+        // Days with no madrassa mark show the linked employee's day (punch / Office mark).
+        final fromOffice = <String, String>{};
+        for (final t in teachers) {
+          final id = (t['id'] ?? t['uid'] ?? t['username']).toString();
+          if (entries[id] != null) continue;
+          final s = TeacherEmployeeLink.employeeStatus(t, dateKey);
+          if (s != null) fromOffice[id] = s;
+        }
         String statusOf(String id) => (_localAttendanceChanges[id]?['status'] ??
                 entries[id]?['status'] ??
+                fromOffice[id] ??
                 'present')
             .toString()
             .toLowerCase();

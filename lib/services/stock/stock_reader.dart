@@ -392,6 +392,26 @@ class StockReader {
   }
 
   /// The group a prescription line belongs to: by batch id first, then by name/form/strength.
+  /// Medicines of this pool, in stock, with the same name and form as [line] (any strength).
+  /// Used for a custom line (no stock link, 2026-12-18): the dispenser is told what this place
+  /// really has (Gujrat: a custom "CPM 5 mg" = catalogue 019, while the shelf holds 017, 4 mg).
+  static List<StockGroup> inStockSameMedicine(StockPool pool, Map line, {List<StockGroup>? within}) {
+    final names = {_clean(line['formula']), _clean(line['name'])}..remove('');
+    if (names.isEmpty) return const [];
+    final form = canonicalForm(line['type'] ?? line['dosageForm'] ?? line['form']);
+    final out = <StockGroup>[];
+    for (final g in within ?? groups(pool)) {
+      if (!g.inStock) continue;
+      final parts = g.key.split('|');
+      if (parts.length < 3) continue;
+      if (!names.contains(parts.first)) continue;
+      final gf = canonicalForm(parts[parts.length - 2]);
+      if (form.isNotEmpty && gf.isNotEmpty && gf != form) continue;
+      out.add(g);
+    }
+    return out;
+  }
+
   static StockGroup? groupForLine(StockPool pool, Map line, {String? excludeSerial, List<StockGroup>? within}) {
     // Nebulization is a kit of materials (Ventolin + saline), not one batch.
     if (NebulizationKit.isKitLine(line)) {
