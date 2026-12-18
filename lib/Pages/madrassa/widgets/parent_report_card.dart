@@ -39,6 +39,7 @@ import '../utils/islamic_calendar_helper.dart';
 import '../../../design/design_system.dart';
 import '../theme/madrassa_theme_scope.dart';
 import 'madrassa_erp.dart';
+import 'guardian_action_tiles.dart';
 import 'package:gmwf/widgets/gmwf_dialog.dart';
 
 DateTime _parseDateTime(dynamic val, [DateTime? fallback]) {
@@ -1499,48 +1500,55 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
     );
   }
 
-  Widget _buildParentReplyStatusRow(BuildContext context, String dateStr, Map<String, dynamic>? statusData) {
+  Widget _buildParentReplyStatusRow(BuildContext context, String dateStr, Map<String, dynamic>? statusData,
+      {bool withButton = true}) {
     final c = context.comfort;
     final urdu = context.isUrdu;
     final hasReplied = statusData?['parentReplied'] == true;
     final replyText = statusData?['parentReplyText']?.toString() ?? statusData?['parentReplyMessage']?.toString();
     final tone = hasReplied ? c.success : c.warning;
 
+    // Only today's entry can be answered, and only once (user, 2026-12-08). Home shows the
+    // Reply tile on the Today card, so this row is status only there ([withButton] false);
+    // the Attendance page keeps one Reply tile here, in the same look as Home.
+    final canReplyHere = withButton &&
+        widget.isParentView &&
+        !hasReplied &&
+        (studentData['status']?.toString() ?? 'active') == 'active' &&
+        _replyRefusal(dateStr) == null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
         Wrap(
-          alignment: WrapAlignment.spaceBetween,
           crossAxisAlignment: WrapCrossAlignment.center,
           spacing: 8,
           runSpacing: 8,
           children: [
             _tonePill(
-              hasReplied ? (urdu ? 'جواب: بھیج دیا گیا' : 'Parent Reply: Sent') : (urdu ? 'جواب: باقی ہے' : 'Parent Reply: Pending'),
+              hasReplied ? (urdu ? 'جواب بھیج دیا گیا' : 'Reply sent') : (urdu ? 'ابھی جواب نہیں دیا' : 'Not replied yet'),
               tone,
               icon: hasReplied ? Icons.check_circle_rounded : Icons.pending_actions_rounded,
             ),
-            // Only today's entry can be answered, and only once (user, 2026-12-08).
-            if (widget.isParentView && !hasReplied && (studentData['status']?.toString() ?? 'active') == 'active')
-              if (_replyRefusal(dateStr) == null)
-                FilledButton.icon(
-                  onPressed: () => _showSendReplyDialog(context, dateStr),
-                  icon: const Icon(Icons.reply_rounded, size: 16),
-                  label: Text(urdu ? 'جواب دیں' : 'Reply to Teacher', style: TextStyle(fontFamily: urdu ? 'Noori' : null)),
-                  style: FilledButton.styleFrom(backgroundColor: c.brand, foregroundColor: c.onBrand, visualDensity: VisualDensity.compact),
-                )
-              else if (_replyRefusal(dateStr) == ReplyRefusal.notToday)
-                _sameDayOnlyNote(context)
-              else
-                FilledButton.icon(
-                  onPressed: null,
-                  icon: const Icon(Icons.check_rounded, size: 16),
-                  label: Text(GuardianActionRules.replySentLabel(urdu: urdu), style: TextStyle(fontFamily: urdu ? 'Noori' : null)),
-                  style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
-                ),
+            if (withButton && widget.isParentView && !hasReplied && _replyRefusal(dateStr) == ReplyRefusal.notToday)
+              _sameDayOnlyNote(context),
           ],
         ),
+        if (canReplyHere) ...[
+          const SizedBox(height: 10),
+          GuardianActionTile(
+            urdu: urdu,
+            action: GuardianAction(
+              icon: Icons.chat_rounded,
+              tone: c.brand,
+              title: urdu ? 'استاد کو جواب دیں' : 'Reply to the teacher',
+              subtitle: urdu
+                  ? 'استاد نے آج کا پیغام بھیجا ہے، اسے پڑھ کر جواب دیں۔'
+                  : 'The teacher sent today\'s message. Read it and answer.',
+              onTap: () => _showSendReplyDialog(context, dateStr),
+            ),
+          ),
+        ],
         if (hasReplied && replyText != null && replyText.isNotEmpty) ...[
           const SizedBox(height: 6),
           Container(
@@ -2795,7 +2803,8 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
     return (targetLines - prevLines).clamp(0, 9999);
   }
 
-  Widget _buildDailyDetailsCard(List<dynamic> allLogs, List<Map<String, dynamic>> holidaysData, MadrassaConfig config) {
+  Widget _buildDailyDetailsCard(List<dynamic> allLogs, List<Map<String, dynamic>> holidaysData, MadrassaConfig config,
+      {bool replyButton = true}) {
     final c = context.comfort;
     final urdu = context.isUrdu;
     final noori = urdu ? 'Noori' : null;
@@ -3107,7 +3116,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                   ),
                 ),
                 const SizedBox(height: 10),
-                _buildParentReplyStatusRow(context, dateStr, statusData),
+                _buildParentReplyStatusRow(context, dateStr, statusData, withButton: replyButton),
               ] else if (att == 'leave' || att == 'leave_requested') ...[
                 tonePanel(
                   c.warning,
@@ -3170,7 +3179,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                   ),
                 ),
                 const SizedBox(height: 10),
-                _buildParentReplyStatusRow(context, dateStr, statusData),
+                _buildParentReplyStatusRow(context, dateStr, statusData, withButton: replyButton),
               ] else ...[
                 // ABSENT CARD
                 tonePanel(
@@ -3201,7 +3210,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                   ),
                 ),
                 const SizedBox(height: 10),
-                _buildParentReplyStatusRow(context, dateStr, statusData),
+                _buildParentReplyStatusRow(context, dateStr, statusData, withButton: replyButton),
               ],
             ],
           );
@@ -4207,41 +4216,70 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
     // A reply: only for today's entry and only once (user, 2026-12-08).
     final replyRefusal = replied ? ReplyRefusal.alreadySent : _replyRefusal(dateStr);
     final replyDay = canAct && (att == 'present' || att == 'absent');
-    final actions = <Widget>[
+    // One tile per action, each with its own colour and a line saying what it does (user,
+    // 2026-12-18: Reply showed twice and Leave looked like Reply). Same dialogs as before.
+    final leaveAsked = att == 'leave_requested' ||
+        (log['leaveStatus']?.toString().toLowerCase() == 'pending' && log['isParentRequested'] == true);
+    final actions = <GuardianAction>[
       if (replyDay && replyRefusal == null)
-        FilledButton.icon(
-          style: FilledButton.styleFrom(backgroundColor: c.brand, foregroundColor: c.onBrand),
-          onPressed: () => _showSendReplyDialog(context, dateStr),
-          icon: const Icon(Icons.reply_rounded, size: 18),
-          label: Text(urdu ? 'استاد کو جواب دیں' : 'Reply to teacher', style: TextStyle(fontFamily: urdu ? 'Noori' : null)),
+        GuardianAction(
+          icon: Icons.chat_rounded,
+          tone: c.brand,
+          title: urdu ? 'استاد کو جواب دیں' : 'Reply to the teacher',
+          subtitle: urdu
+              ? 'استاد نے آج کا پیغام بھیجا ہے، اسے پڑھ کر جواب دیں۔'
+              : 'The teacher sent today\'s message. Read it and answer.',
+          onTap: () => _showSendReplyDialog(context, dateStr),
         ),
       if (replyDay && replyRefusal == ReplyRefusal.alreadySent && isToday)
-        FilledButton.icon(
-          onPressed: null,
-          icon: const Icon(Icons.check_rounded, size: 18),
-          label: Text(GuardianActionRules.replySentLabel(urdu: urdu), style: TextStyle(fontFamily: urdu ? 'Noori' : null)),
+        GuardianAction(
+          icon: Icons.chat_rounded,
+          tone: c.success,
+          state: GuardianActionState.done,
+          title: GuardianActionRules.replySentLabel(urdu: urdu),
+          subtitle: urdu ? 'استاد کو آپ کا جواب مل گیا ہے۔' : 'The teacher has your answer for today.',
         ),
       if (replyDay && replyRefusal == ReplyRefusal.notToday && !isFuture)
-        Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: _sameDayOnlyNote(context)),
-      if (canAct && att != 'present' && att != 'leave' && att != 'leave_requested' && !isHoliday && !isSunday)
-        OutlinedButton.icon(
-          style: OutlinedButton.styleFrom(foregroundColor: c.brand, side: BorderSide(color: c.brand.withValues(alpha: 0.5))),
-          onPressed: () {
+        GuardianAction(
+          icon: Icons.lock_clock_rounded,
+          tone: c.textMuted,
+          state: GuardianActionState.info,
+          title: urdu ? 'جواب کا وقت گزر گیا' : 'Reply time is over',
+          subtitle: GuardianActionRules.sameDayOnlyNote(urdu: urdu),
+        ),
+      if (canAct && leaveAsked)
+        GuardianAction(
+          icon: Icons.event_busy_rounded,
+          tone: c.warning,
+          state: GuardianActionState.waiting,
+          title: urdu ? 'رخصت کی درخواست بھیج دی گئی' : 'Leave asked for',
+          subtitle: urdu
+              ? '${DateFormat('d MMM').format(_selectedDate)} · استاد کے فیصلے کا انتظار ہے۔'
+              : '${DateFormat('EEE d MMM').format(_selectedDate)} · waiting for the teacher.',
+        )
+      else if (canAct && att != 'present' && att != 'leave' && !isHoliday && !isSunday)
+        GuardianAction(
+          icon: Icons.event_busy_rounded,
+          tone: c.warning,
+          title: urdu ? 'رخصت کی درخواست' : 'Ask for leave',
+          subtitle: urdu
+              ? 'بچہ مدرسہ نہیں آئے گا؟ استاد کو وجہ بتائیں۔'
+              : 'Your child will not come? Tell the teacher why.',
+          onTap: () {
             final now = DateTime.now();
             final today = DateTime(now.year, now.month, now.day);
             final target = _selectedDate.isBefore(today) ? today : _selectedDate;
             _showLeaveReasonDialog(context, widget.branchId, DateFormat('yyyy-MM-dd').format(target), widget.studentId);
           },
-          icon: const Icon(Icons.event_busy_rounded, size: 18),
-          label: Text(urdu ? 'رخصت کی درخواست' : 'Request leave', style: TextStyle(fontFamily: urdu ? 'Noori' : null)),
         ),
       // Only on the PTM day itself: the claim is always saved under today's date.
       if (canAct && isToday && isPtmDay && log['ptm'] == null && log['ptmRequestStatus'] == null)
-        OutlinedButton.icon(
-          style: OutlinedButton.styleFrom(foregroundColor: c.info, side: BorderSide(color: c.info.withValues(alpha: 0.5))),
-          onPressed: () => _claimPtmJoin(context),
-          icon: const Icon(Icons.people_rounded, size: 18),
-          label: Text(urdu ? 'پی ٹی ایم میں شرکت کی' : 'I attended the PTM', style: TextStyle(fontFamily: urdu ? 'Noori' : null)),
+        GuardianAction(
+          icon: Icons.people_rounded,
+          tone: c.info,
+          title: urdu ? 'میں پی ٹی ایم میں شریک ہوا' : 'I attended the PTM',
+          subtitle: urdu ? 'آج والدین اور اساتذہ کی میٹنگ ہے۔' : 'Today is the parent-teacher meeting.',
+          onTap: () => _claimPtmJoin(context),
         ),
     ];
 
@@ -4309,8 +4347,8 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
           ),
         ],
         if (actions.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          Wrap(spacing: 8, runSpacing: 8, children: actions),
+          const SizedBox(height: 14),
+          GuardianActionTiles(actions: actions, urdu: urdu),
         ],
       ]),
     );
@@ -4501,7 +4539,9 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
       isFuture: selectedZero.isAfter(nowZero),
       isPtmDay: isPtmForSelectedDate,
     );
-    final details = _buildDailyDetailsCard(allLogs, holidaysData, config);
+    // Home already has the Reply tile on the Today card: the day details show the status only
+    // (user, 2026-12-18: the reply button showed twice).
+    final details = _buildDailyDetailsCard(allLogs, holidaysData, config, replyButton: false);
     final fees = (config.enableFees && !isNazraStudent) ? clickableFeeSummary : null;
     const gap = SizedBox(height: 12);
 
