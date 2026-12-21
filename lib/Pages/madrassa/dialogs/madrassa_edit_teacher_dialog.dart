@@ -25,6 +25,7 @@ import '../../../services/finance_local_storage.dart';
 import '../../../services/teacher_employee_link.dart';
 import '../../../services/sync_service.dart';
 import '../../../widgets/gmwf_dialog.dart';
+import '../../../widgets/employee_link_picker.dart';
 import '../../../widgets/gmwf_select.dart';
 import '../madrassa_strings.dart';
 import '../utils/madrassa_local_storage.dart';
@@ -563,7 +564,7 @@ class _MadrassaEditTeacherDialogState extends State<MadrassaEditTeacherDialog> {
   }
 
   Widget _employeeLinkTile(GComfortColors c) {
-    final emp = _linkedEmpId == null ? null : FinanceLocalStorage.getEmployee(_linkedEmpId!);
+    final emp = _linkedEmpId == null ? null : StaffAttendanceLink.employeeOrNull(_linkedEmpId!);
     final name = emp == null ? '' : (emp['name'] ?? '').toString();
     final dept = emp == null ? '' : (emp['department'] ?? emp['designation'] ?? '').toString();
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -614,69 +615,7 @@ class _MadrassaEditTeacherDialogState extends State<MadrassaEditTeacherDialog> {
       'phone': _phoneCtrl.text.trim(),
     };
     final all = FinanceLocalStorage.getEmployees(_isHq ? 'all' : _branchId);
-    final list = TeacherEmployeeLink.candidates(teacher, all);
-    final picked = await showDialog<String>(
-      context: context,
-      builder: (ctx) {
-        final c = ctx.comfort;
-        var query = '';
-        return StatefulBuilder(builder: (ctx, setS) {
-          final q = query.toLowerCase();
-          final shown = q.isEmpty
-              ? list
-              : list.where((e) => '${e['name']} ${e['cnic']} ${e['phone']}'.toLowerCase().contains(q)).toList();
-          return GmwfDialog(
-            icon: GIcons.profile,
-            title: _t('Link to an employee', 'ملازم سے منسلک کریں'),
-            subtitle: _t('Same CNIC or phone are listed first.', 'ایک جیسا شناختی کارڈ یا فون پہلے۔'),
-            body: SizedBox(
-              width: 460,
-              height: 380,
-              child: Column(children: [
-                TextField(
-                  autofocus: true,
-                  decoration: InputDecoration(
-                    isDense: true,
-                    prefixIcon: Icon(GIcons.search, size: 18, color: c.textMuted),
-                    hintText: _t('Search name, CNIC or phone', 'نام، شناختی کارڈ یا فون'),
-                  ),
-                  onChanged: (v) => setS(() => query = v.trim()),
-                ),
-                const SizedBox(height: Gsp.sp2),
-                Expanded(
-                  child: shown.isEmpty
-                      ? Center(child: Text(_t('No employee found', 'کوئی ملازم نہیں ملا'), style: GText.body2(c.textMuted)))
-                      : ListView.builder(
-                          itemCount: shown.length,
-                          itemBuilder: (_, i) {
-                            final e = shown[i];
-                            final id = (e['id'] ?? e['localId'] ?? '').toString();
-                            final strong = TeacherEmployeeLink.isStrongMatch(teacher, e);
-                            return ListTile(
-                              dense: true,
-                              leading: Icon(strong ? GIcons.checkCircle : GIcons.profile,
-                                  size: 18, color: strong ? c.success : c.textMuted),
-                              title: Text((e['name'] ?? '').toString(), style: GText.body2Bold(c.textPrimary)),
-                              subtitle: Text(
-                                [
-                                  BranchDirectory.nameOf((e['branchId'] ?? '').toString()),
-                                  (e['department'] ?? e['designation'] ?? '').toString(),
-                                  (e['cnic'] ?? '').toString(),
-                                  if (strong) _t('Same CNIC / phone', 'ایک جیسا'),
-                                ].where((s) => s.trim().isNotEmpty).join(' · '),
-                                style: GText.caption(c.textMuted),
-                              ),
-                              onTap: id.isEmpty ? null : () => Navigator.pop(ctx, id),
-                            );
-                          },
-                        ),
-                ),
-              ]),
-            ),
-          );
-        });
-      },
-    );
+    final picked = await pickLinkedEmployee(context, person: teacher, employees: all, urdu: context.isUrdu);
     if (picked != null && mounted) setState(() => _linkedEmpId = picked);
   }
 

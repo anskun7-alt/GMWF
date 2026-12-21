@@ -285,6 +285,12 @@ class _TeacherPanel extends StatelessWidget {
         _StatusChip(t.status),
         SchoolUploadChip(SchoolCollection.teachers, branchId, t.id, dense: false),
         if (t.isHomeroom) AppChip(label: 'Homeroom ${t.homeroomGrade}-${t.homeroomSection.isEmpty ? 'A' : t.homeroomSection}', state: AppChipState.info, icon: GIcons.classroom),
+        // Linked by hand in Edit (Employee record): attendance is shared with Office.
+        AppChip(
+          label: t.linkedEmployeeId.isEmpty ? 'Not linked to Office' : 'Linked to Office',
+          state: t.linkedEmployeeId.isEmpty ? AppChipState.neutral : AppChipState.active,
+          icon: t.linkedEmployeeId.isEmpty ? GIcons.info : GIcons.checkCircle,
+        ),
       ],
       actions: [
         if (canEdit) FilledButton.icon(onPressed: () => onEdit(t), icon: const Icon(GIcons.edit, size: 16), label: const Text('Edit')),

@@ -2,7 +2,9 @@
 
 class SchoolTeacher {
   final String id;
-  final String employeeId;
+  final String employeeId; // the School's own staff number (EMP-101), NOT the HR link
+  /// HR employee (Office) this teacher is linked to by hand, or ''. Attendance is shared.
+  final String linkedEmployeeId;
   final String name;
   final String email;
   final String phone;
@@ -31,6 +33,7 @@ class SchoolTeacher {
   SchoolTeacher({
     required this.id,
     required this.employeeId,
+    this.linkedEmployeeId = '',
     required this.name,
     this.email = '',
     required this.phone,
@@ -76,6 +79,7 @@ class SchoolTeacher {
     return SchoolTeacher(
       id: id,
       employeeId: map['employeeId']?.toString() ?? '',
+      linkedEmployeeId: map['linkedEmployeeId']?.toString() ?? '',
       name: map['name']?.toString() ?? 'Unknown',
       email: map['email']?.toString() ?? '',
       phone: map['phone']?.toString() ?? '',
@@ -106,6 +110,7 @@ class SchoolTeacher {
   Map<String, dynamic> toMap() {
     return {
       'employeeId': employeeId,
+      'linkedEmployeeId': linkedEmployeeId,
       'name': name,
       'email': email,
       'phone': phone,
@@ -135,6 +140,7 @@ class SchoolTeacher {
 
   SchoolTeacher copyWith({
     String? employeeId,
+    String? linkedEmployeeId,
     String? name,
     String? email,
     String? phone,
@@ -161,6 +167,7 @@ class SchoolTeacher {
     return SchoolTeacher(
       id: id,
       employeeId: employeeId ?? this.employeeId,
+      linkedEmployeeId: linkedEmployeeId ?? this.linkedEmployeeId,
       name: name ?? this.name,
       email: email ?? this.email,
       phone: phone ?? this.phone,

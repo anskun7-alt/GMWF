@@ -14,12 +14,12 @@
 // Rules: an automatic "present" (never really marked) is never copied; a day where
 // the machine has a punch is never turned into "absent"; a mark made by hand in
 // Office (not from Madrassa) is left alone; a closed month is skipped.
+// Since 2026-12-21 the shared rules (also used by School faculty) live in
+// staff_attendance_link.dart, and Office's day wins on screen when it was marked by hand.
 
-import 'package:hive/hive.dart';
+import 'staff_attendance_link.dart';
 
-import 'package:gmwf/utils/quiet_log.dart';
-import 'finance_local_storage.dart';
-import 'local_storage_service.dart';
+export 'staff_attendance_link.dart' show ShownDay, StaffAttendanceLink;
 
 class TeacherEmployeeLink {
   TeacherEmployeeLink._();
@@ -72,51 +72,29 @@ class TeacherEmployeeLink {
     return phone.length >= 10 && ep.length >= 10 && ep.endsWith(phone.substring(phone.length - 10));
   }
 
-  static Map<String, dynamic>? _employeeDay(String employeeId, String dateKey) {
-    if (!Hive.isBoxOpen(LocalStorageService.attendanceBox)) return null;
-    final raw = Hive.box(LocalStorageService.attendanceBox).get('${employeeId}_$dateKey');
-    return raw is Map ? Map<String, dynamic>.from(raw) : null;
-  }
-
-  static bool _hasPunch(Map day) {
-    for (final k in const ['checkInTime', 'arrivalTime', 'lastPunchTime']) {
-      final v = (day[k] ?? '').toString().trim();
-      if (v.isNotEmpty && v != 'null') return true;
-    }
-    final p = day['punches'];
-    return p is List && p.isNotEmpty;
-  }
-
   /// The madrassa status (present / late / absent / leave) the employee's day shows,
   /// or null when that day has nothing usable.
   static String? employeeStatus(Map teacher, String dateKey) {
     final id = employeeIdOf(teacher);
     if (id == null) return null;
-    final day = _employeeDay(id, dateKey);
-    if (day == null) return null;
-    final s = (day['status'] ?? '').toString().toLowerCase().trim();
-    if (s == 'present' || s == 'late' || s == 'absent' || s == 'leave') return s;
-    if (s.contains('leave')) return 'leave';
-    if (s.isEmpty && _hasPunch(day)) return 'present';
-    return null;
+    return StaffAttendanceLink.dayStatus(StaffAttendanceLink.employeeDay(id, dateKey));
+  }
+
+  /// What the teachers screen shows for one teacher (Office is the main record, see
+  /// [StaffAttendanceLink.shown]). [entry] = the stored madrassa mark, or null.
+  static ShownDay shownFor(Map teacher, Map? entry, String dateKey) {
+    final id = employeeIdOf(teacher);
+    final day = id == null ? null : StaffAttendanceLink.employeeDay(id, dateKey);
+    return StaffAttendanceLink.shown(
+      own: entry?['status']?.toString(),
+      ownIsCopy: entry != null && (entry['autoPresent'] == true || entry['fromEmployee'] == true),
+      day: day,
+    );
   }
 
   /// What [mirror] would do for one teacher's mark, as a plain reason, or null to write.
-  /// Pure; the screen and the test use it.
-  static String? skipReason({required Map entry, Map? employeeDay}) {
-    if (entry['autoPresent'] == true) return 'never marked';
-    if (entry['fromEmployee'] == true) return 'taken from Office';
-    final status = (entry['status'] ?? '').toString().toLowerCase();
-    if (!const {'present', 'late', 'absent', 'leave'}.contains(status)) return 'unknown status';
-    if (employeeDay == null) return null;
-    if (status == 'absent' && _hasPunch(employeeDay)) return 'the machine has a punch that day';
-    final byOffice = employeeDay['manualOverride'] == true && employeeDay['source'] != 'madrassa';
-    if (byOffice) return 'marked by hand in Office';
-    final same = (employeeDay['status'] ?? '').toString().toLowerCase() == status &&
-        (employeeDay['note'] ?? '').toString() == (entry['leaveReason'] ?? '').toString();
-    if (same && employeeDay['source'] == 'madrassa') return 'already the same';
-    return null;
-  }
+  static String? skipReason({required Map entry, Map? employeeDay}) =>
+      StaffAttendanceLink.skipReason(entry: entry, employeeDay: employeeDay, source: 'madrassa');
 
   /// Writes each real madrassa mark of [dateKey] to the linked employee's day.
   /// Returns how many employee days were written. Never throws.
@@ -128,37 +106,20 @@ class TeacherEmployeeLink {
   }) async {
     var written = 0;
     for (final t in teachers) {
-      try {
-        final empId = employeeIdOf(t);
-        if (empId == null) continue;
-        final id = (t['id'] ?? t['uid'] ?? t['username']).toString();
-        final entry = entries[id];
-        if (entry is! Map) continue;
-        final day = _employeeDay(empId, dateKey);
-        if (skipReason(entry: entry, employeeDay: day) != null) continue;
-        final emp = FinanceLocalStorage.getEmployee(empId);
-        if (emp == null) continue;
-        final status = entry['status'].toString().toLowerCase();
-        final reason = (entry['leaveReason'] ?? '').toString().trim();
-        await FinanceLocalStorage.saveAttendanceRecord(
-          branchId: (emp['branchId'] ?? t['branchId'] ?? '').toString(),
-          performedBy: editorName,
-          data: {
-            'employeeId': empId,
-            'date': dateKey,
-            'status': status,
-            if (status == 'leave') 'leaveType': 'casual',
-            'note': status == 'leave' ? reason : 'Marked in Madrassa',
-            'source': 'madrassa',
-            // Late / present come from the madrassa mark, not from a punch time.
-            'manualOverride': true,
-          },
-        );
-        written++;
-      } catch (e, st) {
-        // A closed month or a missing employee record: the madrassa mark stays saved.
-        logQuiet(e, st, 'teacher_employee_link#mirror');
-      }
+      final empId = employeeIdOf(t);
+      if (empId == null) continue;
+      final id = (t['id'] ?? t['uid'] ?? t['username']).toString();
+      final entry = entries[id];
+      if (entry is! Map) continue;
+      final ok = await StaffAttendanceLink.writeToEmployee(
+        employeeId: empId,
+        dateKey: dateKey,
+        entry: entry,
+        source: 'madrassa',
+        editorName: editorName,
+        fallbackBranch: (t['branchId'] ?? '').toString(),
+      );
+      if (ok) written++;
     }
     return written;
   }

@@ -12,7 +12,10 @@ import 'package:gmwf/widgets/gmwf_dialog.dart';
 import 'package:gmwf/widgets/gmwf_select.dart';
 import '../../../widgets/media_upload_tile.dart';
 import '../constants/school_constants.dart';
+import '../core/school_faculty_link.dart';
 import '../models/school_teacher.dart';
+import 'package:gmwf/services/finance_local_storage.dart';
+import 'package:gmwf/widgets/employee_link_picker.dart';
 import '../utils/school_local_storage.dart';
 
 class SchoolTeacherDialog extends StatefulWidget {
@@ -62,10 +65,20 @@ class _SchoolTeacherDialogState extends State<SchoolTeacherDialog> {
 
   List<String> _selectedGrades = [];
 
+  /// HR employee linked by hand (Office attendance is shared), or null.
+  String? _linkedEmpId;
+  String? _linkedEmpAtOpen;
+
   @override
   void initState() {
     super.initState();
     final t = widget.teacherToEdit;
+    // The Office boxes, so a linked employee's name shows (the picker opens them too).
+    if ((t?.linkedEmployeeId ?? '').isNotEmpty) {
+      StaffAttendanceLink.ensureOpen().then((_) {
+        if (mounted) setState(() {});
+      });
+    }
     _employeeIdCtrl = TextEditingController(text: t?.employeeId ?? '');
     _nameCtrl = TextEditingController(text: t?.name ?? '');
     _emailCtrl = TextEditingController(text: t?.email ?? '');
@@ -79,6 +92,8 @@ class _SchoolTeacherDialogState extends State<SchoolTeacherDialog> {
 
     if (t != null) {
       _selectedGrades = List.from(t.assignedGrades);
+      _linkedEmpId = t.linkedEmployeeId.isEmpty ? null : t.linkedEmployeeId;
+      _linkedEmpAtOpen = _linkedEmpId;
       _selectedDepartment = _departments.contains(t.department) ? t.department : _departments.first;
       _status = t.status;
       _photoUrl = t.photoUrl;
@@ -183,6 +198,12 @@ class _SchoolTeacherDialogState extends State<SchoolTeacherDialog> {
         'degreesUrl': _degreesUrl ?? '',
         'additionalDocuments': _additionalDocuments,
         'branchId': widget.branchId,
+        // Written only when changed here (an empty value unlinks).
+        if (_linkedEmpId != _linkedEmpAtOpen) ...{
+          'linkedEmployeeId': _linkedEmpId ?? '',
+          'linkedEmployeeAt': DateTime.now().toIso8601String(),
+          'linkedEmployeeBy': widget.editorName,
+        },
       };
 
       await SchoolLocalStorage.saveTeacher(
@@ -205,6 +226,64 @@ class _SchoolTeacherDialogState extends State<SchoolTeacherDialog> {
         AppFeedback.error(context, 'Could not save teacher: $e');
       }
     }
+  }
+
+  /// "Employee record (Office)": link / change / unlink by hand. Never automatic.
+  Widget _employeeLinkTile(GComfortColors c) {
+    final emp = _linkedEmpId == null ? null : StaffAttendanceLink.employeeOrNull(_linkedEmpId!);
+    final name = emp == null ? '' : (emp['name'] ?? '').toString();
+    final dept = emp == null ? '' : (emp['department'] ?? emp['designation'] ?? '').toString();
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text('EMPLOYEE RECORD (OFFICE)', style: GText.overline(c.textMuted)),
+      const SizedBox(height: Gsp.sp2),
+      Container(
+        padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp3, Gsp.sp2, Gsp.sp1, Gsp.sp2),
+        decoration: BoxDecoration(color: c.surfaceSunken, borderRadius: Gr.input),
+        child: Row(children: [
+          Icon(_linkedEmpId == null ? GIcons.info : GIcons.checkCircle,
+              size: 16, color: _linkedEmpId == null ? c.warning : c.success),
+          const SizedBox(width: Gsp.sp2),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(
+                _linkedEmpId == null
+                    ? 'Not linked to an employee'
+                    : (name.isEmpty ? 'Linked (employee not on this PC)' : name),
+                style: GText.body2Bold(c.textPrimary),
+              ),
+              Text(
+                _linkedEmpId == null
+                    ? 'Link to share attendance with Office (Employees).'
+                    : 'Staff attendance and Office attendance are one${dept.isEmpty ? '' : ' · $dept'}.',
+                style: GText.caption(c.textMuted),
+              ),
+            ]),
+          ),
+          if (_linkedEmpId != null)
+            TextButton(onPressed: () => setState(() => _linkedEmpId = null), child: const Text('Unlink')),
+          TextButton(onPressed: _pickEmployee, child: Text(_linkedEmpId == null ? 'Link' : 'Change')),
+        ]),
+      ),
+    ]);
+  }
+
+  Future<void> _pickEmployee() async {
+    await StaffAttendanceLink.ensureOpen();
+    if (!mounted) return;
+    final person = {'name': _nameCtrl.text.trim(), 'cnic': _cnicCtrl.text.trim(), 'phone': _phoneCtrl.text.trim()};
+    final selfId = widget.teacherToEdit?.id ?? '';
+    final elsewhere = <String, String>{
+      for (final t in SchoolLocalStorage.getAllTeachersCached(widget.branchId))
+        if ((t['id'] ?? '').toString() != selfId && SchoolFacultyLink.employeeIdOf(t) != null)
+          SchoolFacultyLink.employeeIdOf(t)!: (t['name'] ?? '').toString(),
+    };
+    final picked = await pickLinkedEmployee(
+      context,
+      person: person,
+      employees: FinanceLocalStorage.getEmployees(widget.branchId),
+      linkedElsewhere: elsewhere,
+    );
+    if (picked != null && mounted) setState(() => _linkedEmpId = picked);
   }
 
   @override
@@ -311,6 +390,8 @@ class _SchoolTeacherDialogState extends State<SchoolTeacherDialog> {
             const SizedBox(height: Gsp.sp4),
 
             // Role & Classes
+            _employeeLinkTile(c),
+            const SizedBox(height: Gsp.sp4),
             Text('ROLE & ASSIGNMENTS', style: GText.overline(c.textMuted)),
             const SizedBox(height: Gsp.sp2),
             Row(

@@ -2413,6 +2413,13 @@ class FinanceLocalStorage {
     if (data.containsKey('manualOverride')) {
       merged['manualOverride'] = data['manualOverride'];
     }
+    // A save from Office itself carries no source. When the day was last written from a
+    // madrassa / School teacher screen, Office is now the last writer: mark it so the
+    // teacher screens follow Office and never write over it (StaffAttendanceLink).
+    if (!data.containsKey('source')) {
+      final prev = (merged['source'] ?? '').toString().toLowerCase();
+      if (prev == 'madrassa' || prev == 'school') merged['source'] = 'office';
+    }
     // Automatic on-time / late detection from first punch vs shiftStartTime + graceMinutes
     if (merged['manualOverride'] != true) {
       final firstPunch = (merged['checkInTime'] ?? merged['arrivalTime'])?.toString();

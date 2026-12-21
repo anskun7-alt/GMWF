@@ -15,7 +15,9 @@ import 'package:gmwf_ui/gmwf_ui.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:intl/intl.dart' show DateFormat;
 
+import '../../../services/local_storage_service.dart';
 import '../../../utils/debounced_box_listenable.dart';
+import '../core/school_faculty_link.dart';
 import '../core/school_store.dart';
 import '../daily/daily_rules.dart';
 import '../daily/school_daily_service.dart';
@@ -46,7 +48,8 @@ class SchoolTeacherAttendanceView extends StatefulWidget {
 const _statuses = [('present', 'P', 'Present'), ('absent', 'A', 'Absent'), ('leave', 'L', 'Leave')];
 
 class _SchoolTeacherAttendanceViewState extends State<SchoolTeacherAttendanceView> {
-  late final Future<void> _ready = SchoolLocalStorage.ensureBoxesOpen();
+  // Linked teachers read their Office day too (employees + attendance boxes).
+  late final Future<void> _ready = Future.wait([SchoolLocalStorage.ensureBoxesOpen(), StaffAttendanceLink.ensureOpen()]);
   DateTime _date = DateTime.now();
   String _department = 'All';
   final Map<String, Map<String, dynamic>> _changes = {};
@@ -90,6 +93,18 @@ class _SchoolTeacherAttendanceViewState extends State<SchoolTeacherAttendanceVie
         for (final e in _changes.entries) e.key: {...e.value, 'updatedAt': stamp, 'updatedBy': widget.editorName},
       };
       await SchoolLocalStorage.saveTeacherDailyLog(branchId: widget.branchId, dateKey: _key, logEntries: merged, editorName: widget.editorName);
+      // The same marks go to each linked employee's day in Office (never over an Office
+      // hand mark, a punch or a closed month). Runs behind; the School save is done.
+      final changed = {
+        for (final id in _changes.keys)
+          if (merged[id] is Map) id: Map<String, dynamic>.from(merged[id] as Map),
+      };
+      SchoolFacultyLink.mirror(
+        teachers: SchoolLocalStorage.getAllTeachersCached(widget.branchId),
+        changes: changed,
+        dateKey: _key,
+        editorName: widget.editorName,
+      ).ignore();
       if (!mounted) return;
       final n = _changes.length;
       setState(_changes.clear);
@@ -107,7 +122,7 @@ class _SchoolTeacherAttendanceViewState extends State<SchoolTeacherAttendanceVie
       future: _ready,
       builder: (context, snap) {
         if (snap.connectionState != ConnectionState.done) return const GmwfLoading(message: 'Loading staff attendance…');
-        final boxes = [SchoolCollection.teacherAttendance.box, SchoolCollection.teachers.box]
+        final boxes = [SchoolCollection.teacherAttendance.box, SchoolCollection.teachers.box, LocalStorageService.attendanceBox]
             .toSet()
             .where(Hive.isBoxOpen)
             .map((b) => DebouncedBoxListenable.shared(Hive.box(b)))
@@ -132,7 +147,23 @@ class _SchoolTeacherAttendanceViewState extends State<SchoolTeacherAttendanceVie
 
     final block = SchoolDailyRules.editBlock(date: _date, now: DateTime.now(), cal: cal, isPrincipal: _isPrincipal);
     final readOnly = !_canEdit || block != null;
-    String statusOf(SchoolTeacher t) => (_entry(t.id, saved)['status'] ?? '').toString().toLowerCase();
+    // Office is the main record for linked teachers (SchoolFacultyLink): an unsaved change
+    // here shows as typed; otherwise Office's day fills a blank, wins when Office marked
+    // it by hand, and a machine punch is never shown as absent.
+    final shownDays = <String, ShownDay>{
+      for (final t in teachers)
+        if (t.linkedEmployeeId.isNotEmpty && !_changes.containsKey(t.id))
+          t.id: SchoolFacultyLink.shownFor(
+              {'linkedEmployeeId': t.linkedEmployeeId}, saved[t.id] is Map ? saved[t.id] as Map : null, _key),
+    };
+    String statusOf(SchoolTeacher t) =>
+        (shownDays[t.id]?.status ?? _entry(t.id, saved)['status'] ?? '').toString().toLowerCase();
+    String officeNote(SchoolTeacher t) {
+      final s = shownDays[t.id];
+      // A punch time already shows in Check-in.
+      if (s == null || s.note.startsWith('Punch ')) return '';
+      return s.note;
+    }
     final present = visible.where((t) => statusOf(t) == 'present').length;
     final absent = visible.where((t) => statusOf(t) == 'absent').length;
     final leave = visible.where((t) => statusOf(t) == 'leave').length;
@@ -190,16 +221,18 @@ class _SchoolTeacherAttendanceViewState extends State<SchoolTeacherAttendanceVie
       empty: const GmwfEmptyState(illustration: GEmptyIllustrationKind.education, title: 'No teachers', message: 'Add teachers in the Teachers page first.'),
       columns: [
         SchoolErpColumn(label: 'Emp. ID', width: 96, sortValue: (t) => t.employeeId, cell: (t) => SchoolErpCell.mono(context, t.employeeId)),
-        SchoolErpColumn(label: 'Teacher', flex: 4, sortValue: (t) => t.name.toLowerCase(), cell: (t) => SchoolErpCell.primary(context, t.name, sub: t.designation)),
+        SchoolErpColumn(label: 'Teacher', flex: 4, sortValue: (t) => t.name.toLowerCase(), cell: (t) => SchoolErpCell.primary(context, t.name,
+                sub: [t.designation, if (officeNote(t).isNotEmpty) officeNote(t)].where((s) => s.isNotEmpty).join(' · '))),
         SchoolErpColumn(label: 'Department', flex: 3, hideBelow: 900, cell: (t) => SchoolErpCell.text(context, t.department)),
         SchoolErpColumn(
           label: 'Check-in',
           width: 110,
           cell: (t) {
             final e = _entry(t.id, saved);
-            final time = (e['time'] ?? e['checkIn'] ?? '').toString();
+            final punch = shownDays[t.id]?.punch ?? '';
+            final time = punch.isNotEmpty ? punch : (e['time'] ?? e['checkIn'] ?? '').toString();
             return Row(mainAxisSize: MainAxisSize.min, children: [
-              if ((e['source'] ?? '').toString().isNotEmpty) ...[Icon(GIcons.fingerprint, size: 14, color: c.textMuted), const SizedBox(width: 4)],
+              if (punch.isNotEmpty || (e['source'] ?? '').toString().isNotEmpty) ...[Icon(GIcons.fingerprint, size: 14, color: c.textMuted), const SizedBox(width: 4)],
               SchoolErpCell.mono(context, time),
             ]);
           },

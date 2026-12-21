@@ -73,6 +73,10 @@ class _MadrassaTeachersViewState extends State<MadrassaTeachersView> {
     final dateKey = DateFormat('yyyy-MM-dd').format(_selectedDate);
     unawaited(MadrassaLocalStorage.downloadTeachers(widget.branchId));
     unawaited(MadrassaLocalStorage.downloadTeacherAttendance(widget.branchId, dateKey));
+    // Linked teachers read their Office day (employees + attendance boxes).
+    unawaited(StaffAttendanceLink.ensureOpen().then((_) {
+      if (mounted) setState(() {});
+    }));
   }
 
   @override
@@ -1013,16 +1017,20 @@ class _MadrassaTeachersViewState extends State<MadrassaTeachersView> {
         }).toList();
 
         // Days with no madrassa mark show the linked employee's day (punch / Office mark).
+        // Office is the main record (2026-12-21): a day marked by hand in Office wins over
+        // the madrassa mark, and a day the machine punched is never shown as absent.
         final fromOffice = <String, String>{};
+        final officeNote = <String, String>{};
         for (final t in teachers) {
           final id = (t['id'] ?? t['uid'] ?? t['username']).toString();
-          if (entries[id] != null) continue;
-          final s = TeacherEmployeeLink.employeeStatus(t, dateKey);
-          if (s != null) fromOffice[id] = s;
+          final e = entries[id];
+          final shown = TeacherEmployeeLink.shownFor(t, e is Map ? e : null, dateKey);
+          if (shown.fromOffice && shown.status != null) fromOffice[id] = shown.status!;
+          if (shown.note.isNotEmpty) officeNote[id] = shown.note;
         }
         String statusOf(String id) => (_localAttendanceChanges[id]?['status'] ??
-                entries[id]?['status'] ??
                 fromOffice[id] ??
+                entries[id]?['status'] ??
                 'present')
             .toString()
             .toLowerCase();
@@ -1100,7 +1108,7 @@ class _MadrassaTeachersViewState extends State<MadrassaTeachersView> {
               itemBuilder: (context, i) {
                 final t = displayedTeachers[i];
                 final id = _teacherId(t);
-                return _attendanceRow(context, t, id, statusOf(id), reasonOf(id), i, teachers, phone: true);
+                return _attendanceRow(context, t, id, statusOf(id), reasonOf(id), i, teachers, phone: true, officeNote: officeNote[id]);
               },
             ),
           );
@@ -1121,7 +1129,7 @@ class _MadrassaTeachersViewState extends State<MadrassaTeachersView> {
             row: (context, i) {
               final t = displayedTeachers[i];
               final id = _teacherId(t);
-              return _attendanceRow(context, t, id, statusOf(id), reasonOf(id), i, teachers, phone: false);
+              return _attendanceRow(context, t, id, statusOf(id), reasonOf(id), i, teachers, phone: false, officeNote: officeNote[id]);
             },
           );
         }
@@ -1319,6 +1327,7 @@ class _MadrassaTeachersViewState extends State<MadrassaTeachersView> {
     int index,
     List<Map<String, dynamic>> allTeachers, {
     required bool phone,
+    String? officeNote,
   }) {
     final c = context.comfort;
     final urdu = context.isUrdu;
@@ -1372,7 +1381,7 @@ class _MadrassaTeachersViewState extends State<MadrassaTeachersView> {
     );
 
     if (phone) {
-      final sub = [_specLabel(spec), _shiftLabel(shift), if (phoneNo.isNotEmpty) phoneNo].join(' · ');
+      final sub = [_specLabel(spec), _shiftLabel(shift), if (phoneNo.isNotEmpty) phoneNo, if (officeNote != null && !unsaved) officeNote].join(' · ');
       return Material(
         color: rowColor,
         child: Container(
@@ -1397,7 +1406,7 @@ class _MadrassaTeachersViewState extends State<MadrassaTeachersView> {
       );
     }
 
-    final sub = [if (realName != null) realName, if (phoneNo.isNotEmpty) phoneNo].join(' · ');
+    final sub = [if (realName != null) realName, if (phoneNo.isNotEmpty) phoneNo, if (officeNote != null && !unsaved) officeNote].join(' · ');
     return RepaintBoundary(
       child: Material(
         color: rowColor,
