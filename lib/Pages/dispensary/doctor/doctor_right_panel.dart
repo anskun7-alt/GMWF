@@ -58,7 +58,6 @@ class DoctorRightPanel extends StatefulWidget {
   final Function(Map<String, dynamic>)? onAddMedicine;
   final Future Function()? onSavePrescription;
   final VoidCallback? onEntryCompleted;
-  final VoidCallback? onSkipPatient;
   final String serialId;
   final Function(Map<String, dynamic> repeatData)? onRepeatData;
 
@@ -85,7 +84,6 @@ class DoctorRightPanel extends StatefulWidget {
     this.onAddMedicine,
     this.onSavePrescription,
     this.onEntryCompleted,
-    this.onSkipPatient,
     required this.serialId,
     this.onRepeatData,
     required this.doctorId,

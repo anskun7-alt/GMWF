@@ -61,7 +61,6 @@ class PatientInfo extends StatelessWidget {
   final String? doctorName;
   final String? branchId;
   final ValueChanged<Map<String, dynamic>>? onVitalsUpdated;
-  final VoidCallback? onSkipPatient;
 
   const PatientInfo({
     super.key,
@@ -70,7 +69,6 @@ class PatientInfo extends StatelessWidget {
     this.doctorName,
     this.branchId,
     this.onVitalsUpdated,
-    this.onSkipPatient,
   });
 
   /// Colours of the vital statuses (critical = danger, warning, normal = success).
@@ -1085,43 +1083,6 @@ class PatientInfo extends StatelessWidget {
                     ),
                   ),
                 ),
-
-                // Skip Button
-                if (onSkipPatient != null) ...[
-                  const SizedBox(width: 6),
-                  InkWell(
-                    onTap: onSkipPatient,
-                    borderRadius: BorderRadius.circular(8),
-                    child: Container(
-                      constraints: const BoxConstraints(minHeight: 32),
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: c.warningBg,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: c.warning.withValues(alpha: 0.35),
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.skip_next_rounded,
-                              color: c.warning,
-                              size: 15),
-                          const SizedBox(width: 3),
-                          Text(
-                            'Skip',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
-                              color: c.warning,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
               ],
             ),
 

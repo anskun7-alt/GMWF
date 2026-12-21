@@ -824,133 +824,6 @@ class _DoctorScreenState extends State<DoctorScreen>
     }
   }
 
-  Future<void> _skipPatient() async {
-    if (_selectedPatientData == null || _isSaving || !mounted) return;
-
-    final patient = Map<String, dynamic>.from(_selectedPatientData!);
-    final serial = (patient['serial'] ?? patient['id'])?.toString();
-    if (serial == null || serial.isEmpty) return;
-
-    setState(() => _isSaving = true);
-    try {
-      final nowIso = DateTime.now().toIso8601String();
-      patient['status'] = 'skipped';
-      patient['skippedAt'] = nowIso;
-      patient['skippedBy'] = _username ?? widget.doctorName;
-      patient['updatedAt'] = nowIso;
-
-      // Clear idempotency key so receptionist can issue a new token if patient returns
-      final patientId = (patient['patientId'] ?? '').toString();
-      final dateKey = CampSessionService.getDateKeyFromSerial(serial);
-      if (patientId.isNotEmpty) {
-        final idempotencyKey = '${widget.branchId}_${patientId}_$dateKey';
-        try {
-          if (Hive.isBoxOpen('issued_token_keys')) {
-            await Hive.box('issued_token_keys').delete(idempotencyKey);
-          }
-        } catch (e, st) { logQuiet(e, st, 'doctor_screen#4'); }
-      }
-
-      // 1. Save locally in Hive (< 5ms)
-      await LocalStorageService.saveEntryLocal(widget.branchId, serial, patient);
-
-      // 2. Broadcast via LAN
-      try {
-        RealtimeManager().sendMessage(RealtimeEvents.payload(
-          type: RealtimeEvents.saveEntry,
-          branchId: widget.branchId,
-          data: patient,
-        ));
-      } catch (e) {
-        debugPrint('[DoctorScreen] Skip LAN broadcast failed: $e');
-      }
-
-      // 3. Enqueue to sync queue & background Firestore sync (ONLY when offline / not connected to LAN server)
-      if (!RealtimeManager().isConnected) {
-        try {
-          await LocalStorageService.enqueueSync({
-            'type': 'save_entry',
-            'branchId': widget.branchId,
-            'serial': serial,
-            'dateKey': dateKey,
-            'data': patient,
-          });
-          unawaited(SyncService().triggerUpload());
-        } catch (e, st) { logQuiet(e, st, 'doctor_screen#5'); }
-
-        // Background non-blocking Firestore sync (never freeze UI)
-        final queueType = resolveQueueType(patient['queueType']?.toString() ?? patient['status']?.toString());
-        final campDocKey = CampSessionService.getCampDateDocId(
-          branchId: widget.branchId,
-          dateKey: dateKey,
-          campId: patient['campId']?.toString() ?? patient['dispensaryId']?.toString(),
-          dispensaryTag: patient['dispensaryTag']?.toString(),
-          serial: serial,
-        );
-        unawaited(FirebaseFirestore.instance
-            .collection('branches').doc(widget.branchId)
-            .collection('serials').doc(campDocKey)
-            .collection(queueType)
-            .doc(serial)
-            .set({
-          'status': 'skipped',
-          'skippedAt': nowIso,
-          'skippedBy': _username ?? widget.doctorName,
-          'updatedAt': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true)).timeout(const Duration(seconds: 3)).catchError((e) {
-          debugPrint('[DoctorScreen] Skip Firestore deferred: $e');
-        }));
-      }
-
-      if (mounted) {
-        AppToast.showSnackBar(context, 
-          SnackBar(
-            content: Text('⏩ Patient #$serial skipped'),
-            backgroundColor: context.comfort.warning,
-            duration: const Duration(seconds: 2),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-      }
-
-      // Clear current inputs immediately
-      _complaintController.clear();
-      _diagnosisController.clear();
-      _prescriptions.clear();
-      _labResults.clear();
-      _selectedPatientData = null;
-      _isSaving = false; // Reset so next patient can be selected without being blocked!
-
-      // Auto-select the next waiting patient from today's tokens only. Yesterday's waiting
-      // tokens used to be included and, sorting first by serial, were always opened next.
-      final userDisp = CampSessionService.getActiveCamp(widget.branchId);
-      final todayKey = CampSessionService.resolveShiftAndDateKey(null, widget.branchId).dateKey;
-      final waiting = LocalStorageService.getLocalEntries(
-        widget.branchId,
-        dispensaryId: userDisp,
-        filterByCamp: true,
-      ).where((e) {
-        final st = (e['status'] ?? '').toString().toLowerCase().trim();
-        if (st != 'waiting') return false;
-        return CampSessionService.isTokenOnDate(e, todayKey, widget.branchId) ||
-            CampSessionService.isLateNightCarryOver(e, widget.branchId);
-      }).toList();
-
-      if (waiting.isNotEmpty) {
-        waiting.sort((a, b) {
-          final sA = (a['serial'] ?? '').toString();
-          final sB = (b['serial'] ?? '').toString();
-          return sA.compareTo(sB);
-        });
-        await _selectPatient(waiting.first);
-      } else {
-        if (mounted) setState(() {});
-      }
-    } finally {
-      if (mounted && _isSaving) setState(() => _isSaving = false);
-    }
-  }
-
   void _applyRepeatData(Map<String, dynamic> d) {
     if (!mounted) return;
     final unwrapped = PatientHistoryPanel.unwrapPrescriptionData(d);
@@ -1660,7 +1533,6 @@ class _DoctorScreenState extends State<DoctorScreen>
         _rightPanelKey++;
       }),
       onRepeatData: _applyRepeatData,
-      onSkipPatient: _skipPatient,
     );
   }
 
@@ -1859,7 +1731,6 @@ class _DoctorScreenState extends State<DoctorScreen>
                   doctorId: widget.doctorId,
                   doctorName: _username?.isNotEmpty == true ? _username! : widget.doctorName,
                   branchId: widget.branchId,
-                  onSkipPatient: _skipPatient,
                   onVitalsUpdated: (updatedVitals) {
                     if (mounted && _selectedPatientData != null) {
                       setState(() {
@@ -1930,7 +1801,6 @@ class _DoctorScreenState extends State<DoctorScreen>
                       doctorId: widget.doctorId,
                       doctorName: _username?.isNotEmpty == true ? _username! : widget.doctorName,
                       branchId: widget.branchId,
-                      onSkipPatient: _skipPatient,
                       onVitalsUpdated: (updatedVitals) {
                         if (mounted && _selectedPatientData != null) {
                           setState(() {
