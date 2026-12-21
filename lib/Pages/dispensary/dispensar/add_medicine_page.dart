@@ -174,6 +174,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
   final FocusNode _searchFocusNode = FocusNode();
   bool _showFullList = true; // list visible at once, like Update Stock
   String _selectedTypeFilter = 'All';
+  String _stockFilter = 'all'; // 'all' | 'in_stock' | 'out_of_stock'
 
   // ── Guided Mode State ─────────────────────────────────────────────────────
   _GuidedStep _guidedStep = _GuidedStep.find;
@@ -674,9 +675,10 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
         undatedCount: _undatedBatchCount[k] ?? 0,
       );
     }
+    // Expiry is always required when adding stock (both new batches and restocks).
     return InventoryEntryChecks.newBatchExpiryError(
       expiry,
-      opensNewBatch: !_hasBatchKeys.contains(_itemKey(item)),
+      opensNewBatch: true,
     );
   }
 
@@ -706,7 +708,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
     return null;
   }
 
-  List<Map<String, dynamic>> _searchCatalog({required bool applyTypeFilter, int? limit}) {
+  List<Map<String, dynamic>> _searchCatalog({required bool applyTypeFilter, bool applyStockFilter = true, int? limit}) {
     final query = _searchCtrl.text.trim().toLowerCase();
     final queryNum = int.tryParse(query);
     final normQueryBar = MasterProformaService.parseBarcodeQuery(query); // 001, TAB-001, tab 001
@@ -719,12 +721,19 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
       return false;
     }
 
+    bool matchesStock(Map<String, dynamic> item) {
+      if (!applyStockFilter || _stockFilter == 'all') return true;
+      final hasStock = _currentStockFor(item) > 0;
+      return _stockFilter == 'in_stock' ? hasStock : !hasStock;
+    }
+
     // While names are hidden a typed NAME finds nothing (barcodes still do).
     final hide = _hideNames;
     bool nameHidden(Map<String, dynamic> item) => MedicineNameGate.isHidden(item, hide: hide);
 
     var matches = _catalogItems.where((item) {
       if (!matchesType(item)) return false;
+      if (!matchesStock(item)) return false;
       if (query.isEmpty) return true;
 
       final name = (item['name'] ?? '').toString().toLowerCase();
@@ -761,6 +770,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
     if (matches.isEmpty && query.length >= 3) {
       matches = _catalogItems.where((item) {
         if (!matchesType(item)) return false;
+        if (!matchesStock(item)) return false;
         if (nameHidden(item)) return false;
         final name = (item['name'] ?? '').toString().toLowerCase();
         final formula = (item['formula'] ?? '').toString().toLowerCase();
@@ -1488,6 +1498,11 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
             (expiryOnlyMatches.isEmpty ? skippedEmpty : skippedUnclear).add(name);
             continue;
           }
+        }
+
+        if (qty > 0 && InventoryEntryChecks.newBatchExpiryError(exp, opensNewBatch: true) != null) {
+          skippedNoExpiry.add(name);
+          continue;
         }
 
         if (existingStockData != null) {
@@ -3004,10 +3019,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
                   Expanded(
                     child: Text(
                       key: const ValueKey('guided-expiry-note'),
-                      expiryNote ??
-                          (_hasBatchKeys.contains(_itemKey(item))
-                              ? 'No expiry chosen: this stock joins the batch that is already here.'
-                              : 'Choose the expiry month. A new batch cannot be added without one.'),
+                      expiryNote ?? 'Choose the expiry month. Stock cannot be added without one.',
                       style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: c.warning),
                     ),
                   ),
@@ -3812,7 +3824,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
                     : _newBatchExpiryNote(item, qty, exp) != null
                         ? statusLine(
                             GIcons.warning,
-                            qty > 0 ? 'Choose the expiry month first (new batch).' : _newBatchExpiryNote(item, qty, exp)!,
+                            qty > 0 ? 'Choose the expiry month first.' : _newBatchExpiryNote(item, qty, exp)!,
                             c.danger)
                         : (qty > 0 && exp == null)
                         ? statusLine(
@@ -4086,19 +4098,71 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
     return counts;
   }
 
-  /// Type filter as one row of underlined tabs with counts (scrolls sideways when
-  /// there are more types than room).
+  /// Type filter + stock availability filter (`All`, `In stock`, `Not in stock`).
   Widget _buildTypeFilterPills(GComfortColors c) {
-    // Same pills as Update Stock (type icon + name + count). Picking a type opens the list.
     final counts = _typeCounts();
-    return StockTypePills(
-      types: _availableTypes,
-      selected: _availableTypes.contains(_selectedTypeFilter) ? _selectedTypeFilter : _availableTypes.first,
-      counts: counts,
-      onSelect: (t) => setState(() {
-        _selectedTypeFilter = t;
-        _showFullList = true;
-      }),
+    final stockBase = _searchCatalog(applyTypeFilter: true, applyStockFilter: false);
+    final inStockCount = stockBase.where((it) => _currentStockFor(it) > 0).length;
+    final outOfStockCount = stockBase.length - inStockCount;
+
+    Widget stockPill(String id, String label, int count, IconData icon) {
+      final selected = _stockFilter == id;
+      return InkWell(
+        onTap: () => setState(() {
+          _stockFilter = id;
+          _showFullList = true;
+        }),
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            color: selected ? c.brand : c.surfaceSunken,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: selected ? c.brand : c.border),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 14, color: selected ? c.onBrand : c.textSecondary),
+              const SizedBox(width: 5),
+              Text(
+                '$label ($count)',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: selected ? c.onBrand : c.textPrimary,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            stockPill('all', 'All', stockBase.length, Icons.inventory_2_outlined),
+            stockPill('in_stock', 'In stock', inStockCount, Icons.check_circle_outline_rounded),
+            stockPill('out_of_stock', 'Not in stock', outOfStockCount, Icons.remove_circle_outline_rounded),
+          ],
+        ),
+        const SizedBox(height: 8),
+        StockTypePills(
+          types: _availableTypes,
+          selected: _availableTypes.contains(_selectedTypeFilter) ? _selectedTypeFilter : _availableTypes.first,
+          counts: counts,
+          onSelect: (t) => setState(() {
+            _selectedTypeFilter = t;
+            _showFullList = true;
+          }),
+        ),
+      ],
     );
   }
 

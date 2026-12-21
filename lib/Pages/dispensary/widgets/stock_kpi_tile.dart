@@ -227,7 +227,7 @@ class StockTypePill extends StatelessWidget {
   }
 }
 
-/// The pills in one sideways-scrolling row.
+/// The pills wrapped so every medicine category stays visible in one view.
 class StockTypePills extends StatelessWidget {
   const StockTypePills({super.key, required this.types, required this.selected, required this.onSelect, this.counts});
 
@@ -238,22 +238,18 @@ class StockTypePills extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (var i = 0; i < types.length; i++) ...[
-            if (i > 0) const SizedBox(width: 6),
-            StockTypePill(
-              type: types[i],
-              selected: selected == types[i],
-              count: counts?[types[i]],
-              onTap: () => onSelect(types[i]),
-            ),
-          ],
-        ],
-      ),
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        for (final type in types)
+          StockTypePill(
+            type: type,
+            selected: selected == type,
+            count: counts?[type],
+            onTap: () => onSelect(type),
+          ),
+      ],
     );
   }
 }

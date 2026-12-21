@@ -114,6 +114,28 @@ class IslamicCalendarHelper {
   }
 
   /// Detects if a given Gregorian [DateTime] corresponds to an Islamic Holiday or Special Day.
+  /// The Islamic date under a calendar day (shared calendar's `dayCaption`): the day number;
+  /// on the 1st, the short month name too.
+  static String calendarDayCaption(DateTime date, {bool isUrdu = false}) {
+    final h = fromGregorian(date);
+    if (h.day != 1) return '${h.day}';
+    final name = h.monthName(isUrdu: isUrdu);
+    return isUrdu ? '1 $name' : '1 ${name.length > 5 ? name.substring(0, 5) : name}';
+  }
+
+  /// The Islamic month(s) a Gregorian month covers (shared calendar's `monthCaption`):
+  /// "Jumada II – Rajab 1448".
+  static String calendarMonthCaption(DateTime month, {bool isUrdu = false}) {
+    final a = fromGregorian(DateTime(month.year, month.month, 1));
+    final b = fromGregorian(DateTime(month.year, month.month + 1, 0));
+    final aName = a.monthName(isUrdu: isUrdu);
+    final bName = b.monthName(isUrdu: isUrdu);
+    final suffix = isUrdu ? 'ھ' : ' AH';
+    if (a.month == b.month) return '$aName ${a.year}$suffix';
+    if (a.year == b.year) return '$aName – $bName ${b.year}$suffix';
+    return '$aName ${a.year} – $bName ${b.year}$suffix';
+  }
+
   static IslamicEvent? getIslamicEvent(DateTime date) {
     final hijri = fromGregorian(date);
     return getIslamicEventForHijri(hijri.month, hijri.day);

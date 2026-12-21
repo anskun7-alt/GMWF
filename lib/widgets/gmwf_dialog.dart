@@ -16,7 +16,8 @@
 // Never hand-build a one-off Dialog shell: use these.
 
 import 'package:flutter/material.dart';
-import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast, GToastKind;
+import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast, GToastKind, GBreakpoint;
+import '../design/tokens/breakpoints.dart';
 
 class GmwfDialog extends StatelessWidget {
   const GmwfDialog({
@@ -123,7 +124,9 @@ class GmwfDialog extends StatelessWidget {
     final t = tone ?? c.brand;
     final size = MediaQuery.sizeOf(context);
     final phone = size.width < phoneWidth;
-    final width = phone ? (size.width - 24).clamp(0.0, double.infinity) : maxWidth;
+    final width = phone
+        ? (size.width - 24).clamp(0.0, double.infinity)
+        : GBreakpoint.dialogMaxWidth(context, base: maxWidth);
 
     final titleBlock = Column(
       crossAxisAlignment: CrossAxisAlignment.start,

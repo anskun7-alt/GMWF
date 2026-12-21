@@ -95,6 +95,7 @@ class MadrassaStudentLinks extends StatelessWidget {
     int? year,
     int? month,
     double? monthlyFee,
+    bool showLedger = true,
   }) {
     final urdu = Localizations.localeOf(context).languageCode == 'ur';
     final data = {...studentData, 'id': studentData['id'] ?? studentId};
@@ -114,7 +115,7 @@ class MadrassaStudentLinks extends StatelessWidget {
       itemBuilder: (_) => [
         item('profile', GIcons.profile, urdu ? 'پروفائل' : 'Profile'),
         item('report', GIcons.report, urdu ? 'رپورٹ کارڈ' : 'Report card'),
-        item('ledger', GIcons.receiptLong, urdu ? 'فیس ریکارڈ' : 'Fee ledger'),
+        if (showLedger)         item('ledger', GIcons.receiptLong, urdu ? 'فیس ریکارڈ' : 'Fee ledger'),
       ],
       child: child,
     );

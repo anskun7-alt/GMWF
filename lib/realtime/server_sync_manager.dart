@@ -66,6 +66,7 @@ import '../services/cloud/sync_log.dart';
 import '../services/stock/days_given.dart';
 import '../services/stock_floor.dart';
 import '../services/sync_service.dart';
+import '../pages/madrassa/utils/madrassa_local_storage.dart';
 import 'lan_server.dart';
 import 'realtime_events.dart';
 
@@ -2241,10 +2242,14 @@ class ServerSyncManager {
               .set(logData, SetOptions(merge: true));
         } else if (subType == RealtimeEvents.saveMadrassaStudent || subType == RealtimeEvents.saveMadrassaAdmission) {
           final studentData = cleanData['data'] is Map ? Map<String, dynamic>.from(cleanData['data']) : cleanData;
+          // Status fields only from a status change or an admission (user, 2026-12-18).
+          final cloudData = MadrassaLocalStorage.cloudStudentFields(studentData,
+              statusChange: subType == RealtimeEvents.saveMadrassaAdmission || studentData['statusChange'] == true,
+              photoChange: subType == RealtimeEvents.saveMadrassaAdmission || studentData['photoChange'] == true);
           await _db
               .collection('branches').doc(branchId)
               .collection('madrassa_students').doc(docId)
-              .set(studentData, SetOptions(merge: true));
+              .set(cloudData, SetOptions(merge: true));
         } else if (subType == RealtimeEvents.saveMadrassaFeePayment) {
           final feeData = cleanData['data'] is Map ? Map<String, dynamic>.from(cleanData['data']) : cleanData;
           await _db

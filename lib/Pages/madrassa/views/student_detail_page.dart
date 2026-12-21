@@ -1,7 +1,6 @@
 import 'package:gmwf/widgets/gmwf_loading.dart';
 import 'package:gmwf/widgets/gmwf_dialog.dart';
 import 'package:gmwf/widgets/gmwf_select.dart';
-import 'package:gmwf/utils/quiet_log.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:gmwf/design/components/app_toast.dart';
@@ -259,25 +258,8 @@ class _StudentDetailPageState extends State<StudentDetailPage> {
     try {
       final b64 = await ImageUploadService.pickAndProcessImage(source: source);
       if (b64 == null || b64.isEmpty) return;
-      final student = MadrassaLocalStorage.getStudentCached(_effectiveBranch, studentId) ?? <String, dynamic>{..._data, 'id': studentId};
-      student['photoUrl'] = b64;
-      student['photoBase64'] = b64;
-      student['studentPhotoBase64'] = b64;
-      await MadrassaLocalStorage.cacheStudent(_effectiveBranch, studentId, student);
-      try {
-        RealtimeManager().sendMessage(RealtimeEvents.payload(
-          type: RealtimeEvents.saveMadrassaStudent,
-          data: student,
-          branchId: _effectiveBranch,
-        ));
-      } catch (e, st) { logQuiet(e, st, 'student_detail_page#1'); }
-      await LocalStorageService.enqueueSync({
-        'type': 'save_madrassa_student',
-        'branchId': _effectiveBranch,
-        'studentId': studentId,
-        'data': student,
-      });
-      unawaited(SyncService().triggerUpload());
+      // One shared photo save (dated, kept against older copies, uploaded as a photo change).
+      await MadrassaLocalStorage.saveStudentPhoto(_effectiveBranch, studentId, b64);
       if (mounted) {
         AppToast.showSnackBar(context, SnackBar(content: Text(context.isUrdu ? 'تصویر محفوظ ہو گئی' : 'Photo saved'), backgroundColor: context.comfort.brand));
       }

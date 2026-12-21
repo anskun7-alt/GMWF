@@ -846,12 +846,14 @@ class _PatientFormState extends State<PatientForm> {
       dose = '';
     }
 
-    // A custom line (no stock link) with a strength: only a catalogue item of that SAME
-    // medicine, form and strength, and only when it is the one such item (2026-12-18). The
-    // look-ups below fall back to "any strength" or a loose name match, which turned a custom
-    // "CPM 5 mg" into whichever CPM came first. No sure match = the name is shown instead.
-    if (invId.isEmpty && dose.isNotEmpty) {
-      final strict = MasterProformaService.findSameMedicineStrength(rawName, type, dose);
+    // A custom line (no stock link): only a catalogue item of that SAME medicine, form and
+    // strength, and only when it is the one such item. The look-ups below fall back to "any
+    // strength" or a loose name match, which turned a custom "CPM" (with or without strength)
+    // into whichever CPM came first. No sure match = the name is shown instead.
+    if (invId.isEmpty) {
+      final strict = dose.isNotEmpty
+          ? MasterProformaService.findSameMedicineStrength(rawName, type, dose)
+          : null;
       return strict ?? '---';
     }
 

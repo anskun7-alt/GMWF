@@ -13,12 +13,20 @@ import '../services/hidden_force_uploader.dart';
 class QueueDoctorDialog extends StatefulWidget {
   const QueueDoctorDialog({super.key});
 
-  static Future<void> show(BuildContext context) {
-    return showDialog(
-      context: context,
-      barrierDismissible: true,
-      builder: (_) => const QueueDoctorDialog(),
-    );
+  static bool _isOpen = false;
+
+  static Future<void> show(BuildContext context) async {
+    if (_isOpen) return;
+    _isOpen = true;
+    try {
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: true,
+        builder: (_) => const QueueDoctorDialog(),
+      );
+    } finally {
+      _isOpen = false;
+    }
   }
 
   @override

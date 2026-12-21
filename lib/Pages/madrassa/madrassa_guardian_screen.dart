@@ -25,6 +25,7 @@ import 'widgets/madrassa_erp.dart';
 import 'theme/madrassa_theme_scope.dart';
 import 'madrassa_strings.dart';
 import 'utils/madrassa_local_storage.dart';
+import 'utils/madrassa_overtime_rules.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../../widgets/appearance_dialog.dart';
 import '../../services/firebase_session_guard.dart';
@@ -1428,6 +1429,12 @@ class _FamilySummaryViewState extends State<_FamilySummaryView> {
                 const SizedBox(height: 6),
                 Wrap(spacing: 6, runSpacing: 6, children: [
                   status,
+                  if (att == 'present' && MadrassaOvertimeRules.isOvertime(todayLog))
+                    statusChip(
+                      MadrassaOvertimeRules.isReleased(todayLog) ? Icons.check_circle_rounded : Icons.schedule_rounded,
+                      MadrassaOvertimeRules.shortBadge(todayLog, urdu: urdu),
+                      MadrassaOvertimeRules.isReleased(todayLog) ? c.success : c.danger,
+                    ),
                   if ((att == 'present' || att == 'absent') && !replied)
                     statusChip(Icons.chat_rounded, urdu ? 'استاد کو جواب باقی' : 'Reply to teacher', c.brand),
                 ]),

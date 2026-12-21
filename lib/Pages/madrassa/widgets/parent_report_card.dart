@@ -19,6 +19,7 @@ import '../models/madrassa_hifz_progress.dart';
 import '../widgets/madrassa_common_widgets.dart';
 import '../utils/madrassa_report_helper.dart';
 import '../utils/madrassa_local_storage.dart';
+import '../utils/madrassa_overtime_rules.dart';
 import '../utils/madrassa_cloud_freshness.dart';
 import '../utils/guardian_action_rules.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
@@ -3916,6 +3917,60 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
             ]),
           ),
         ]),
+        // The 30 paras at a glance (user, 2026-12-18: "Quran progress the parent can see"):
+        // filled = finished, outlined = being learnt now. Plus today's Sabak with its para.
+        if (!isNazraStudent) ...[
+          const SizedBox(height: 12),
+          Row(children: [
+            Text(
+              urdu
+                  ? '${math.min(30, currentTotalLines ~/ 288)} / 30 پارے مکمل'
+                  : '${math.min(30, currentTotalLines ~/ 288)} of 30 paras done',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c.textSecondary, fontFamily: urdu ? 'Noori' : null),
+            ),
+            const Spacer(),
+            if ((selectedDateLog['sabakLines'] as num? ?? 0) > 0)
+              Text(
+                () {
+                  final l = (selectedDateLog['sabakLines'] as num).toInt();
+                  final p = int.tryParse(selectedDateLog['sabakPara']?.toString() ?? '') ?? 0;
+                  if (urdu) return p > 0 ? 'آج: پارہ $p، $l لائنیں' : 'آج: $l لائنیں';
+                  return p > 0 ? 'Today: Para $p, $l lines' : 'Today: $l lines';
+                }(),
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c.brand, fontFamily: urdu ? 'Noori' : null),
+              ),
+          ]),
+          const SizedBox(height: 6),
+          LayoutBuilder(builder: (context, box) {
+            const gap = 2.0;
+            final w = (box.maxWidth - gap * 14) / 15;
+            Widget cell(int para) {
+              final done = currentTotalLines >= para * 288;
+              final now = !done && para == currentPara;
+              return Tooltip(
+                message: urdu ? 'پارہ $para' : 'Para $para',
+                child: Container(
+                  width: w,
+                  height: 14,
+                  decoration: BoxDecoration(
+                    color: done ? c.brand : (now ? c.brand.withValues(alpha: 0.25) : c.surfaceSunken),
+                    borderRadius: BorderRadius.circular(3),
+                    border: now ? Border.all(color: c.brand) : null,
+                  ),
+                ),
+              );
+            }
+
+            return Column(children: [
+              for (final rowStart in const [1, 16]) ...[
+                if (rowStart == 16) const SizedBox(height: gap),
+                Row(children: [
+                  for (var p = rowStart; p < rowStart + 15; p++) ...[if (p > rowStart) const SizedBox(width: gap), cell(p)],
+                ]),
+              ],
+            ]);
+          }),
+        ],
         const SizedBox(height: 12),
         Row(children: [
           Expanded(child: MadrassaMetric(icon: Icons.speed_rounded, label: context.t('Weekly Pace'), value: paceValue, note: paceNote)),
@@ -4185,7 +4240,13 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
     final lessonLines = <String>[];
     if (att == 'present') {
       final sabak = (log['sabakLines'] as num?)?.toInt() ?? int.tryParse(log['sabakLines']?.toString() ?? '') ?? 0;
-      if (sabak > 0) lessonLines.add(urdu ? 'سبق: $sabak لائنیں' : 'Sabak: $sabak lines');
+      // The new lesson's para (user, 2026-12-18), when the teacher wrote it.
+      final sabakPara = int.tryParse(log['sabakPara']?.toString() ?? '') ?? 0;
+      if (sabak > 0) {
+        lessonLines.add(sabakPara > 0
+            ? (urdu ? 'سبق: پارہ $sabakPara، $sabak لائنیں' : 'Sabak: Para $sabakPara, $sabak lines')
+            : (urdu ? 'سبق: $sabak لائنیں' : 'Sabak: $sabak lines'));
+      }
       if (isNazraStudent) {
         final rp = int.tryParse(log['rukuPara']?.toString() ?? '') ?? 0;
         final r = log['ruku']?.toString();
@@ -4218,6 +4279,9 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
     final replyDay = canAct && (att == 'present' || att == 'absent');
     // One tile per action, each with its own colour and a line saying what it does (user,
     // 2026-12-18: Reply showed twice and Leave looked like Reply). Same dialogs as before.
+    final replyTileShown = replyDay &&
+        (replyRefusal == null || (replyRefusal == ReplyRefusal.alreadySent && isToday));
+    final ptmTileShown = canAct && isToday && isPtmDay && log['ptm'] == null && log['ptmRequestStatus'] == null;
     final leaveAsked = att == 'leave_requested' ||
         (log['leaveStatus']?.toString().toLowerCase() == 'pending' && log['isParentRequested'] == true);
     final actions = <GuardianAction>[
@@ -4317,15 +4381,23 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
             ]),
           ),
         ]),
+        // Actions first, right under the day's status, so they are seen without scrolling
+        // (user, 2026-12-18: "make sure the buttons are easily accessible").
+        if (actions.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          GuardianActionTiles(actions: actions, urdu: urdu),
+        ],
         if (showMarks) ...[
           const SizedBox(height: 12),
           Wrap(spacing: 8, runSpacing: 8, children: [
             if (att == 'present')
               chip(Icons.checkroom_rounded, uniform ? (urdu ? 'یونیفارم صاف' : 'Uniform clean') : (urdu ? 'یونیفارم صاف نہیں' : 'Uniform not clean'),
                   uniform ? c.success : c.danger),
-            chip(Icons.chat_rounded, replied ? (urdu ? 'جواب بھیج دیا' : 'Reply sent') : (urdu ? 'جواب باقی ہے' : 'Reply pending'),
-                replied ? c.success : c.warning),
-            if (isPtmDay)
+            // The reply / PTM tile above already says this: no second copy as a chip.
+            if (!replyTileShown)
+              chip(Icons.chat_rounded, replied ? (urdu ? 'جواب بھیج دیا' : 'Reply sent') : (urdu ? 'جواب باقی ہے' : 'Reply pending'),
+                  replied ? c.success : c.warning),
+            if (isPtmDay && !ptmTileShown)
               chip(Icons.people_rounded,
                   log['ptm'] == true ? (urdu ? 'پی ٹی ایم: شریک' : 'PTM: attended') : (urdu ? 'آج پی ٹی ایم ہے' : 'PTM today'),
                   c.info),
@@ -4346,10 +4418,91 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
             ]),
           ),
         ],
-        if (actions.isNotEmpty) ...[
-          const SizedBox(height: 14),
-          GuardianActionTiles(actions: actions, urdu: urdu),
+        // Overtime / Held-back study notice
+        if (att == 'present' && MadrassaOvertimeRules.isOvertime(log)) ...[
+          const SizedBox(height: 12),
+          Builder(builder: (context) {
+            final released = MadrassaOvertimeRules.isReleased(log);
+            final tone = released ? c.success : c.danger;
+            final reason = MadrassaOvertimeRules.reasonOf(log);
+            return Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: tone.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: tone.withValues(alpha: 0.35)),
+              ),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Icon(released ? Icons.check_circle_rounded : Icons.schedule_rounded, size: 20, color: tone),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(
+                      MadrassaOvertimeRules.statusLabel(log, urdu: urdu),
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: tone, fontFamily: urdu ? 'Noori' : null),
+                    ),
+                    if (reason.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        reason,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          height: 1.4,
+                          color: c.textPrimary,
+                          fontFamily: RegExp(r'[؀-ۿ]').hasMatch(reason) ? 'Noori' : null,
+                        ),
+                      ),
+                    ],
+                  ]),
+                ),
+              ]),
+            );
+          }),
         ],
+        // The teacher's note about the day (user, 2026-12-18).
+        if ((log['teacherNote'] ?? '').toString().trim().isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: c.brand.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: c.brand.withValues(alpha: 0.3)),
+            ),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Icon(Icons.edit_note_rounded, size: 20, color: c.brand),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(urdu ? 'استاد کا نوٹ' : "Teacher's note",
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c.brand, fontFamily: urdu ? 'Noori' : null)),
+                  const SizedBox(height: 2),
+                  Text(
+                    (log['teacherNote']).toString().trim(),
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      height: 1.5,
+                      color: c.textPrimary,
+                      fontFamily: RegExp(r'[؀-ۿ]').hasMatch(log['teacherNote'].toString()) ? 'Noori' : null,
+                    ),
+                  ),
+                ]),
+              ),
+            ]),
+          ),
+        ],
+        // Home has no separate day-details card any more (it repeated this card): the full
+        // details are one tap away on the Attendance page.
+        const SizedBox(height: 8),
+        Align(
+          alignment: AlignmentDirectional.centerEnd,
+          child: TextButton.icon(
+            style: TextButton.styleFrom(foregroundColor: c.brand, visualDensity: VisualDensity.compact),
+            onPressed: () => _changeTab(1),
+            icon: const Icon(Icons.arrow_forward_rounded, size: 16),
+            label: Text(urdu ? 'دن کی پوری تفصیل' : 'Full day details', style: TextStyle(fontFamily: urdu ? 'Noori' : null)),
+          ),
+        ),
       ]),
     );
   }
@@ -4539,9 +4692,8 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
       isFuture: selectedZero.isAfter(nowZero),
       isPtmDay: isPtmForSelectedDate,
     );
-    // Home already has the Reply tile on the Today card: the day details show the status only
-    // (user, 2026-12-18: the reply button showed twice).
-    final details = _buildDailyDetailsCard(allLogs, holidaysData, config, replyButton: false);
+    // No day-details card on Home (user, 2026-12-18: "why is data showing twice"): the Today
+    // card shows the day; "Full day details" on it opens the Attendance page, which keeps it.
     final fees = (config.enableFees && !isNazraStudent) ? clickableFeeSummary : null;
     const gap = SizedBox(height: 12);
 
@@ -4561,16 +4713,16 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
       return LayoutBuilder(builder: (context, box) {
         final three = box.maxWidth >= 1080;
         // The Quran card comes first (user, 2026-12-02): top of the first column.
+        // Today sits at the top of the second column on wide screens, so its action
+        // tiles are on screen without scrolling (user, 2026-12-18).
         final columns = three
             ? [
-                [clickableQuranCard, today],
-                [if (hasNews) newsWidget, embeddedCalendarCard],
-                [details, ?fees],
+                [clickableQuranCard, ?fees],
+                [today, if (hasNews) newsWidget],
+                [embeddedCalendarCard],
               ]
-            // Two columns: the day details fill the left column under Today (user,
-            // 2026-12-02: no empty space beside the fee card).
             : [
-                [clickableQuranCard, today, if (hasNews) newsWidget, details],
+                [clickableQuranCard, today, if (hasNews) newsWidget],
                 [embeddedCalendarCard, ?fees],
               ];
         return _FillColumns(
@@ -4593,8 +4745,6 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
       gap,
       embeddedCalendarCard,
       if (fees != null) ...[gap, fees],
-      gap,
-      details,
       nearingBanner,
       ?congratsCard,
     ]);
@@ -7483,6 +7633,8 @@ class GuardianAttendanceCalendar extends StatelessWidget {
             showHeader: false,
             weekdayLabels: urdu ? _urduWeekdays : null,
             maxCellHeight: 46,
+            // Islamic date on every day (user, 2026-12-18: both dates in one view).
+            dayCaption: (d) => IslamicCalendarHelper.calendarDayCaption(d, isUrdu: urdu),
           ),
           const SizedBox(height: 12),
           legend,

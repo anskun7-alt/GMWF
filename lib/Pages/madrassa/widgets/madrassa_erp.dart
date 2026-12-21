@@ -111,6 +111,10 @@ class MadrassaHubSlot extends InheritedWidget {
   /// The controls the active screen wants in the hub bar (null = none).
   static final ValueNotifier<Widget?> toolbar = ValueNotifier<Widget?>(null);
 
+  /// Small buttons the active screen wants beside Sync in the PHONE top bar (user,
+  /// 2026-12-18: the daily log's leave-request bell). Null = none.
+  static final ValueNotifier<Widget?> phoneActions = ValueNotifier<Widget?>(null);
+
   /// True when the screen is inside the hub's desktop layout (the slot is shown).
   static bool available(BuildContext context) => context.dependOnInheritedWidgetOfExactType<MadrassaHubSlot>() != null;
 

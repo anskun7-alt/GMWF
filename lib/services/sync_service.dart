@@ -5267,7 +5267,12 @@ class SyncService {
             }
             data['lastUpdatedAt'] = FieldValue.serverTimestamp();
             // One copy of each image (see MadrassaLocalStorage.compactMediaForCloud).
-            final fsData = MadrassaLocalStorage.compactMediaForCloud(LocalStorageService.sanitizeForCloudUpload(data));
+            final fsData = MadrassaLocalStorage.compactMediaForCloud(LocalStorageService.sanitizeForCloudUpload(MadrassaLocalStorage.cloudStudentFields(
+                data,
+                // Only a status change sends the status (a stale whole-record save brought dropped
+                // students back, user 2026-12-18). A new admission always does.
+                statusChange: action['statusChange'] == true || action['isNew'] == true || type == 'save_madrassa_admission',
+                photoChange: action['photoChange'] == true || action['isNew'] == true || type == 'save_madrassa_admission')));
             await _db.collection('branches').doc(bId).collection('madrassa_students').doc(studentId).set(fsData, SetOptions(merge: true));
             if (Hive.isBoxOpen(LocalStorageService.madrassaStudentsBox)) {
               final sBox = Hive.box(LocalStorageService.madrassaStudentsBox);

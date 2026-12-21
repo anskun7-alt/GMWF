@@ -89,6 +89,8 @@ Future<DateTime?> showGmwfDatePicker({
   ValueChanged<DatePickerEntryMode>? onDatePickerModeChange,
   Icon? switchToInputEntryModeIcon,
   Icon? switchToCalendarEntryModeIcon,
+  String? Function(DateTime day)? dayCaption,
+  String? Function(DateTime month)? monthCaption,
 }) {
   return showDialog<DateTime>(
     context: context,
@@ -104,6 +106,8 @@ Future<DateTime?> showGmwfDatePicker({
       title: helpText ?? 'Select date',
       cancelText: cancelText ?? 'Cancel',
       confirmText: confirmText ?? 'OK',
+      dayCaption: dayCaption,
+      monthCaption: monthCaption,
     ),
   );
 }
@@ -173,6 +177,8 @@ class _GmwfDateDialog extends StatefulWidget {
     required this.confirmText,
     this.startLabel = 'From',
     this.endLabel = 'To',
+    this.dayCaption,
+    this.monthCaption,
   });
 
   final bool range;
@@ -181,6 +187,8 @@ class _GmwfDateDialog extends StatefulWidget {
   final DateTime first, last, today;
   final SelectableDayPredicate? selectable;
   final String title, cancelText, confirmText, startLabel, endLabel;
+  final String? Function(DateTime day)? dayCaption;
+  final String? Function(DateTime month)? monthCaption;
 
   @override
   State<_GmwfDateDialog> createState() => _GmwfDateDialogState();
@@ -360,6 +368,8 @@ class _GmwfDateDialogState extends State<_GmwfDateDialog> {
                 end: widget.range ? _end : null,
                 range: widget.range,
                 selectable: widget.selectable,
+                dayCaption: widget.dayCaption,
+                monthCaption: widget.monthCaption,
                 onTap: _tap,
               ),
               const SizedBox(height: 12),
@@ -463,6 +473,8 @@ class GmwfMonthGrid extends StatelessWidget {
     this.showHeader = true,
     this.weekdayLabels,
     this.maxCellHeight,
+    this.dayCaption,
+    this.monthCaption,
   });
 
   final DateTime month, first, last, today;
@@ -487,6 +499,22 @@ class GmwfMonthGrid extends StatelessWidget {
   /// Day boxes are square up to this height, then stay this tall (null = the picker's fixed
   /// proportions).
   final double? maxCellHeight;
+
+  /// Optional second date under each day number (e.g. the Islamic date; user 2026-12-18:
+  /// "show both dates in a single view").
+  final String? Function(DateTime day)? dayCaption;
+
+  /// Optional line under the month title (e.g. "Jumada II – Rajab 1448").
+  final String? Function(DateTime month)? monthCaption;
+
+  Widget _numberWithCaption(Widget number, DateTime d, Color color) {
+    final cap = dayCaption?.call(d);
+    if (cap == null || cap.isEmpty) return number;
+    return Column(mainAxisSize: MainAxisSize.min, children: [
+      number,
+      Text(cap, maxLines: 1, style: GText.micro(color.withValues(alpha: 0.7)).copyWith(fontSize: 9, height: 1.1)),
+    ]);
+  }
 
   static final RegExp _arabicScript = RegExp(r'[؀-ۿ]');
 
@@ -523,7 +551,7 @@ class GmwfMonthGrid extends StatelessWidget {
         physics: const NeverScrollableScrollPhysics(),
         mainAxisSpacing: 2,
         crossAxisSpacing: 2,
-        childAspectRatio: 1.15,
+        childAspectRatio: dayCaption == null ? 1.15 : 0.9,
         children: [
           for (var i = 0; i < 7; i++) _weekday(c, labels[i], i == 6),
           ...dayCells,
@@ -611,6 +639,11 @@ class GmwfMonthGrid extends StatelessWidget {
           icon: const Icon(GIcons.forward, size: 18),
         ),
       ]),
+      if (monthCaption?.call(month) case final cap? when cap.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 0, 4, 4),
+          child: Text(cap, style: GText.caption(c.brand).copyWith(fontWeight: FontWeight.w600)),
+        ),
       const SizedBox(height: 4),
       ],
       grid,
@@ -650,12 +683,16 @@ class GmwfMonthGrid extends StatelessWidget {
             border: isToday && !picked ? Border.all(color: c.brand, width: 1.2) : null,
           ),
           child: Stack(alignment: Alignment.center, children: [
-            Text(
-              '${d.day}',
-              style: GText.body2(fg).copyWith(
-                fontWeight: picked || isToday ? FontWeight.w700 : FontWeight.w500,
-                fontFeatures: const [FontFeature.tabularFigures()],
+            _numberWithCaption(
+              Text(
+                '${d.day}',
+                style: GText.body2(fg).copyWith(
+                  fontWeight: picked || isToday ? FontWeight.w700 : FontWeight.w500,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
               ),
+              d,
+              fg,
             ),
             if (marker != null)
               Positioned(
@@ -708,6 +745,12 @@ class GmwfMonthGrid extends StatelessWidget {
               )
             else
               number,
+            // Second date (dayCaption) at the top; the status dot keeps the bottom.
+            if (dayCaption?.call(d) case final cap? when cap.isNotEmpty)
+              Positioned(
+                top: 2,
+                child: Text(cap, maxLines: 1, style: GText.micro(fg.withValues(alpha: 0.7)).copyWith(fontSize: 8, height: 1.0)),
+              ),
             if (look.dot != null)
               Positioned(
                 bottom: 3,

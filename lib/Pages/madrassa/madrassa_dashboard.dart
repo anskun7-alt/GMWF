@@ -413,7 +413,8 @@ class _MadrassaDashboardState extends State<MadrassaDashboard> {
                               },
                               child: KeyedSubtree(
                                 key: ValueKey(_selectedIndex),
-                                child: views[_selectedIndex],
+                                // Marked as hosted, so a screen can put its bell beside Sync.
+                                child: MadrassaHubSlot(child: views[_selectedIndex]),
                               ),
                             ),
                           ],
@@ -696,6 +697,12 @@ class _MadrassaDashboardState extends State<MadrassaDashboard> {
                   ),
                 ),
                 // Modern Action Buttons on Mobile: Sync, Language, and consolidated More Menu
+                // The screen's own small buttons (the daily log's leave-request bell) sit beside Sync.
+                ValueListenableBuilder<Widget?>(
+                  valueListenable: MadrassaHubSlot.phoneActions,
+                  builder: (_, w, _) =>
+                      w == null ? const SizedBox.shrink() : Padding(padding: const EdgeInsetsDirectional.only(end: 6), child: w),
+                ),
                 _buildSyncBtn(context, isDark),
                 const SizedBox(width: 6),
                 _buildMoreMenu(context, isDark: isDark, cardBg: cardBg, borderColor: borderColor, textMuted: textMuted),

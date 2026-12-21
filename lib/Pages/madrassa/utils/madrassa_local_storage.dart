@@ -20,6 +20,7 @@ import '../../../services/zkteco_network_service.dart';
 import '../../../services/network_health_service.dart';
 import '../../school/utils/school_local_storage.dart';
 import '../models/madrassa_config.dart';
+import '../models/madrassa_fee_logic.dart';
 import '../madrassa_strings.dart';
 import 'madrassa_transfer_rules.dart';
 import 'madrassa_cloud_freshness.dart';
@@ -262,6 +263,13 @@ class MadrassaLocalStorage {
     required Map<dynamic, dynamic>? local,
     required Map<String, dynamic> remote,
   }) {
+    return withNewestStatus(_resolveStudentConflictByTime(local: local, remote: remote), local, remote);
+  }
+
+  static Map<String, dynamic> _resolveStudentConflictByTime({
+    required Map<dynamic, dynamic>? local,
+    required Map<String, dynamic> remote,
+  }) {
     if (local == null || local.isEmpty) {
       return Map<String, dynamic>.from(remote);
     }
@@ -365,7 +373,11 @@ class MadrassaLocalStorage {
       'id': cleanId,
       'branchId': ownBranch,
     };
-    await box.put(canonicalKey, _sanitize(merged));
+    // A status set later on this device is never replaced by an older one (statusFields).
+    final stored = withNewestStatus(merged, rawExisting is Map ? rawExisting : null, data)
+      ..remove('statusChange')
+      ..remove('photoChange');
+    await box.put(canonicalKey, _sanitize(stored));
 
     for (final dupKey in duplicateKeys) {
       await box.delete(dupKey);
@@ -436,6 +448,20 @@ class MadrassaLocalStorage {
     final cleanData = Map<String, dynamic>.from(compacted);
     cleanData['id'] = effectiveStudentId;
     cleanData['branchId'] = effectiveBranchId;
+    // A new student, or a status that differs from this device's copy (edit dialog), is a
+    // status change: dated, and its status goes to the cloud. Any other save keeps the status
+    // out of the upload (statusFields).
+    final storedNow = getStudentCached(effectiveBranchId, effectiveStudentId);
+    final givenStatus = (cleanData['status'] ?? '').toString().trim().toLowerCase();
+    final statusChange = isNew ||
+        storedNow == null ||
+        (givenStatus.isNotEmpty && givenStatus != (storedNow['status'] ?? '').toString().trim().toLowerCase());
+    if (statusChange && cleanData['statusChangedAt'] == null) stampStatusChange(cleanData);
+    final photoChange = isNew || storedNow == null ||
+        (_photoOf(cleanData).isNotEmpty && _photoOf(cleanData) != _photoOf(storedNow));
+    if (photoChange && _photoOf(cleanData).isNotEmpty && storedNow != null) {
+      cleanData['photoChangedAt'] = DateTime.now().toIso8601String();
+    }
     cleanData['lastUpdatedAt'] = DateTime.now().toIso8601String();
     cleanData['syncStatus'] = 'pending';
 
@@ -466,6 +492,8 @@ class MadrassaLocalStorage {
         data: {
           ...cleanData,
           'studentId': effectiveStudentId,
+          if (statusChange) 'statusChange': true,
+          if (photoChange) 'photoChange': true,
         },
         branchId: effectiveBranchId,
       );
@@ -489,6 +517,8 @@ class MadrassaLocalStorage {
         'localBox': LocalStorageService.madrassaStudentsBox,
         'localKey': _studentKey(effectiveBranchId, effectiveStudentId),
         'isNew': isNew,
+        'statusChange': statusChange,
+        'photoChange': photoChange,
       });
     } catch (e) {
       debugPrint('[MadrassaLocalStorage] enqueueSync error: $e');
@@ -532,6 +562,7 @@ class MadrassaLocalStorage {
     if (dateField != null) student[dateField] = (effectiveDate ?? now).toIso8601String();
     student['reactivatedDate'] = null;
     student['lastUpdatedAt'] = now.toIso8601String();
+    stampStatusChange(student, at: now);
     student['syncStatus'] = 'pending';
 
     final auditList = List<Map<String, dynamic>>.from(
@@ -1043,6 +1074,189 @@ class MadrassaLocalStorage {
       const {'left', 'dropped', 'dropped_out', 'archived', 'inactive', 'offboarded', 'deleted'}
           .contains(status.trim().toLowerCase());
 
+  // ── Student status: owned by status changes only (user, 2026-12-18) ─────────────────────
+  //
+  // A student marked Left / Dropped came back in the daily log a day or two later: screens
+  // that save the WHOLE record (daily-log Qaida lesson, photo, student page, edits) uploaded
+  // it stamped "now", and a PC / phone that had not yet heard of the drop still held
+  // "active" — so the old status overwrote the drop in the cloud and every device took it
+  // back. Now (1) only a real status change sends status fields to the cloud, and (2) every
+  // copy decides the status by WHEN the status was changed (`statusChangedAt`), not by when
+  // the record was last saved.
+
+  /// The fields that make up a student's status. Written to the cloud only by a status change.
+  static const statusFields = {
+    'status', 'batch', 'statusChangedAt', 'reactivatedDate', 'offboardedAt',
+    'leftDate', 'droppedDate', 'archivedDate',
+    'hifzCompletionDate', 'hifzCompletedDate', 'nazraCompletionDate',
+  };
+
+  /// The student's photo (all its copies). Same rule as the status (user, 2026-12-18: photos
+  /// "come or hide and sometimes again hide"): written to the cloud only by a photo change,
+  /// and every copy keeps the photo changed LATEST (`photoChangedAt`).
+  static const photoFields = {'photoUrl', 'photoBase64', 'studentPhotoBase64', 'image', 'photoChangedAt'};
+
+  /// Marks [record] as carrying a status change made now (or at [at]).
+  static void stampStatusChange(Map<String, dynamic> record, {DateTime? at}) {
+    record['statusChangedAt'] = (at ?? DateTime.now()).toIso8601String();
+  }
+
+  /// When [record]'s status was set: `statusChangedAt`, else (older records) the leaving
+  /// date of a gone status or the re-join date of an active one; null when unknown.
+  static DateTime? statusTimeOf(Map? record) {
+    if (record == null) return null;
+    final t = _parseTimestamp(record['statusChangedAt']);
+    if (t != null) return t;
+    final status = (record['status'] ?? '').toString().trim().toLowerCase();
+    if (MadrassaFeeLogic.leavingStatuses.contains(status)) {
+      return MadrassaFeeLogic.leftOn(Map<String, dynamic>.from(record));
+    }
+    return _parseTimestamp(record['reactivatedDate']);
+  }
+
+  static String _photoOf(Map m) {
+    for (final f in const ['photoUrl', 'photoBase64', 'studentPhotoBase64', 'image']) {
+      final v = (m[f] ?? '').toString().trim();
+      if (v.isNotEmpty) return v;
+    }
+    return '';
+  }
+
+  static bool _hasPhotoField(Map m) =>
+      m.containsKey('photoUrl') || m.containsKey('photoBase64') || m.containsKey('studentPhotoBase64') || m.containsKey('image');
+
+  /// Whether [incoming]'s status must NOT replace [existing]'s: the statuses differ and
+  /// [existing]'s status was set later (or [incoming] does not say when its was set).
+  static bool keepsExistingStatus(Map? existing, Map? incoming) {
+    if (existing == null || incoming == null) return false;
+    if (!incoming.containsKey('status')) return false;
+    final a = (existing['status'] ?? '').toString().trim().toLowerCase();
+    final b = (incoming['status'] ?? '').toString().trim().toLowerCase();
+    if (a.isEmpty || a == b) return false;
+    final te = statusTimeOf(existing);
+    if (te == null) return false;
+    final ti = statusTimeOf(incoming);
+    return ti == null || ti.isBefore(te);
+  }
+
+  /// Whether [incoming]'s photo must NOT replace [existing]'s: they differ and [existing]'s
+  /// photo was changed later (or [incoming] does not say when its was changed).
+  static bool keepsExistingPhoto(Map? existing, Map? incoming) {
+    if (existing == null || incoming == null || !_hasPhotoField(incoming)) return false;
+    if (_photoOf(existing) == _photoOf(incoming)) return false;
+    final te = _parseTimestamp(existing['photoChangedAt']);
+    if (te == null) return false;
+    final ti = _parseTimestamp(incoming['photoChangedAt']);
+    return ti == null || ti.isBefore(te);
+  }
+
+  static Map<String, dynamic> _keepFields(Map<String, dynamic> merged, Map existing, Set<String> fields) {
+    final out = Map<String, dynamic>.from(merged);
+    for (final f in fields) {
+      if (existing.containsKey(f)) {
+        out[f] = existing[f];
+      } else {
+        out.remove(f);
+      }
+    }
+    return out;
+  }
+
+  /// [merged] with [existing]'s status and photo put back where they are newer than
+  /// [incoming]'s ([keepsExistingStatus], [keepsExistingPhoto]).
+  static Map<String, dynamic> withNewestStatus(Map<String, dynamic> merged, Map? existing, Map? incoming) {
+    var out = merged;
+    if (keepsExistingStatus(existing, incoming)) out = _keepFields(out, existing!, statusFields);
+    if (keepsExistingPhoto(existing, incoming)) out = _keepFields(out, existing!, photoFields);
+    return out;
+  }
+
+  /// The fields of a whole-record student save that may go to the cloud: everything but the
+  /// status and the photo, unless the save IS that change ([statusChange] / [photoChange], or
+  /// `statusChange: true` / `photoChange: true` in the record). The markers are never stored.
+  static Map<String, dynamic> cloudStudentFields(Map<String, dynamic> data,
+      {bool statusChange = false, bool photoChange = false}) {
+    final out = Map<String, dynamic>.from(data);
+    final isStatus = statusChange || out['statusChange'] == true;
+    final isPhoto = photoChange || out['photoChange'] == true;
+    out.remove('statusChange');
+    out.remove('photoChange');
+    if (!isStatus) {
+      for (final f in statusFields) {
+        out.remove(f);
+      }
+    }
+    if (!isPhoto) {
+      for (final f in photoFields) {
+        out.remove(f);
+      }
+    }
+    return out;
+  }
+
+  /// The ONE way to change a student's photo (daily log, student list, student page): this
+  /// device at once (dated, waiting to upload), the LAN, and the upload queue marked as a
+  /// photo change. Returns the stored record.
+  static Future<Map<String, dynamic>> saveStudentPhoto(String branchId, String studentId, String photo) async {
+    final branch = ownBranchFor(branchId, studentId, const {});
+    final now = DateTime.now().toIso8601String();
+    final record = getStudentCached(branch, studentId) ?? <String, dynamic>{'id': studentId};
+    record['photoUrl'] = photo;
+    record['photoBase64'] = photo;
+    record['studentPhotoBase64'] = photo;
+    record['photoChangedAt'] = now;
+    record['lastUpdatedAt'] = now;
+    record['syncStatus'] = 'pending';
+    await cacheStudent(branch, studentId, record);
+    final stored = getStudentCached(branch, studentId) ?? record;
+    try {
+      RealtimeManager().sendMessage(RealtimeEvents.payload(
+        type: RealtimeEvents.saveMadrassaStudent,
+        data: {...stored, 'studentId': studentId, 'photoChange': true},
+        branchId: branch,
+      ));
+    } catch (e, st) { logQuiet(e, st, 'madrassa_local_storage#photo-lan'); }
+    await LocalStorageService.enqueueSync({
+      'type': 'save_madrassa_student',
+      'branchId': branch,
+      'studentId': studentId,
+      'entityId': studentId,
+      'photoChange': true,
+      'data': compactMediaForCloud(Map<String, dynamic>.from(stored)),
+      'localBox': LocalStorageService.madrassaStudentsBox,
+      'localKey': _studentKey(branch, studentId),
+    });
+    unawaited(SyncService().triggerUpload());
+    return stored;
+  }
+
+  static final Set<String> _statusFixQueued = {};
+
+  /// This device holds a newer status / photo than the cloud copy it just read: send it back
+  /// once per session, so the other devices heal too.
+  static Future<void> _queueStatusFix(String branch, String studentId, Map<String, dynamic> record,
+      {bool status = true, bool photo = false}) async {
+    final id = '$branch|$studentId|$status|$photo';
+    if (!_statusFixQueued.add(id)) return;
+    try {
+      await LocalStorageService.enqueueSync({
+        'type': 'save_madrassa_student',
+        'branchId': branch,
+        'studentId': studentId,
+        'entityId': studentId,
+        if (status) 'statusChange': true,
+        if (photo) 'photoChange': true,
+        'data': compactMediaForCloud(Map<String, dynamic>.from(record)),
+        'localBox': LocalStorageService.madrassaStudentsBox,
+        'localKey': _studentKey(branch, studentId),
+      });
+      unawaited(SyncService().triggerUpload());
+      debugPrint('[MadrassaLocalStorage] cloud copy of student $studentId was older; newer copy queued');
+    } catch (e) {
+      debugPrint('[MadrassaLocalStorage] status fix queue error: $e');
+    }
+  }
+
   /// When an offboard was made (queue item / LAN message), if it says.
   static DateTime? offboardMadeAt(Map item) => _parseTimestamp(item['changedAt']);
 
@@ -1061,6 +1275,7 @@ class MadrassaLocalStorage {
       if (when.isNotEmpty) 'offboardedAt': when,
       if (when.isNotEmpty && dateField != null) dateField: when,
       'reactivatedDate': null,
+      if (offboardMadeAt(item) != null) 'statusChangedAt': offboardMadeAt(item)!.toIso8601String(),
     };
   }
 
@@ -1085,6 +1300,7 @@ class MadrassaLocalStorage {
     cache['reactivatedDate'] = null;
     final changedAt = offboardMadeAt(data);
     if (changedAt != null) cache['lastUpdatedAt'] = changedAt.toIso8601String();
+    if (changedAt != null) cache['statusChangedAt'] = changedAt.toIso8601String();
     await cacheStudent(branch, studentId, cache);
     return true;
   }
@@ -1413,6 +1629,10 @@ class MadrassaLocalStorage {
             remote: {...data, 'branchId': targetBranch},
           );
           studentUpdates[key] = _sanitize(merged);
+          if (rawExisting is Map && (keepsExistingStatus(rawExisting, data) || keepsExistingPhoto(rawExisting, data))) {
+            unawaited(_queueStatusFix(targetBranch, doc.id, Map<String, dynamic>.from(merged),
+                status: keepsExistingStatus(rawExisting, data), photo: keepsExistingPhoto(rawExisting, data)));
+          }
         }
         if (studentUpdates.isNotEmpty) {
           await box.putAll(studentUpdates);
@@ -1720,6 +1940,10 @@ class MadrassaLocalStorage {
           remote: {...expandMediaFromCloud(data), 'branchId': targetBranch},
         );
         studentUpdates[key] = _sanitize(merged);
+        if (rawExisting is Map && (keepsExistingStatus(rawExisting, data) || keepsExistingPhoto(rawExisting, data))) {
+          unawaited(_queueStatusFix(targetBranch, id, Map<String, dynamic>.from(merged),
+              status: keepsExistingStatus(rawExisting, data), photo: keepsExistingPhoto(rawExisting, data)));
+        }
       }
 
       // Ids with a full record in the canonical folder. A status-only stub (an offboard written

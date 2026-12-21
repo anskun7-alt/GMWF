@@ -1973,37 +1973,8 @@ class _StudentManagementViewState extends ConsumerState<StudentManagementView> {
         return;
       }
 
-      final studentCache = MadrassaLocalStorage.getStudentCached(_effectiveBranch, studentId) ?? {'id': studentId, 'branchId': _effectiveBranch};
-      studentCache['photoUrl'] = b64;
-      studentCache['photoBase64'] = b64;
-      studentCache['studentPhotoBase64'] = b64;
-      studentCache['lastUpdatedAt'] = DateTime.now().toIso8601String();
-      studentCache['syncStatus'] = 'pending';
-      await MadrassaLocalStorage.cacheStudent(_effectiveBranch, studentId, studentCache);
-
-      // Broadcast to LAN WebSocket
-      try {
-        final payload = RealtimeEvents.payload(
-          type: RealtimeEvents.saveMadrassaStudent,
-          data: {
-            ...studentCache,
-            'studentId': studentId,
-          },
-          branchId: _effectiveBranch,
-        );
-        RealtimeManager().sendMessage(payload);
-      } catch (e) {
-        debugPrint('[StudentManagementView] LAN broadcast error: $e');
-      }
-
-      // Always enqueue sync
-      await LocalStorageService.enqueueSync({
-        'type': 'save_madrassa_student',
-        'branchId': _effectiveBranch,
-        'studentId': studentId,
-        'data': studentCache,
-      });
-      unawaited(SyncService().triggerUpload());
+      // One shared photo save (dated, kept against older copies, uploaded as a photo change).
+      await MadrassaLocalStorage.saveStudentPhoto(_effectiveBranch, studentId, b64);
 
       if (mounted) {
         setState(() {

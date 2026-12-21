@@ -28,6 +28,7 @@ import '../sync_service.dart';
 import 'expiry_format.dart';
 import 'stock_actions.dart';
 import 'stock_delete_archive.dart';
+import 'stock_ledger.dart';
 import 'stock_log.dart';
 import 'stock_pool.dart';
 
@@ -222,6 +223,21 @@ class BatchMerge {
     final t = targetOf(request);
     if (t == null) throw 'This merge request does not say which batches to merge.';
     if (reqId.isEmpty) throw 'This merge request has no id.';
+    await StockLedger.ensureOpen();
+    // If the approving PC has no local copy of this pool (e.g. approving for another camp),
+    // seed the two batches from the request's snapshot so the merge movements can be recorded.
+    if (StockLedger.items(pool: t.pool.key, includeDeleted: true).isEmpty && request['items'] is List) {
+      for (final raw in request['items'] as List) {
+        if (raw is! Map) continue;
+        final id = (raw['medicineId'] ?? raw['oldId'] ?? '').toString().trim();
+        if (id.isEmpty) continue;
+        await StockLedger.saveDetails(t.pool.key, id, Map<String, dynamic>.from(raw));
+        final q = _qty(raw).toDouble();
+        if (q > 0) {
+          await StockActions.restock(t.pool, id, q, ref: 'merge seed', opKey: 'seed-$reqId-$id');
+        }
+      }
+    }
     final res = await StockActions.mergeBatches(
       t.pool,
       t.fromId,

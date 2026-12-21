@@ -59,19 +59,46 @@ Widget homeRow(double width, List<(int, Widget)> children, {double? height}) {
   return height == null ? row : SizedBox(height: height, child: row);
 }
 
-/// Even columns that divide [tiles] (8 → 4/2/1), so rows never end ragged.
-Widget homeGrid(double width, List<Widget> tiles, {double min = 220, int max = 4}) {
+/// Even columns that divide [tiles] (8 → 4/2/1; scales up to 6/8 on 1080p/2K+),
+/// so rows never end ragged or wrap early.
+Widget homeGrid(double width, List<Widget> tiles, {double min = 220, int? max}) {
+  if (tiles.isEmpty) return const SizedBox.shrink();
   // Phones: two figures per row (user, 2026-12-08: one tile per row was "way too big"
   // and showed too little); an odd last tile takes the full row.
   if (width < 600 && tiles.length >= 2) {
-    final half = (width - Gsp.sp3) / 2;
-    return Wrap(spacing: Gsp.sp3, runSpacing: Gsp.sp3, children: [
-      for (final (i, t) in tiles.indexed)
-        SizedBox(width: (tiles.length.isOdd && i == tiles.length - 1) ? width : half, child: t),
-    ]);
+    final rows = <Widget>[];
+    for (var i = 0; i < tiles.length; i += 2) {
+      if (i > 0) rows.add(const SizedBox(height: Gsp.sp3));
+      if (i + 1 < tiles.length) {
+        rows.add(Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: tiles[i]),
+            const SizedBox(width: Gsp.sp3),
+            Expanded(child: tiles[i + 1]),
+          ],
+        ));
+      } else {
+        rows.add(tiles[i]);
+      }
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: rows);
   }
-  final fit = (width / min).floor().clamp(1, max);
-  final cols = [6, 4, 3, 2, 1].firstWhere((n) => n <= fit && tiles.length % n == 0, orElse: () => 1);
-  final w = (width - Gsp.sp4 * (cols - 1)) / cols;
-  return Wrap(spacing: Gsp.sp4, runSpacing: Gsp.sp4, children: [for (final t in tiles) SizedBox(width: w, child: t)]);
+  final maxCols = max ?? (width >= 2400 ? 8 : (width >= 1650 ? 6 : 4));
+  final fit = (width / min).floor().clamp(1, maxCols);
+  final cols = [8, 6, 4, 3, 2, 1].firstWhere((n) => n <= fit && tiles.length % n == 0, orElse: () => fit.clamp(1, tiles.length));
+  final rows = <Widget>[];
+  for (var i = 0; i < tiles.length; i += cols) {
+    if (i > 0) rows.add(const SizedBox(height: Gsp.sp4));
+    rows.add(Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (var j = 0; j < cols; j++) ...[
+          if (j > 0) const SizedBox(width: Gsp.sp4),
+          Expanded(child: i + j < tiles.length ? tiles[i + j] : const SizedBox.shrink()),
+        ],
+      ],
+    ));
+  }
+  return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: rows);
 }

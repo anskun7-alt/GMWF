@@ -550,23 +550,70 @@ class _MadrassaOverviewViewState extends ConsumerState<MadrassaOverviewView> {
     return RefreshIndicator(
       onRefresh: _refresh,
       child: LayoutBuilder(builder: (context, constraints) {
+        final isWide3Col = constraints.maxWidth >= 1550;
         final isDesktop = constraints.maxWidth >= 980;
-        final pad = narrow ? Gsp.sp3 : Gsp.sp5;
+        final pad = narrow ? Gsp.sp3 : (isWide3Col ? Gsp.sp6 : Gsp.sp5);
         return SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           padding: EdgeInsets.all(pad),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             MadrassaErpStatStrip(stats),
             gap,
-            // Desktop: two rows whose columns hold about the same amount, so no
-            // column ends far above the other (user: "fix the empty white spaces", 2026-12-03).
-            if (isDesktop) ...[
+            if (isWide3Col) ...[
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(
+                  flex: 5,
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    _sectionTitle(context, urdu ? 'آج' : 'Today'),
+                    attendanceCard,
+                    gap,
+                    teachersCard,
+                    gap,
+                    leaveCard,
+                  ]),
+                ),
+                const SizedBox(width: Gsp.sp4),
+                Expanded(
+                  flex: 4,
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    _sectionTitle(context, urdu ? 'انتظامیہ' : 'Operations'),
+                    if (quick != null) ...[quick, gap],
+                    if (feesCard != null) ...[feesCard, gap],
+                    _buildRecentActivity(context, limit: 6),
+                  ]),
+                ),
+                const SizedBox(width: Gsp.sp4),
+                Expanded(
+                  flex: 4,
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    _sectionTitle(context, urdu ? 'ہفتہ وار پیش رفت' : 'Weekly progress'),
+                    _buildInsightsCard(
+                      context: context,
+                      title: urdu ? 'بہترین کارکردگی (ٹاپ 5)' : 'Top performers',
+                      subtitle: urdu ? 'ہفتہ وار سب سے زیادہ حفظ کرنے والے' : 'Highest weekly memorization gain',
+                      students: best.take(5).toList(),
+                      isGood: true,
+                    ),
+                    gap,
+                    _buildInsightsCard(
+                      context: context,
+                      title: urdu ? 'توجہ طلب طالب علم (آخری 5)' : 'Needs attention',
+                      subtitle: urdu ? 'کم رفتار یا اضافی مدد کے ضرورت مند' : 'Slow pace or needs teacher support',
+                      students: worst.take(5).toList(),
+                      isGood: false,
+                    ),
+                  ]),
+                ),
+              ]),
+            ] else if (isDesktop) ...[
               Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Expanded(
                   flex: 7,
                   child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     _sectionTitle(context, urdu ? 'آج' : 'Today'),
                     attendanceCard,
+                    gap,
+                    teachersCard,
                     gap,
                     leaveCard,
                   ]),
@@ -577,8 +624,8 @@ class _MadrassaOverviewViewState extends ConsumerState<MadrassaOverviewView> {
                   child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     _sectionTitle(context, urdu ? 'انتظامیہ' : 'Operations'),
                     if (quick != null) ...[quick, gap],
-                    teachersCard,
-                    if (feesCard != null) ...[gap, feesCard],
+                    if (feesCard != null) ...[feesCard, gap],
+                    _buildRecentActivity(context, limit: 5),
                   ]),
                 ),
               ]),
@@ -607,13 +654,6 @@ class _MadrassaOverviewViewState extends ConsumerState<MadrassaOverviewView> {
                       students: worst.take(5).toList(),
                       isGood: false,
                     ),
-                  ]),
-                ),
-                const SizedBox(width: Gsp.sp4),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    _sectionTitle(context, urdu ? 'حالیہ سرگرمی' : 'Recent activity'),
-                    _buildRecentActivity(context, limit: 5),
                   ]),
                 ),
               ]),

@@ -368,6 +368,7 @@ class StatusActionMenu extends StatelessWidget {
         }
         studentCache['lastUpdatedAt'] = DateTime.now().toIso8601String();
         studentCache['syncStatus'] = 'pending';
+        MadrassaLocalStorage.stampStatusChange(studentCache);
 
         final auditList = List<Map<String, dynamic>>.from(
           (studentCache['auditLog'] as List? ?? []).whereType<Map>().map((e) => Map<String, dynamic>.from(e)),
@@ -392,6 +393,7 @@ class StatusActionMenu extends StatelessWidget {
             data: {
               ...studentCache,
               'studentId': studentId,
+              'statusChange': true,
             },
             branchId: branchId,
           );
@@ -407,6 +409,7 @@ class StatusActionMenu extends StatelessWidget {
             'branchId': branchId,
             'studentId': studentId,
             'data': studentCache,
+            'statusChange': true,
           });
           unawaited(SyncService().triggerUpload());
         } catch (e) {

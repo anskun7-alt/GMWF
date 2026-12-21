@@ -27,6 +27,8 @@ class AppResponsiveLayout extends StatelessWidget {
     required this.mobile,
     this.tablet,
     this.desktop,
+    this.wideDesktop,
+    this.ultraWide,
   });
 
   /// Layout used on screens < 600px wide.
@@ -40,8 +42,22 @@ class AppResponsiveLayout extends StatelessWidget {
   /// Falls back to [tablet] (or [mobile]) if not provided.
   final Widget? desktop;
 
+  /// Layout used on 1080p+ screens (>= 1920px wide).
+  /// Falls back to [desktop] if not provided.
+  final Widget? wideDesktop;
+
+  /// Layout used on 2K/4K screens (>= 2560px wide).
+  /// Falls back to [wideDesktop] / [desktop] if not provided.
+  final Widget? ultraWide;
+
   @override
   Widget build(BuildContext context) {
+    if (GBreakpoint.isQhd(context) && ultraWide != null) {
+      return ultraWide!;
+    }
+    if (GBreakpoint.isFhd(context) && wideDesktop != null) {
+      return wideDesktop!;
+    }
     if (GBreakpoint.isDesktop(context)) {
       return desktop ?? tablet ?? mobile;
     }
@@ -49,6 +65,42 @@ class AppResponsiveLayout extends StatelessWidget {
       return tablet ?? mobile;
     }
     return mobile;
+  }
+}
+
+/// Centers [child] within a screen-tier-appropriate maximum width so forms and
+/// overview pages stay readable on 1080p / 2K / 4K monitors without stretching.
+class AppMaxWidthContainer extends StatelessWidget {
+  const AppMaxWidthContainer({
+    super.key,
+    required this.child,
+    this.desktopMaxWidth = 1440,
+    this.fhdMaxWidth = 1800,
+    this.qhdMaxWidth = 2240,
+  });
+
+  final Widget child;
+  final double desktopMaxWidth;
+  final double fhdMaxWidth;
+  final double qhdMaxWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    final maxW = GBreakpoint.value<double>(
+      context,
+      mobile: double.infinity,
+      tablet: double.infinity,
+      desktop: desktopMaxWidth,
+      fhd: fhdMaxWidth,
+      qhd: qhdMaxWidth,
+    );
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxW),
+        child: child,
+      ),
+    );
   }
 }
 
@@ -94,6 +146,8 @@ class AppResponsiveGrid extends StatelessWidget {
     this.mobileColumns  = 2,
     this.tabletColumns  = 3,
     this.desktopColumns = 4,
+    this.fhdColumns,
+    this.qhdColumns,
     this.spacing        = Gsp.sectionGap,
     this.childAspectRatio = 1.6,
     this.shrinkWrap     = false,
@@ -104,6 +158,8 @@ class AppResponsiveGrid extends StatelessWidget {
   final int mobileColumns;
   final int tabletColumns;
   final int desktopColumns;
+  final int? fhdColumns;
+  final int? qhdColumns;
   final double spacing;
   final double childAspectRatio;
   final bool shrinkWrap;
@@ -116,6 +172,8 @@ class AppResponsiveGrid extends StatelessWidget {
       mobile: mobileColumns,
       tablet: tabletColumns,
       desktop: desktopColumns,
+      fhd: fhdColumns,
+      qhd: qhdColumns,
     );
 
     return GridView.count(

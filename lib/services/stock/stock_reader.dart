@@ -19,6 +19,7 @@ import 'expiry_rules.dart';
 import 'nebulization_kit.dart';
 import 'stock_ledger.dart';
 import 'stock_pool.dart';
+import '../../utils/quiet_log.dart';
 
 /// Units a prescription line takes from the shelf. Used by the dispense AND by the doctor's
 /// reservation, so what the doctor holds back is exactly what the dispensar will take.
@@ -237,7 +238,21 @@ class StockReader {
     return n.isNotEmpty && n != 'null' && n != 'unknown';
   }
 
-  /// Batches of one pool (named, not deleted).
+  /// True when [b] belongs to the official Master Proforma catalogue (carries or resolves
+  /// to an official 3-digit proforma barcode and is not a custom non-proforma entry).
+  static bool isProformaBatch(Map<String, dynamic> b, {Set<String>? officialBarcodes}) {
+    try {
+      return MasterProformaService.resolveOfficialBarcodeForStockItem(
+            b,
+            officialBarcodes: officialBarcodes,
+          ) !=
+          null;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Batches of one pool (named, not deleted, and—for live views—valid proforma stock).
   ///
   /// A batch that carries a Master Proforma CODE is read with that catalogue entry's name,
   /// form, dose and barcode. Before, only the Inventory screen corrected batches: one saved
@@ -249,6 +264,14 @@ class StockReader {
   /// history stay in the figures (stock audit, 2026-12-11).
   static List<Map<String, dynamic>> batches(StockPool pool, {bool includeDeleted = false}) {
     final out = <Map<String, dynamic>>[];
+    Set<String>? officialBarcodes;
+    if (!includeDeleted) {
+      try {
+        officialBarcodes = MasterProformaService.getOfficialBarcodes();
+      } catch (e, st) {
+        logQuiet(e, st, 'stock_reader#proforma');
+      }
+    }
     for (final b in StockLedger.items(pool: pool.key, includeDeleted: includeDeleted)) {
       if (!hasUsableName(b)) continue;
       if (b['isCustomized'] != true && b['userEdited'] != true) {
@@ -257,6 +280,9 @@ class StockReader {
         } catch (_) {
           // Shown as stored.
         }
+      }
+      if (!includeDeleted && !isProformaBatch(b, officialBarcodes: officialBarcodes)) {
+        continue;
       }
       out.add(b);
     }

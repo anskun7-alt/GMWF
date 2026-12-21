@@ -32,6 +32,15 @@ class GBreakpoint {
   /// Width at or above which layout is treated as desktop/wide.
   static const double desktop = 1280;
 
+  /// Width at or above which layout is treated as Full HD (1080p).
+  static const double fhd = 1920;
+
+  /// Width at or above which layout is treated as 2K / QHD.
+  static const double qhd = 2560;
+
+  /// Width at or above which layout is treated as 4K / UHD / ultrawide.
+  static const double uhd = 3400;
+
   // ── Safe screen width resolver (never throws even without MediaQuery ancestor) ──
   static double widthOf(BuildContext ctx) {
     try {
@@ -60,35 +69,35 @@ class GBreakpoint {
   /// True when width >= 900 — mirror of isDesktop, named for readability.
   static bool isWide(BuildContext ctx) => widthOf(ctx) >= tablet;
 
+  static bool isFhd(BuildContext ctx) => widthOf(ctx) >= fhd;
+  static bool isQhd(BuildContext ctx) => widthOf(ctx) >= qhd;
+  static bool isUhd(BuildContext ctx) => widthOf(ctx) >= uhd;
+
   // ── BoxConstraints helpers (use inside LayoutBuilder) ────────────────────
   static bool isMobileC(BoxConstraints c) => c.maxWidth < mobile;
   static bool isTabletC(BoxConstraints c) =>
       c.maxWidth >= mobile && c.maxWidth < tablet;
   static bool isDesktopC(BoxConstraints c) => c.maxWidth >= tablet;
   static bool isCompactC(BoxConstraints c) => c.maxWidth < tablet;
+  static bool isFhdC(BoxConstraints c) => c.maxWidth >= fhd;
+  static bool isQhdC(BoxConstraints c) => c.maxWidth >= qhd;
+  static bool isUhdC(BoxConstraints c) => c.maxWidth >= uhd;
 
   // ── Adaptive value helper ─────────────────────────────────────────────────
-  /// Returns one of three values based on the current screen width.
-  ///
-  /// Example:
-  /// ```dart
-  /// Padding(
-  ///   padding: EdgeInsets.symmetric(
-  ///     horizontal: GBreakpoint.value(context,
-  ///       mobile:  16.0,
-  ///       tablet:  24.0,
-  ///       desktop: 40.0,
-  ///     ),
-  ///   ),
-  /// )
-  /// ```
+  /// Returns one of up to six values based on the current screen width.
   static T value<T>(
     BuildContext ctx, {
     required T mobile,
     required T tablet,
     required T desktop,
+    T? fhd,
+    T? qhd,
+    T? uhd,
   }) {
-    final w = MediaQuery.sizeOf(ctx).width;
+    final w = widthOf(ctx);
+    if (w >= GBreakpoint.uhd && uhd != null) return uhd;
+    if (w >= GBreakpoint.qhd && (qhd != null || uhd != null)) return qhd ?? desktop;
+    if (w >= GBreakpoint.fhd && (fhd != null || qhd != null || uhd != null)) return fhd ?? desktop;
     if (w >= GBreakpoint.tablet) return desktop;
     if (w >= GBreakpoint.mobile) return tablet;
     return mobile;
@@ -100,18 +109,49 @@ class GBreakpoint {
     required T mobile,
     required T tablet,
     required T desktop,
+    T? fhd,
+    T? qhd,
+    T? uhd,
   }) {
-    if (c.maxWidth >= GBreakpoint.tablet) return desktop;
-    if (c.maxWidth >= GBreakpoint.mobile) return tablet;
+    final w = c.maxWidth;
+    if (w >= GBreakpoint.uhd && uhd != null) return uhd;
+    if (w >= GBreakpoint.qhd && (qhd != null || uhd != null)) return qhd ?? desktop;
+    if (w >= GBreakpoint.fhd && (fhd != null || qhd != null || uhd != null)) return fhd ?? desktop;
+    if (w >= GBreakpoint.tablet) return desktop;
+    if (w >= GBreakpoint.mobile) return tablet;
     return mobile;
   }
 
+  /// Scales a standard dialog width up on 1080p / 2K / 4K displays so dialogs
+  /// remain proportional to the screen.
+  static double dialogMaxWidth(BuildContext ctx, {double base = 480}) => value(
+        ctx,
+        mobile: base,
+        tablet: base,
+        desktop: base,
+        fhd: (base * 1.25).clamp(base, 740.0),
+        qhd: (base * 1.45).clamp(base, 840.0),
+        uhd: (base * 1.65).clamp(base, 960.0),
+      );
+
   // ── Grid column counts ────────────────────────────────────────────────────
   /// Standard stat-card grid column count.
-  static int gridColumns(BuildContext ctx) => value(ctx,
-        mobile: 2, tablet: 3, desktop: 4);
+  static int gridColumns(BuildContext ctx) => value(
+        ctx,
+        mobile: 2,
+        tablet: 3,
+        desktop: 4,
+        fhd: 6,
+        qhd: 8,
+      );
 
   /// Horizontal screen padding scaled by breakpoint.
-  static double screenPadding(BuildContext ctx) => value(ctx,
-        mobile: 16.0, tablet: 24.0, desktop: 40.0);
+  static double screenPadding(BuildContext ctx) => value(
+        ctx,
+        mobile: 16.0,
+        tablet: 24.0,
+        desktop: 40.0,
+        fhd: 48.0,
+        qhd: 64.0,
+      );
 }

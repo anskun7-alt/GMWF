@@ -2,6 +2,7 @@ import 'package:gmwf/utils/quiet_log.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf/widgets/gmwf_dialog.dart';
+import 'package:gmwf/utils/dispose_after_close.dart';
 import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:gmwf/services/photo_thumb_cache.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -18,14 +19,13 @@ import '../utils/madrassa_report_helper.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../utils/madrassa_local_storage.dart';
+import '../utils/madrassa_overtime_rules.dart';
 import '../utils/islamic_calendar_helper.dart';
 import '../../../services/image_upload_service.dart';
 import '../../../widgets/photo_viewer.dart';
 import '../../../services/sync_service.dart';
 import '../../../services/local_storage_service.dart';
 import '../../../services/camp_session_service.dart';
-import '../../../realtime/realtime_manager.dart';
-import '../../../realtime/realtime_events.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/madrassa_providers.dart';
 import 'dart:async';
@@ -38,6 +38,8 @@ import '../widgets/madrassa_student_links.dart';
 import '../../../widgets/gmwf_loading.dart';
 import '../../../design/design_system.dart';
 import '../../../services/user_theme_service.dart';
+
+part 'daily_log_phone.dart';
 
 bool _isGlobalLevelUser(String role) {
   final r = role.toLowerCase().trim();
@@ -98,12 +100,16 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
   }
 
   Widget? _publishedSlot;
+  Widget? _publishedPhoneBell;
 
   @override
   void dispose() {
     // Take our controls out of the hub bar (only if they are still ours).
     if (_publishedSlot != null && identical(MadrassaHubSlot.toolbar.value, _publishedSlot)) {
       MadrassaHubSlot.toolbar.value = null;
+    }
+    if (_publishedPhoneBell != null && identical(MadrassaHubSlot.phoneActions.value, _publishedPhoneBell)) {
+      MadrassaHubSlot.phoneActions.value = null;
     }
     // Write a waiting draft now (the timer would not run after dispose).
     if (_draftTimer?.isActive ?? false) {
@@ -422,6 +428,13 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
 
     _updateLocalSilent(sId, 'sabakLines', sabakLines);
     _updateLocalSilent(sId, 'currentLines', currentLines);
+    // The new lesson's para (user, 2026-12-18): when the teacher has not picked it yet, the
+    // para the student is learning now (estimate from lines memorised) is filled in; it can
+    // be changed in the student window.
+    if (sabakLines > 0 && _asInt(currentLocal['sabakPara']) == 0 && studentCache != null) {
+      final total = MadrassaHifzProgress.of(studentCache, studentId: sId);
+      _updateLocalSilent(sId, 'sabakPara', MadrassaHifzProgress.paraEstimate(total).now);
+    }
   }
 
   /// Approve / deny from the student editor: saved at once, like the bell.
@@ -451,6 +464,10 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
       _updateLocalSilent(sId, 'isLate', false);
       _updateLocalSilent(sId, 'timing', 'on_time');
       _updateLocalSilent(sId, 'arrivalTime', null);
+      _updateLocalSilent(sId, 'isOvertime', false);
+      _updateLocalSilent(sId, 'overtimeMinutes', null);
+      _updateLocalSilent(sId, 'overtimeReason', null);
+      _updateLocalSilent(sId, 'overtimeCheckedOutAt', null);
       _updateLocalSilent(sId, 'leaveStatus', 'approved');
       _updateLocalSilent(sId, 'isParentRequested', false);
       _updateLocalSilent(sId, 'leaveDecidedAt', nowIso);
@@ -463,6 +480,10 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
       _updateLocalSilent(sId, 'isLate', false);
       _updateLocalSilent(sId, 'timing', 'on_time');
       _updateLocalSilent(sId, 'arrivalTime', null);
+      _updateLocalSilent(sId, 'isOvertime', false);
+      _updateLocalSilent(sId, 'overtimeMinutes', null);
+      _updateLocalSilent(sId, 'overtimeReason', null);
+      _updateLocalSilent(sId, 'overtimeCheckedOutAt', null);
       if (hadPendingOrApprovedLeave) {
         _updateLocalSilent(sId, 'leaveStatus', 'denied');
         _updateLocalSilent(sId, 'isParentRequested', false);
@@ -599,6 +620,14 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
   String? _selectedStudentId;
   String _searchText = '';
   String _statusFilter = 'all';
+
+  /// The students the list shows now, in order (the phone window's Previous / Next).
+  List<Map<String, dynamic>> _shownOrder = const [];
+
+  void _rebuild() {
+    if (mounted) setState(() {});
+    _changeNotifier.value++;
+  }
   final TextEditingController _searchCtrl = TextEditingController();
   final Set<String> _seenRequestIds = {};
   bool _requestsPrimed = false;
@@ -730,6 +759,9 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
       initialDate: _selectedDate,
       firstDate: DateTime(now.year - 3),
       lastDate: DateTime(now.year + 1, 12, 31),
+      // Both calendars in one view (user, 2026-12-18).
+      dayCaption: (d) => IslamicCalendarHelper.calendarDayCaption(d, isUrdu: context.isUrdu),
+      monthCaption: (m) => IslamicCalendarHelper.calendarMonthCaption(m, isUrdu: context.isUrdu),
     );
     if (picked != null) await _goToDate(picked);
   }
@@ -1433,6 +1465,8 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
           return att == 'present';
         case 'late':
           return att == 'present' && (v['isLate'] == true || v['timing'] == 'late');
+        case 'overtime':
+          return att == 'present' && MadrassaOvertimeRules.isOvertime(v);
         case 'leave':
           return att == 'leave';
         case 'absent':
@@ -1441,6 +1475,9 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
           return _isPendingLeave(v);
         case 'unsaved':
           return _localChanges.containsKey((s['id'] ?? '').toString());
+        case 'todo':
+          // Something still to do (user, 2026-12-18): not marked, or present with items left.
+          return _summaryOf(s, v, nazra: _isNazraStudent(s, nazraOnly), urdu: false).left.isNotEmpty;
       }
       return true;
     }).toList();
@@ -1468,15 +1505,25 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
         onPressed: () => _goToDate(_selectedDate.subtract(const Duration(days: 1))),
         icon: const Icon(GIcons.back, size: 18),
       ),
-      OutlinedButton.icon(
-        style: OutlinedButton.styleFrom(
-          visualDensity: VisualDensity.compact,
-          minimumSize: const Size(0, 34),
-          padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3),
+      // Both dates in one button (user, 2026-12-18): the day and its Islamic date.
+      SizedBox(
+        child: OutlinedButton(
+          style: OutlinedButton.styleFrom(
+            visualDensity: VisualDensity.compact,
+            minimumSize: const Size(0, 44),
+            padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: 4),
+          ),
+          onPressed: _pickDate,
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(GIcons.calendar, size: 18, color: c.brand),
+            const SizedBox(width: Gsp.sp2),
+            Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(DateFormat('EEE, dd-MM-yyyy').format(_selectedDate),
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.label(c.textPrimary).copyWith(fontWeight: FontWeight.w700)),
+                Text(hijri, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.micro(c.brand).copyWith(fontWeight: FontWeight.w600)),
+            ]),
+          ]),
         ),
-        onPressed: _pickDate,
-        icon: const Icon(GIcons.calendar, size: 16),
-        label: Text(DateFormat('EEE, dd-MM-yyyy').format(_selectedDate), style: GText.label(c.textPrimary)),
       ),
       IconButton(
         tooltip: urdu ? 'اگلا دن' : 'Next day',
@@ -1507,7 +1554,6 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
     // The Madrassa hub's top bar already has the logo, the "Daily Log" title,
     // branch, sync, theme and language: this screen adds only its own controls.
     final dayCaption = [
-      hijri,
       urdu ? '$workingDays تعلیمی دن' : '$workingDays working days',
       'PTM ${DateFormat('EEE d MMM').format(ptmDate)}',
       if (nazraOnly) urdu ? 'صرف ناظرہ' : 'Nazra only',
@@ -1529,6 +1575,25 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
         }
       });
       header = const SizedBox.shrink();
+    } else if (narrow) {
+      // Phone (user, 2026-12-18: "bell next to sync … relayout this whole area"): the bell
+      // sits beside Sync in the hub's top bar; here one date card with both dates.
+      final inHub = MadrassaHubSlot.available(context);
+      if (inHub) {
+        final tile = _phoneBellTile(context, requests);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            _publishedPhoneBell = tile;
+            MadrassaHubSlot.phoneActions.value = tile;
+          }
+        });
+      }
+      header = _phoneDateCard(
+        context,
+        hijri: hijri,
+        caption: dayCaption,
+        trailing: inHub ? null : bell,
+      );
     } else {
       header = MadrassaErpControlBar(leading: [dateNav], caption: dayCaption, trailing: [bell]);
     }
@@ -1671,7 +1736,7 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
                 padding: EdgeInsets.fromLTRB(pad, Gsp.sp2, pad, 0),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   if (isReadOnly) ...[readOnlyBanner, const SizedBox(height: Gsp.sp2)],
-                  if (openDay) stats,
+                  if (openDay) _phoneStats(context, present: present, late: late, leave: leave, absent: absent, replied: replied, total: scoped.length),
                 ]),
               ),
             ]),
@@ -1899,10 +1964,12 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
           'all': urdu ? 'سب' : 'All',
           'present': context.l.present,
           'late': context.l.late,
+          'overtime': urdu ? 'اوورٹائم' : 'Overtime',
           'leave': context.l.leave,
           'absent': context.l.absent,
           'requests': urdu ? 'درخواستیں' : 'Leave requests',
           'unsaved': urdu ? 'غیر محفوظ' : 'Unsaved',
+        'todo': urdu ? 'کام باقی' : 'Still to do',
         },
         onChanged: (v) => setState(() => _statusFilter = v),
       ),
@@ -1953,10 +2020,12 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
         'all': urdu ? 'سب' : 'All',
         'present': context.l.present,
         'late': context.l.late,
+        'overtime': urdu ? 'اوورٹائم' : 'Overtime',
         'leave': context.l.leave,
         'absent': context.l.absent,
         'requests': urdu ? 'درخواستیں' : 'Leave requests',
         'unsaved': urdu ? 'غیر محفوظ' : 'Unsaved',
+        'todo': urdu ? 'کام باقی' : 'Still to do',
       };
       final filterMenu = PopupMenuButton<String>(
         tooltip: urdu ? 'فلٹر' : 'Filter',
@@ -2025,6 +2094,7 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
           ),
           Divider(height: 1, color: c.border),
           ?uploadNote,
+          _phoneTodoStrip(context, shown: shown, scoped: scoped, logData: logData, nazraOnly: nazraOnly, isReadOnly: isReadOnly),
           Expanded(
             child: _registerTable(context,
                 rows: shown, logData: logData, nazraOnly: nazraOnly, isReadOnly: isReadOnly, isPtmDay: isPtmDay, allowLeave: allowLeave),
@@ -2092,7 +2162,7 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
 
   // ── Table ──────────────────────────────────────────────────────────────────
 
-  static const double _wRoll = 40, _wAtt = 118, _wLate = 76, _wTick = 62, _wSabak = 110, _wLesson = 168, _wPtm = 74, _wAct = 64;
+  static const double _wRoll = 40, _wAtt = 118, _wLate = 76, _wOvertime = 78, _wTick = 62, _wSabak = 110, _wLesson = 168, _wPtm = 74, _wAct = 64;
 
   Widget _registerTable(
     BuildContext context, {
@@ -2127,7 +2197,7 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
       );
     }
     final allNazra = rows.every((s) => _isNazraStudent(s, nazraOnly));
-    final minWidth = 220 + _wRoll + _wAtt + _wLate + _wTick * 2 + _wSabak + _wLesson * 2 + _wAct + (isPtmDay ? _wPtm : 0) + 11 * Gsp.sp2 + 2 * Gsp.sp3;
+    final minWidth = 220 + _wRoll + _wAtt + _wLate + _wOvertime + _wTick * 2 + _wSabak + _wLesson * 2 + _wAct + (isPtmDay ? _wPtm : 0) + 12 * Gsp.sp2 + 2 * Gsp.sp3;
 
     Widget head(String label, double? w, {bool center = false}) {
       final t = Text(label.toUpperCase(), maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.overline(c.textMuted));
@@ -2150,6 +2220,7 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
           head(urdu ? 'طالب علم' : 'Student', null),
           head(urdu ? 'حاضری' : 'P · L · A', _wAtt),
           head(context.l.late, _wLate, center: true),
+          head(urdu ? 'اوورٹائم' : 'Overtime', _wOvertime, center: true),
           head(context.l.uniform, _wTick, center: true),
           head(urdu ? 'جواب' : 'Replied', _wTick, center: true),
           head(urdu ? 'سبق' : 'Sabak', _wSabak, center: true),
@@ -2413,6 +2484,24 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
             onTap: canEdit ? () => _toggleLate(sId, !isLate, v) : null,
           )
         : muted('—');
+    final isOvertime = MadrassaOvertimeRules.isOvertime(v);
+    final overtimeReleased = MadrassaOvertimeRules.isReleased(v);
+    final overtimeTick = present
+        ? MadrassaTick(
+            on: isOvertime,
+            color: overtimeReleased ? c.success : c.danger,
+            onIcon: overtimeReleased ? GIcons.checkCircle : Icons.schedule_rounded,
+            label: isOvertime && !MadrassaErp.narrow(context)
+                ? (overtimeReleased
+                    ? MadrassaOvertimeRules.formattedReleaseTime(v).replaceAll(' ', '')
+                    : (MadrassaOvertimeRules.minutesOf(v) != null ? '${MadrassaOvertimeRules.minutesOf(v)}m' : null))
+                : null,
+            tooltip: isOvertime
+                ? MadrassaOvertimeRules.statusLabel(v, urdu: urdu)
+                : (urdu ? 'اضافی پڑھائی / اوورٹائم کے لیے روکیں' : 'Mark overtime / held back to study'),
+            onTap: canEdit ? () => _editOvertime(sId, s, v) : null,
+          )
+        : muted('—');
     final uniformTick = MadrassaTick(
       on: uniform,
       color: att == 'leave' ? c.info : c.success,
@@ -2459,53 +2548,11 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
       ),
     ]);
 
-    // Phone: two short lines per student instead of a wide grid.
+    // Phone: the row only shows the day (marked / still left); marks are made in the
+    // student window (user, 2026-12-18).
     if (MadrassaErp.narrow(context)) {
-      // Icon instead of a word label keeps all marks and Sabak on one line.
-      Widget labelled(IconData icon, String label, Widget child) => Tooltip(
-            message: label,
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              child,
-            ]),
-          );
-      return Material(
-        color: rowColor,
-        child: InkWell(
-          onTap: () => _openStudent(s),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: Gsp.sp2, vertical: 6),
-            decoration: BoxDecoration(
-              border: BorderDirectional(
-                bottom: BorderSide(color: c.border),
-                start: BorderSide(color: selected ? c.brand : (unsaved ? c.warning : Colors.transparent), width: 3),
-              ),
-            ),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Row(children: [
-                SizedBox(
-                  width: 26,
-                  child: Text(s['rollNumber']?.toString() ?? '—', style: GText.label(c.textMuted)),
-                ),
-                Expanded(child: nameBlock),
-                const SizedBox(width: Gsp.sp2),
-                attCell,
-              ]),
-              if (!pendingLeave && att != 'leave')
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(start: 26 + 34 + Gsp.sp2 + 2),
-                  child: Row(children: [
-                    if (present) ...[labelled(GIcons.time, context.l.late, lateTick), const SizedBox(width: Gsp.sp2)],
-                    labelled(GIcons.clothes, context.l.uniform, uniformTick),
-                    const SizedBox(width: Gsp.sp2),
-                    labelled(GIcons.whatsapp, context.l.parentReplied, repliedTick),
-                    const Spacer(),
-                    if (present) SizedBox(width: 100, child: sabakCell),
-                  ]),
-                ),
-            ]),
-          ),
-        ),
-      );
+      return _phoneRow(context, s, v,
+          nazra: nazra, selected: selected, unsaved: unsaved, sub: sub, isReadOnly: isReadOnly);
     }
 
     return RepaintBoundary(
@@ -2532,6 +2579,7 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
                 Expanded(child: nameBlock),
                 SizedBox(width: _wAtt, child: attCell),
                 SizedBox(width: _wLate, child: Center(child: lateTick)),
+                SizedBox(width: _wOvertime, child: Center(child: overtimeTick)),
                 SizedBox(width: _wTick, child: Center(child: uniformTick)),
                 SizedBox(width: _wTick, child: Center(child: repliedTick)),
                 SizedBox(width: _wSabak, child: sabakCell),
@@ -2615,6 +2663,122 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
     }
   }
 
+  Future<void> _editOvertime(String sId, Map<String, dynamic> student, Map<String, dynamic> v) async {
+    final c = context.comfort;
+    final urdu = context.isUrdu;
+    final name = (student['name'] ?? '').toString().trim();
+    var held = MadrassaOvertimeRules.isOvertime(v);
+    int? minutes = MadrassaOvertimeRules.minutesOf(v) ?? 30;
+    var releasedAt = MadrassaOvertimeRules.releaseRawOf(v);
+    final reasonCtrl = TextEditingController(text: MadrassaOvertimeRules.reasonOf(v));
+    try {
+      final action = await showDialog<String>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setD) => GmwfDialog(
+            icon: Icons.schedule_rounded,
+            tone: held ? (releasedAt.isNotEmpty ? c.success : c.danger) : c.warning,
+            title: urdu ? 'اضافی پڑھائی / اوورٹائم' : 'Overtime / Held back',
+            subtitle: name,
+            body: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SwitchListTile.adaptive(
+                  contentPadding: EdgeInsets.zero,
+                  value: held,
+                  title: Text(
+                    urdu ? 'سبق کے لیے روکا گیا' : 'Hold student for extra study',
+                    style: GText.body1Bold(c.textPrimary),
+                  ),
+                  subtitle: Text(
+                    urdu ? 'والدین کی اسکرین پر نظر آئے گا' : 'Shown on the Guardian portal',
+                    style: GText.caption(c.textSecondary),
+                  ),
+                  onChanged: (val) => setD(() {
+                    held = val;
+                    if (!val) releasedAt = '';
+                  }),
+                ),
+                if (held) ...[
+                  const SizedBox(height: Gsp.sp3),
+                  Text(urdu ? 'دورانیہ (منٹ)' : 'Duration (minutes)', style: GText.label(c.textSecondary)),
+                  const SizedBox(height: Gsp.sp2),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final m in MadrassaOvertimeRules.quickMinutes)
+                        ChoiceChip(
+                          label: Text(urdu ? '$m منٹ' : '$m min'),
+                          selected: minutes == m,
+                          onSelected: (_) => setD(() => minutes = m),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: Gsp.sp3),
+                  TextField(
+                    controller: reasonCtrl,
+                    decoration: InputDecoration(
+                      labelText: urdu ? 'وجہ (اختیاری)' : 'Reason (optional)',
+                      hintText: urdu ? 'مثلاً سبق یاد نہیں تھا' : 'e.g. Incomplete Sabak / revision',
+                      border: const OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: Gsp.sp3),
+                  if (releasedAt.isNotEmpty)
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: c.successBg,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: c.success.withValues(alpha: 0.4)),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(GIcons.checkCircle, size: 18, color: c.success),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              urdu
+                                  ? 'رخصت / چیک آؤٹ: ${MadrassaOvertimeRules.formattedReleaseTime({'overtimeCheckedOutAt': releasedAt})}'
+                                  : 'Released / Checked out: ${MadrassaOvertimeRules.formattedReleaseTime({'overtimeCheckedOutAt': releasedAt})}',
+                              style: GText.body2Bold(c.success),
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  else
+                    OutlinedButton.icon(
+                      onPressed: () => setD(() => releasedAt = DateTime.now().toUtc().toIso8601String()),
+                      icon: const Icon(Icons.logout_rounded, size: 18),
+                      label: Text(urdu ? 'ابھی رخصت / چیک آؤٹ کریں' : 'Mark Checked Out / Released Now'),
+                    ),
+                ],
+              ],
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx), child: Text(urdu ? 'منسوخ' : 'Cancel')),
+              GmwfPrimaryButton(
+                label: urdu ? 'محفوظ کریں' : 'Save',
+                onPressed: () => Navigator.pop(ctx, 'save'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (action == 'save') {
+        _updateLocalSilent(sId, 'isOvertime', held);
+        _updateLocalSilent(sId, 'overtimeMinutes', held ? minutes : null);
+        _updateLocalSilent(sId, 'overtimeReason', held && reasonCtrl.text.trim().isNotEmpty ? reasonCtrl.text.trim() : null);
+        _updateLocalSilent(sId, 'overtimeCheckedOutAt', held && releasedAt.isNotEmpty ? releasedAt : null);
+      }
+    } finally {
+      disposeAfterClose([reasonCtrl]);
+    }
+  }
+
   Widget _miniIconButton(IconData icon, VoidCallback? onTap, {String? tooltip, Color? color}) {
     final c = context.comfort;
     // Fixed 28 px target: IconButton grows to the theme's minimum size (40+)
@@ -2695,10 +2859,37 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
         isScrollControlled: true,
         useSafeArea: true,
         backgroundColor: context.comfort.surface,
-        builder: (ctx) => _urduSafe(FractionallySizedBox(
-          heightFactor: 0.88,
-          child: _studentPanel(s, isPtmDay: isPtmDay, isReadOnly: isReadOnly, allowLeave: allowLeave, onClose: () => Navigator.pop(ctx)),
-        )),
+        // Previous / Next walk the list as shown (user, 2026-12-18), without closing.
+        builder: (ctx) {
+          final order = List<Map<String, dynamic>>.of(_shownOrder);
+          var index = order.indexWhere((e) => (e['id'] ?? '').toString() == sId);
+          if (index < 0) {
+            order.insert(0, s);
+            index = 0;
+          }
+          return StatefulBuilder(builder: (ctx2, setSheet) {
+            final current = order[index];
+            void go(int to) {
+              setSheet(() => index = to);
+              if (mounted) setState(() => _selectedStudentId = (order[to]['id'] ?? '').toString());
+            }
+
+            return _urduSafe(FractionallySizedBox(
+              heightFactor: 0.88,
+              child: _studentPanel(
+                current,
+                isPtmDay: isPtmDay,
+                isReadOnly: isReadOnly,
+                allowLeave: allowLeave,
+                phone: true,
+                position: '${index + 1} / ${order.length}',
+                onPrev: index > 0 ? () => go(index - 1) : null,
+                onNext: index < order.length - 1 ? () => go(index + 1) : null,
+                onClose: () => Navigator.pop(ctx),
+              ),
+            ));
+          });
+        },
       );
     } else {
       done = showDialog<void>(
@@ -2723,6 +2914,10 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
     required bool isPtmDay,
     required bool isReadOnly,
     required bool allowLeave,
+    bool phone = false,
+    String? position,
+    VoidCallback? onPrev,
+    VoidCallback? onNext,
     required VoidCallback onClose,
   }) {
     final c = context.comfort;
@@ -2733,6 +2928,9 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
       decoration: BoxDecoration(color: c.surface, borderRadius: MadrassaErp.radius, border: Border.all(color: c.border)),
       clipBehavior: Clip.antiAlias,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (phone)
+          _phoneHeader(context, s, position: position, onPrev: onPrev, onNext: onNext, onClose: onClose)
+        else ...[
         Container(
           color: c.surfaceSunken,
           padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp4, Gsp.sp3, Gsp.sp2, Gsp.sp3),
@@ -2746,6 +2944,19 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
                 ),
               ]),
             ),
+            if (position != null) ...[
+              IconButton(
+                tooltip: urdu ? 'پچھلا طالب علم' : 'Previous student',
+                onPressed: onPrev,
+                icon: const Icon(GIcons.back),
+              ),
+              Text(position, style: GText.caption(c.textMuted).copyWith(fontWeight: FontWeight.w600)),
+              IconButton(
+                tooltip: urdu ? 'اگلا طالب علم' : 'Next student',
+                onPressed: onNext,
+                icon: const Icon(GIcons.forward),
+              ),
+            ],
             IconButton(tooltip: urdu ? 'بند کریں' : 'Close', onPressed: onClose, icon: const Icon(GIcons.close)),
           ]),
         ),
@@ -2765,17 +2976,29 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
           ),
         ),
         Divider(height: 1, color: c.border),
+        ],
         Expanded(
           child: ValueListenableBuilder<int>(
             valueListenable: _changeNotifier,
             builder: (context, _, _) {
+              if (phone) {
+                // Phone: big tiles and the lesson with its para (daily_log_phone.dart).
+                return SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(Gsp.sp3, Gsp.sp2, Gsp.sp3, Gsp.sp2),
+                  child: _phoneEditor(context, s, isPtmDay: isPtmDay, isReadOnly: isReadOnly, allowLeave: allowLeave),
+                );
+              }
               final view = _viewOf(sId);
               // The editor picks its layout from the screen width; inside a panel
               // it must use its narrow (stacked) layout.
               final mq = MediaQuery.of(context);
               return SingleChildScrollView(
                 padding: const EdgeInsets.all(Gsp.sp3),
-                child: MediaQuery(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  // Teacher's note for the parent (user, 2026-12-18).
+                  _teacherNoteLine(context, sId, view, canEdit: !isReadOnly),
+                  const SizedBox(height: Gsp.sp2),
+                  MediaQuery(
                   data: mq.copyWith(size: Size(420, mq.size.height)),
                   child: _StudentLogCard(
                   key: ValueKey('panel_${sId}_$_dateKey'),
@@ -2798,6 +3021,7 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
                   buildRatioDropdown: _buildRatioDropdown,
                   ),
                 ),
+                ]),
               );
             },
           ),
@@ -2911,29 +3135,8 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
         return;
       }
 
-      final studentCache = MadrassaLocalStorage.getStudentCached(_effectiveBranch, studentId) ?? <String, dynamic>{'id': studentId};
-      studentCache['photoUrl'] = b64;
-      studentCache['photoBase64'] = b64;
-      studentCache['studentPhotoBase64'] = b64;
-      await MadrassaLocalStorage.cacheStudent(_effectiveBranch, studentId, studentCache);
-
-      // Broadcast via LAN
-      try {
-        RealtimeManager().sendMessage(RealtimeEvents.payload(
-          type: RealtimeEvents.saveMadrassaStudent,
-          data: studentCache,
-          branchId: _effectiveBranch,
-        ));
-      } catch (e, st) { logQuiet(e, st, 'daily_log_view#1'); }
-
-      // Always enqueue sync
-      await LocalStorageService.enqueueSync({
-        'type': 'save_madrassa_student',
-        'branchId': _effectiveBranch,
-        'studentId': studentId,
-        'data': studentCache,
-      });
-      unawaited(SyncService().triggerUpload());
+      // One shared photo save: dated, kept against older copies, uploaded as a photo change.
+      await MadrassaLocalStorage.saveStudentPhoto(_effectiveBranch, studentId, b64);
 
       if (mounted) {
         setState(() {
@@ -3841,6 +4044,9 @@ class _StudentLogCard extends StatelessWidget {
     }
   }
 
+  static int _paraOf(Map log) =>
+      log['sabakPara'] is num ? (log['sabakPara'] as num).toInt() : (int.tryParse(log['sabakPara']?.toString() ?? '') ?? 0);
+
   static TimeOfDay _parseTimeOfDay(String? timeStr) {
     if (timeStr == null || timeStr.trim().isEmpty) return TimeOfDay.now();
     try {
@@ -3925,17 +4131,23 @@ class _StudentLogCard extends StatelessWidget {
     );
   }
 
-  Widget _buildSabakField(BuildContext context, String sId, int lines, {bool isDark = false}) {
+  Widget _buildSabakField(BuildContext context, String sId, int lines, {bool isDark = false, int sabakPara = 0}) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          context.isUrdu ? 'سبق (لائنیں)' : 'Sabak (Lines)',
+          context.isUrdu ? 'سبق (پارہ / لائنیں)' : 'Sabak (Para / Lines)',
           style: context.urduStyle(style: TextStyle(fontSize: 11, color: context.comfort.textSecondary, fontWeight: FontWeight.bold)),
         ),
         const SizedBox(height: 4),
         Row(
           children: [
+            // The new lesson's para (user, 2026-12-18).
+            SizedBox(
+              width: 64,
+              child: buildParaDropdown(context, sabakPara, !isReadOnly, (val) => onUpdateLocal(sId, 'sabakPara', val ?? 0)),
+            ),
+            const SizedBox(width: 8),
             IconButton(
               icon: Icon(Icons.remove_circle_outline, color: context.comfort.danger, size: 20),
               onPressed: (isReadOnly || lines == 0)
@@ -5267,7 +5479,7 @@ class _StudentLogCard extends StatelessWidget {
                 ? Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _buildSabakField(context, sId, lines, isDark: isDark),
+                      _buildSabakField(context, sId, lines, isDark: isDark, sabakPara: _paraOf(log)),
                       if (!isStudentNazra) ...[
                         const SizedBox(height: 12),
                         _buildSabkiField(context, sabkiPara, sabkiRatio, isDark: isDark),
@@ -5284,7 +5496,7 @@ class _StudentLogCard extends StatelessWidget {
                 : (isStudentNazra
                     ? Row(
                         children: [
-                          Expanded(child: _buildSabakField(context, sId, lines, isDark: isDark)),
+                          Expanded(child: _buildSabakField(context, sId, lines, isDark: isDark, sabakPara: _paraOf(log))),
                           const SizedBox(width: 16),
                           Expanded(child: _buildRukuField(context, sId, rukuPara, rukuVal, isDark: isDark)),
                           const SizedBox(width: 16),
@@ -5293,7 +5505,7 @@ class _StudentLogCard extends StatelessWidget {
                       )
                     : Row(
                         children: [
-                          Expanded(child: _buildSabakField(context, sId, lines, isDark: isDark)),
+                          Expanded(child: _buildSabakField(context, sId, lines, isDark: isDark, sabakPara: _paraOf(log))),
                           const SizedBox(width: 16),
                           Expanded(child: _buildSabkiField(context, sabkiPara, sabkiRatio, isDark: isDark)),
                           const SizedBox(width: 16),

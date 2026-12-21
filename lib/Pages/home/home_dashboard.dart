@@ -1328,17 +1328,285 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
 
   Widget _skeleton(BuildContext context, double width) {
     final c = context.comfort;
-    Widget block([double? h]) => Container(
+    final activeBranch = _userBranch;
+    final hasDispensary = LocalStorageService.hasBranchFacility(activeBranch, 'dispensary') && _dept(ModuleCategory.dispensary);
+    final hasDasterkhwaan = LocalStorageService.hasBranchFacility(activeBranch, 'dasterkhwaan') && _dept(ModuleCategory.dasterkhwaan);
+    final hasMadrassa = LocalStorageService.hasBranchFacility(activeBranch, 'madrassa') && _dept(ModuleCategory.madrassa);
+    final hasSchool = LocalStorageService.hasBranchFacility(activeBranch, 'school') && _dept(ModuleCategory.school);
+    final showRanking = !_ownOnly || _isBranchManager;
+    final showPatientsByCategory = hasDispensary || !_ownOnly;
+
+    final rawKpiCount = (hasDispensary ? 2 : 0) +
+        (_showDonations ? 1 : 0) +
+        (hasDasterkhwaan ? 1 : 0) +
+        (_showStaff ? 1 : 0) +
+        (hasMadrassa ? 2 : 0) +
+        (hasSchool ? 1 : 0);
+    final wideEduCombined = width >= 1060 && (hasMadrassa || hasSchool);
+    final kpiCount = wideEduCombined
+        ? (rawKpiCount - (hasMadrassa ? 2 : 0) - (hasSchool ? 1 : 0) + 1).clamp(1, 8)
+        : rawKpiCount.clamp(1, 8);
+
+    Widget bar(double h, {double? w, BorderRadius? radius}) => Container(
           height: h,
-          decoration: BoxDecoration(color: c.surfaceSunken, borderRadius: Gr.card, border: Border.all(color: c.border)),
+          width: w,
+          decoration: BoxDecoration(
+            color: c.border.withValues(alpha: 0.45),
+            borderRadius: radius ?? BorderRadius.circular(6),
+          ),
         );
+
+    Widget kpiSkeleton() => Container(
+          height: GKpiTile.height,
+          padding: const EdgeInsets.all(Gsp.sp4),
+          decoration: BoxDecoration(
+            color: c.surface,
+            borderRadius: Gr.card,
+            border: Border.all(color: c.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  bar(12, w: 92),
+                  bar(26, w: 26, radius: BorderRadius.circular(8)),
+                ],
+              ),
+              bar(24, w: 76),
+              bar(10, w: 118),
+            ],
+          ),
+        );
+
+    Widget spotlightSkeleton({double? height}) => Container(
+          height: height,
+          padding: const EdgeInsets.all(Gsp.sp4),
+          decoration: BoxDecoration(
+            color: c.surface,
+            borderRadius: Gr.card,
+            border: Border.all(color: c.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  bar(18, w: 110, radius: Gr.chip),
+                  bar(18, w: 54, radius: Gr.chip),
+                ],
+              ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  bar(20, w: 130),
+                  const SizedBox(height: 8),
+                  bar(28, w: 90),
+                  const SizedBox(height: 6),
+                  bar(10, w: 140),
+                ],
+              ),
+              Column(
+                children: [
+                  bar(10, w: double.infinity),
+                  const SizedBox(height: 8),
+                  bar(10, w: double.infinity),
+                ],
+              ),
+            ],
+          ),
+        );
+
+    Widget chartSkeleton({double titleWidth = 130, bool bars = false}) => Container(
+          height: 320,
+          padding: const EdgeInsets.all(Gsp.sp4),
+          decoration: BoxDecoration(
+            color: c.surface,
+            borderRadius: Gr.card,
+            border: Border.all(color: c.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  bar(15, w: titleWidth),
+                  bar(12, w: 72),
+                ],
+              ),
+              const SizedBox(height: 6),
+              bar(10, w: 170),
+              const Spacer(),
+              if (bars)
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    for (final h in const [110.0, 165.0, 85.0, 145.0, 125.0, 175.0]) ...[
+                      Expanded(child: bar(h, radius: const BorderRadius.vertical(top: Radius.circular(6)))),
+                      const SizedBox(width: 10),
+                    ],
+                  ],
+                )
+              else
+                Column(
+                  children: [
+                    bar(130, w: double.infinity, radius: BorderRadius.circular(10)),
+                    const SizedBox(height: Gsp.sp3),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        for (var i = 0; i < 5; i++) bar(10, w: 42),
+                      ],
+                    ),
+                  ],
+                ),
+            ],
+          ),
+        );
+
+    Widget donutSkeleton() => Container(
+          height: 320,
+          padding: const EdgeInsets.all(Gsp.sp4),
+          decoration: BoxDecoration(
+            color: c.surface,
+            borderRadius: Gr.card,
+            border: Border.all(color: c.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              bar(15, w: 120),
+              const SizedBox(height: 6),
+              bar(10, w: 140),
+              const Spacer(),
+              Center(
+                child: Container(
+                  width: 128,
+                  height: 128,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: c.border.withValues(alpha: 0.45), width: 20),
+                  ),
+                ),
+              ),
+              const Spacer(),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  bar(10, w: 54),
+                  bar(10, w: 54),
+                  bar(10, w: 54),
+                ],
+              ),
+            ],
+          ),
+        );
+
+    Widget panelSkeleton(double h, {int rows = 4}) => Container(
+          height: h,
+          padding: const EdgeInsets.all(Gsp.sp4),
+          decoration: BoxDecoration(
+            color: c.surface,
+            borderRadius: Gr.card,
+            border: Border.all(color: c.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  bar(15, w: 140),
+                  bar(12, w: 60),
+                ],
+              ),
+              const SizedBox(height: Gsp.sp4),
+              for (var i = 0; i < rows; i++) ...[
+                if (i > 0) const SizedBox(height: Gsp.sp3),
+                Row(
+                  children: [
+                    bar(28, w: 28, radius: BorderRadius.circular(8)),
+                    const SizedBox(width: Gsp.sp3),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          bar(12, w: 160),
+                          const SizedBox(height: 6),
+                          bar(10, w: 100),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: Gsp.sp3),
+                    bar(12, w: 48),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        );
+
+    final Widget topBentoSkeleton;
+    if (showRanking && width >= 1060) {
+      topBentoSkeleton = Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            flex: 3,
+            child: homeGrid(width * 0.72, List.generate(kpiCount.clamp(1, 6), (_) => kpiSkeleton()), max: 3),
+          ),
+          const SizedBox(width: Gsp.sp4),
+          Expanded(
+            flex: 1,
+            child: spotlightSkeleton(height: GKpiTile.height * 2 + Gsp.sp4),
+          ),
+        ],
+      );
+    } else if (showRanking) {
+      topBentoSkeleton = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          spotlightSkeleton(height: 190),
+          const SizedBox(height: Gsp.sp4),
+          homeGrid(width, List.generate(kpiCount, (_) => kpiSkeleton())),
+        ],
+      );
+    } else {
+      topBentoSkeleton = homeGrid(width, List.generate(kpiCount, (_) => kpiSkeleton()));
+    }
+
     final shimmer = homeMotionOff(context);
     Widget content = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      homeGrid(width, List.generate(8, (_) => block(GKpiTile.height))),
-      const SizedBox(height: Gsp.sp4),
-      homeRow(width, height: 360, [(2, block(360)), (1, block(360))]),
-      const SizedBox(height: Gsp.sp4),
-      homeRow(width, height: 380, [(2, block(380)), (3, block(380))]),
+      topBentoSkeleton,
+      const SizedBox(height: Gsp.sp3),
+      homeRow(width, height: 320, [
+        (2, chartSkeleton(titleWidth: 130, bars: false)),
+        if (showPatientsByCategory) (1, donutSkeleton()),
+      ]),
+      if (showRanking) ...[
+        const SizedBox(height: Gsp.sp3),
+        homeRow(width, height: 320, [
+          (2, chartSkeleton(titleWidth: 140, bars: true)),
+          (3, panelSkeleton(320, rows: 5)),
+        ]),
+      ],
+      const SizedBox(height: Gsp.sp3),
+      homeRow(width, height: 280, [
+        (1, panelSkeleton(280, rows: 4)),
+        (1, panelSkeleton(280, rows: 4)),
+      ]),
+      if (_showDonations || hasDispensary || !_ownOnly) ...[
+        const SizedBox(height: Gsp.sp3),
+        homeRow(width, height: 270, [
+          if (_showDonations) (1, panelSkeleton(270, rows: 4)),
+          if (hasDispensary || !_ownOnly) (1, panelSkeleton(270, rows: 4)),
+        ]),
+      ],
     ]);
     if (!shimmer) content = content.loadingShimmer(context);
     // Say what is loading above the placeholder blocks (user, 2026-12-05).
