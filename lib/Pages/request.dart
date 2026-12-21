@@ -3382,7 +3382,10 @@ class _StableRequestTabState extends State<_StableRequestTab>
       AppToast.showSnackBar(context, 
           SnackBar(
               // A rule's own sentence (StateError) is shown as it is, without "Bad state:".
-              content: Text(e is StateError ? "Not approved: ${e.message}" : "Error: $e"),
+              content: Text(e is StateError
+                  ? "Not approved: ${e.message}"
+                  : (e is String ? "Not approved: $e" : "Error: $e")),
+              duration: const Duration(seconds: 8),
               backgroundColor: context.mounted ? context.comfort.danger : null));
     }
   }

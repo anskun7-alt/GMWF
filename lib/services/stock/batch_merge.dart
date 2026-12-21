@@ -28,6 +28,7 @@ import '../sync_service.dart';
 import 'expiry_format.dart';
 import 'stock_actions.dart';
 import 'stock_delete_archive.dart';
+import 'stock_cloud.dart';
 import 'stock_ledger.dart';
 import 'stock_log.dart';
 import 'stock_pool.dart';
@@ -215,6 +216,23 @@ class BatchMerge {
     return (pool: pool, fromId: fromId, intoId: intoId, expiry: expiry);
   }
 
+  /// The stored ids of a merge's two batches on this PC (the id as sent, or without / with
+  /// the "null--" camp prefix of old records), or null when either is not here at all.
+  /// A batch already removed counts as here (mergeBatches then says what happened).
+  @visibleForTesting
+  static ({String fromId, String intoId})? resolveIds(String fromId, String intoId, StockPool pool) {
+    String? find(String id) {
+      for (final c in [id, if (id.startsWith('null--')) id.substring(6) else 'null--$id']) {
+        if (c.isNotEmpty && StockLedger.item(pool.key, c) != null) return c;
+      }
+      return null;
+    }
+    final f = find(fromId.trim());
+    final i = find(intoId.trim());
+    if (f == null || i == null) return null;
+    return (fromId: f, intoId: i);
+  }
+
   /// Applies an approved `merge_batches` request. Throws a plain sentence when the merge
   /// cannot be made (the request then stays pending and the approver can reject it).
   /// Approving again (another PC, the other screen) moves nothing more.
@@ -224,24 +242,25 @@ class BatchMerge {
     if (t == null) throw 'This merge request does not say which batches to merge.';
     if (reqId.isEmpty) throw 'This merge request has no id.';
     await StockLedger.ensureOpen();
-    // If the approving PC has no local copy of this pool (e.g. approving for another camp),
-    // seed the two batches from the request's snapshot so the merge movements can be recorded.
-    if (StockLedger.items(pool: t.pool.key, includeDeleted: true).isEmpty && request['items'] is List) {
-      for (final raw in request['items'] as List) {
-        if (raw is! Map) continue;
-        final id = (raw['medicineId'] ?? raw['oldId'] ?? '').toString().trim();
-        if (id.isEmpty) continue;
-        await StockLedger.saveDetails(t.pool.key, id, Map<String, dynamic>.from(raw));
-        final q = _qty(raw).toDouble();
-        if (q > 0) {
-          await StockActions.restock(t.pool, id, q, ref: 'merge seed', opKey: 'seed-$reqId-$id');
-        }
-      }
+    // The approving PC must hold both batches of that place. An HQ PC often has no copy of a
+    // camp's stock (2026-12-21: "One of the batches is not in this stock place any more" on
+    // every Haji Camp merge): read the place's stock from the cloud once, then look again.
+    // The old code made the missing batches up from the request as new stock-ins, which
+    // uploaded and could double the stock in the cloud.
+    var ids = resolveIds(t.fromId, t.intoId, t.pool);
+    if (ids == null) {
+      await StockCloud.download(t.pool, full: true);
+      ids = resolveIds(t.fromId, t.intoId, t.pool);
+    }
+    if (ids == null) {
+      throw 'This PC does not have both batches of ${t.pool.camp == null || t.pool.camp!.isEmpty ? t.pool.branch : CampSessionService.getCampLabel(t.pool.camp!)}, '
+          'and they could not be read from the cloud (no internet, or the daily limit is used up). '
+          'Nothing was merged; the request stays pending. Try again later, or approve it on a PC of that place.';
     }
     final res = await StockActions.mergeBatches(
       t.pool,
-      t.fromId,
-      t.intoId,
+      ids.fromId,
+      ids.intoId,
       mergeId: reqId,
       by: approvedBy,
       reason: (request['reason'] ?? 'approved merge request').toString(),
