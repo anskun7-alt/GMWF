@@ -1,5 +1,9 @@
 import 'dart:math';
 
+import 'package:hive/hive.dart';
+
+import 'package:gmwf/utils/quiet_log.dart';
+
 class RealtimeEvents {
   // ---- Core protocol keys ----
   static const String eventType = 'event_type';
@@ -121,6 +125,59 @@ class RealtimeEvents {
   static const String identified = 'identified';
   static const String identifyRequest = 'identify_request';
 
+  // ── Message version: this PC's clock, but never going backwards ───────────────────────────
+  // The server (and the other desks) drop a message whose version is lower than the last one
+  // they had from the same PC for the same record: that is how an old re-sent copy is kept
+  // from undoing a newer one. The version was the plain clock, so when Windows corrected a
+  // fast clock (or a PC with a weak clock battery lost its time), every later edit of the
+  // same record was confirmed by the server but not stored. Now a version is always higher
+  // than the one before, also after the app is restarted.
+  static int _lastVersion = 0;
+  static int _versionKept = 0;
+  static bool _versionLoaded = false;
+  static const String _versionFlag = 'lan_last_version';
+
+  /// The version for a new message at clock time [nowMs]. Split out so tests can set the clock.
+  static int versionFor(int nowMs) {
+    _lastVersion = nowMs > _lastVersion ? nowMs : _lastVersion + 1;
+    return _lastVersion;
+  }
+
+  static int nextVersion() {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    try {
+      if (!_versionLoaded && Hive.isBoxOpen('app_flags')) {
+        _versionLoaded = true;
+        final kept = Hive.box('app_flags').get(_versionFlag);
+        // A kept figure more than a day ahead is a clock that was badly wrong: not followed.
+        if (kept is int && kept > _lastVersion && kept < now + 86400000) {
+          _lastVersion = kept;
+          _versionKept = kept;
+        }
+      }
+    } catch (e, st) {
+      logQuiet(e, st, 'realtime_events#version_load');
+    }
+    final v = versionFor(now);
+    try {
+      // Kept on disk every 5 minutes, and at once while the version runs ahead of the clock.
+      if (Hive.isBoxOpen('app_flags') && (v - _versionKept > 300000 || (v > now && v - _versionKept > 1000))) {
+        _versionKept = v;
+        Hive.box('app_flags').put(_versionFlag, v);
+      }
+    } catch (e, st) {
+      logQuiet(e, st, 'realtime_events#version_keep');
+    }
+    return v;
+  }
+
+  /// Tests only.
+  static void resetVersionForTests() {
+    _lastVersion = 0;
+    _versionKept = 0;
+    _versionLoaded = false;
+  }
+
   /// CRITICAL: Creates payload with branchId ONLY at top level
   /// This prevents routing confusion where branchId appears in multiple places
   static Map<String, dynamic> payload({
@@ -148,7 +205,7 @@ class RealtimeEvents {
     final msgId = 'msg_${DateTime.now().microsecondsSinceEpoch}_${Random().nextInt(999999)}';
     final version = (data['version'] is int)
         ? (data['version'] as int)
-        : (int.tryParse(data['version']?.toString() ?? '') ?? DateTime.now().millisecondsSinceEpoch);
+        : (int.tryParse(data['version']?.toString() ?? '') ?? nextVersion());
     final deviceId = (data['deviceId'] ?? data['device_id'] ?? data['_deviceId'])?.toString() ?? 'device_local';
 
     final map = {

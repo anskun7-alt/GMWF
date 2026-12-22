@@ -6884,7 +6884,9 @@ class _InventoryPageState extends State<InventoryPage>
                       ),
                     ),
                   ]),
-                  if (data['reviewedAt'] != null) ...[
+                  // A decision stored on this PC or sent over the LAN carries its time as
+                  // text, not a Timestamp: casting it crashed the History list.
+                  if (_reqTs(data['reviewedAt']) != null) ...[
                     const SizedBox(height: 4),
                     Row(children: [
                       Icon(Icons.access_time_rounded,
@@ -6892,7 +6894,7 @@ class _InventoryPageState extends State<InventoryPage>
                       const SizedBox(width: 5),
                       Text(
                         DateFormat('dd-MM-yyyy, hh:mm a').format(
-                            (data['reviewedAt'] as Timestamp).toDate()),
+                            _reqTs(data['reviewedAt'])!.toDate()),
                         style: TextStyle(
                             fontSize: 11, color: c.textSecondary),
                       ),

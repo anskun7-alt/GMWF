@@ -922,7 +922,9 @@ class _DispensarScreenState extends State<DispensarScreen> with AutomaticKeepAli
             key: ValueKey(_selectedQueueEntry!['serial'] ?? _selectedQueueEntry!['id']),
             branchId: widget.branchId,
             queueEntry: _selectedQueueEntry!,
-            onDispensed: () => setState(() { _selectedQueueEntry = null; _showingForm = false; }),
+            onDispensed: () {
+              if (mounted) setState(() { _selectedQueueEntry = null; _showingForm = false; });
+            },
             onDispenseBusyChanged: (busy) {
               if (_isDispenseBusy != busy && mounted) {
                 setState(() => _isDispenseBusy = busy);

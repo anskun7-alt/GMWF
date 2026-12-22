@@ -184,7 +184,9 @@ class ConnectionManager {
       debugPrint('[ConnectionManager] RealtimeManager requested rediscovery after failed retries');
       _reconnectAttempts = 0;
       _reconnectTimer?.cancel();
-      _reconnectTimer = Timer(const Duration(milliseconds: 300), () {
+      // A PC the server has just turned away waits (see RealtimeManager.refusedHoldSeconds).
+      final hold = RealtimeManager().refusedHoldSeconds;
+      _reconnectTimer = Timer(hold > 0 ? Duration(seconds: hold) : const Duration(milliseconds: 300), () {
         _reconnectTimer = null;
         _tryConnect();
       });
@@ -689,8 +691,9 @@ class ConnectionManager {
     // Capped at 10 s: a clinic PC waiting a minute between attempts looked permanently
     // disconnected after a short server restart (each discovery round itself takes ~12 s).
     const delays = [2, 3, 5, 10];
-    final delay =
-        delays[_reconnectAttempts.clamp(0, delays.length - 1)];
+    final hold = RealtimeManager().refusedHoldSeconds;
+    final usual = delays[_reconnectAttempts.clamp(0, delays.length - 1)];
+    final delay = hold > usual ? hold : usual;
     _reconnectAttempts++;
 
     if (_reconnectAttempts <= 5 || _reconnectAttempts % 5 == 0) {
@@ -710,6 +713,7 @@ class ConnectionManager {
     _reconnectTimer = null;
     _heartbeatTimer?.cancel();
     _reconnectAttempts = 0;
+    RealtimeManager().clearRefusedHold();
     // The Retry button must work even if something stopped the manager (stop() is meant
     // for logout only, but a stopped manager used to ignore every retry until next login).
     if (_role != null && _branchId != null) {
@@ -822,6 +826,8 @@ class ConnectionManager {
     // removeReconnectListener in their own dispose().
     _reconnectTimer?.cancel();
     _heartbeatTimer?.cancel();
+    // Was left open after log out: the PC kept listening for server beacons and probing.
+    _stopPassiveBeaconWatch();
     _connSub?.cancel();
     _connSub = null;
     await RealtimeManager().dispose();

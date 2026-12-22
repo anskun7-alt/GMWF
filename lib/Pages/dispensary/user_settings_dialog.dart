@@ -1,5 +1,6 @@
 // lib/pages/dispensary/user_settings_dialog.dart
 
+import 'dart:async';
 import 'package:gmwf/utils/quiet_log.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
@@ -248,16 +249,31 @@ class DispensaryUserSettingsDialog {
                                               email: user.email!,
                                               password: oldPass,
                                             );
-                                            await user.reauthenticateWithCredential(cred);
-                                            await user.updatePassword(newPass);
+                                            // Time limits: with no internet these calls never
+                                            // answered and the Save spinner stayed for ever.
+                                            try {
+                                              await user.reauthenticateWithCredential(cred).timeout(const Duration(seconds: 12));
+                                              await user.updatePassword(newPass).timeout(const Duration(seconds: 12));
+                                            } on TimeoutException {
+                                              throw 'The sign-in service did not answer (no internet?). '
+                                                  'The password was not changed. Try again when the internet is back.';
+                                            }
                                             await OfflineAuthService.updateCachedPassword(newPass, usernameOrEmail: user.email!);
+                                          } else {
+                                            // Signed in on this PC only (no online sign-in): nothing
+                                            // was checked or changed, yet the window said "updated".
+                                            throw 'The password can only be changed while this PC is signed in with '
+                                                'internet. Log out, sign in again with internet, then change it.';
                                           }
                                         }
 
                                         // 2. Name update if changed
                                         if (newName != initialName && newName.isNotEmpty) {
                                           if (user != null) {
-                                            await user.updateDisplayName(newName).catchError((_) {});
+                                            await user
+                                                .updateDisplayName(newName)
+                                                .timeout(const Duration(seconds: 6))
+                                                .catchError((_) {});
                                           }
 
                                           // Update Firestore
@@ -273,19 +289,25 @@ class DispensaryUserSettingsDialog {
                                               LanFirestoreGate.relayWrite('branches/$branchId/users/$currentUid', updates);
                                               LanFirestoreGate.relayWrite('users/$currentUid', updates);
                                             } else {
-                                              await FirebaseFirestore.instance
+                                              // Not waited for: a cloud write only answers when the
+                                              // server has it, so with no internet Save never ended
+                                              // and the name was not even kept on this PC (the local
+                                              // save and the upload queue item come after this).
+                                              unawaited(FirebaseFirestore.instance
                                                   .collection('branches')
                                                   .doc(branchId)
                                                   .collection('users')
                                                   .doc(currentUid)
                                                   .update(updates)
-                                                  .catchError((_) {});
+                                                  .timeout(const Duration(seconds: 8))
+                                                  .catchError((_) {}));
 
-                                              await FirebaseFirestore.instance
+                                              unawaited(FirebaseFirestore.instance
                                                   .collection('users')
                                                   .doc(currentUid)
                                                   .update(updates)
-                                                  .catchError((_) {});
+                                                  .timeout(const Duration(seconds: 8))
+                                                  .catchError((_) {}));
                                             }
 
                                             // Enqueue for offline durable cloud sync

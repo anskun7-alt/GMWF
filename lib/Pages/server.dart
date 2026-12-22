@@ -227,6 +227,10 @@ class _ServerDashboardWithSyncState
   bool _isStarting      = false;
   bool _isAutoStarting  = false;
   bool _userStoppedServer = false;
+  /// Goes up on every start and every stop: a start that was still waiting when Stop (or a
+  /// new start) came sees another number and leaves the rest of its steps alone.
+  int _startGeneration = 0;
+  Timer? _autoStartRetry;
   bool _isLoggingOut    = false;
   ServerSection _section = ServerSection.overview;
   /// Tab picked inside a section that merges several pages (Desks & staff, Network, Settings).
@@ -889,6 +893,15 @@ exit 0
     } finally {
       _isAutoStarting = false;
     }
+    // Still not running (the port was still held by the copy of GMWF that is closing after an
+    // update, or the network came up late): the desks would stay on "looking for the server"
+    // until a person pressed Start. Try again every 30 s until it runs or someone stops it.
+    _autoStartRetry?.cancel();
+    if (mounted && !_isRunning && !_userStoppedServer && !_isLoggingOut) {
+      _autoStartRetry = Timer(const Duration(seconds: 30), () {
+        if (mounted) _autoStartServer();
+      });
+    }
   }
 
   Future<void> _initializeSync() async {
@@ -933,6 +946,7 @@ exit 0
 
   Future<void> _detectIp() async {
     final ip = await getPrimaryLanIp();
+    if (!mounted) return;
     setState(() => _serverIp = ip ?? _serverIp ?? '127.0.0.1');
   }
 
@@ -941,6 +955,7 @@ exit 0
     if (_isRunning || _isStarting || _isLoggingOut) return;
     _userStoppedServer = false;
     _isStarting = true;
+    final gen = ++_startGeneration;
 
     if (kIsWeb) {
       _showError('Server hosting is not supported on web.');
@@ -961,7 +976,14 @@ exit 0
       }
     }
 
-    unawaited(_openFirewallPort());
+    // Only when the rules are missing or blocked: this used to run on every start (and on
+    // each auto-start try), which is a Windows "allow changes" prompt each time and a moment
+    // with no rule at all while it deleted and re-added them.
+    unawaited(_checkFirewall().then((state) {
+      if (state != 'OK' && mounted && !_isLoggingOut) return _openFirewallPort();
+    }).catchError((Object e) {
+      debugPrint('[Server] firewall check before start failed: $e');
+    }));
 
     try {
       _server = LanServer(port: AppNetwork.websocketPort)
@@ -1086,6 +1108,10 @@ exit 0
 
 
       await _syncManager!.start();
+      // Stopped, logged out or started again while this start was waiting: the newer
+      // action decides. Before, this old start went on and switched the attendance role,
+      // the biometric reader and the "server is here" notices back on for a stopped server.
+      if (gen != _startGeneration || !mounted || _isLoggingOut || _userStoppedServer) return;
 
       // [FIX-1.2] Enable attendance server role for this instance
       await LocalStorageService.setAttendanceServerRole(true);
@@ -1145,10 +1171,12 @@ exit 0
       if (mounted && _server == null) {
         setState(() => _isRunning = false);
       }
+      // A LanServer that could not open its port is of no use: the next try makes a new one.
+      if (!_isRunning && gen == _startGeneration) _server = null;
       _showError('Failed to start: $e');
       _addLog('❌ Start failed: $e');
     } finally {
-      _isStarting = false;
+      if (gen == _startGeneration) _isStarting = false;
     }
   }
 
@@ -1208,6 +1236,8 @@ exit 0
 
   Future<void> _stopServer() async {
     _userStoppedServer = true;
+    _startGeneration++;
+    _autoStartRetry?.cancel();
     try {
       _udpBroadcastTimer?.cancel();
       try {
@@ -1674,6 +1704,8 @@ exit 0
     _logRepaintTimer?.cancel();
     _isLoggingOut = true;
     _userStoppedServer = true;
+    _startGeneration++;
+    _autoStartRetry?.cancel();
     _punchSubscription?.cancel();
     _metricsSubscription?.cancel();
     SystemMetricsService().stopMonitoring();
@@ -2300,6 +2332,7 @@ class ServerSyncManager {
   Timer? _compactionTimer;
   Timer? _syncDebounceTimer;
   bool _isSyncing = false;
+  int _queueSeq = 0;
   int _syncedThisRun = 0;
 
   void _scheduleSyncDebounced({Duration delay = const Duration(milliseconds: 50)}) {
@@ -2914,7 +2947,11 @@ class ServerSyncManager {
       unawaited(purgeInvalidQueue());
     });
 
-    await triggerSync(force: true);
+    // Not awaited: with a long upload queue or slow internet this held back the rest of the
+    // server's start (biometric reader, "server is here" notices) for as long as it ran.
+    unawaited(triggerSync(force: true).catchError((Object e) {
+      debugPrint('[SSM] first sync after start failed: $e');
+    }));
   }
 
   // ── Message interception — local saves + catch-up + Firestore queue ────────
@@ -3472,6 +3509,9 @@ class ServerSyncManager {
             }
           } catch (e) {
             debugPrint('[SSM] delete_patient error: $e');
+            // Not swallowed: the desk is ACKed only when this returns normally, and it then
+            // deletes its own copy. This server is the only PC that uploads it.
+            rethrow;
           }
           break;
 
@@ -3907,6 +3947,9 @@ class ServerSyncManager {
             debugPrint('[SSM] ✅ Edit request saved locally on server: ${reqMap['id'] ?? reqMap['requestId']}');
           } catch (e) {
             debugPrint('[SSM] edit request save local error: $e');
+            // Not swallowed: the desk is ACKed only when this returns normally, and it then
+            // deletes its own copy. This server is the only PC that uploads it.
+            rethrow;
           }
           break;
 
@@ -3935,6 +3978,9 @@ class ServerSyncManager {
             }
           } catch (e) {
             debugPrint('[SSM] token_exception_request save error: $e');
+            // Not swallowed: the desk is ACKed only when this returns normally, and it then
+            // deletes its own copy. This server is the only PC that uploads it.
+            rethrow;
           }
           break;
 
@@ -4035,6 +4081,9 @@ class ServerSyncManager {
             }
           } catch (e) {
             debugPrint('[SSM] request status update local error: $e');
+            // Not swallowed: the desk is ACKed only when this returns normally, and it then
+            // deletes its own copy. This server is the only PC that uploads it.
+            rethrow;
           }
           break;
 
@@ -4143,6 +4192,12 @@ class ServerSyncManager {
   static const Set<String> _mustPersist = {
     'save_entry', 'token_created', 'save_prescription', 'prescription_created',
     'dispense_completed', 'save_patient', 'migrate_patient_key',
+    // A patient delete, a request or a decision that this server could not store was ACKed
+    // all the same (its error was only printed), and never reached the cloud.
+    'delete_patient',
+    'request_created', 'save_inventory_edit_request', 'save_token_reversal_request',
+    'workflow_request', 'token_exception_request',
+    'request_approved', 'request_rejected', 'workflow_decision',
   };
 
   /// The server's cloud upload queue, opened if the LRU timer or a slow start left it closed
@@ -4763,8 +4818,11 @@ class ServerSyncManager {
 
     try {
       final box = Hive.box(LocalStorageService.syncBox);
+      // The running number keeps two messages of one kind handled in the same millisecond
+      // apart (a desk's name change sends two cloud writes back to back): the second used to
+      // replace the first in the queue, and both had already been confirmed to the desk.
       final key =
-          'sync_${DateTime.now().millisecondsSinceEpoch}_$eventType';
+          'sync_${DateTime.now().millisecondsSinceEpoch}_${_queueSeq++}_$eventType';
 
       if (eventType == 'dispense_completed') {
         // Stock for a dispense travels as stock movements (StockSync uploads them once by id);
@@ -5256,6 +5314,10 @@ class ServerSyncManager {
 
         final data = Map<String, dynamic>.from(raw);
         if (LocalStorageService.isStressTestRecord(data, key)) continue;
+        // A "-COLLISION-" copy carries the same token number as the real token beside it and
+        // is marked pending for ever. The cloud keeps one document per number, so queueing
+        // the copy wrote it over the real token (SyncService has skipped these since 7 Dec).
+        if (SyncService.isCollisionCopyKey(key)) continue;
         final isSynced = (data['synced'] == true || data['syncStatus'] == 'synced') && data['pendingSync'] != true;
         if (isSynced) continue;
 

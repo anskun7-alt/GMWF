@@ -612,8 +612,9 @@ class _DoctorScreenState extends State<DoctorScreen>
       return;
     }
     try {
+      // Limited: on a slow or half-dead internet link this read could take a very long time.
       final doc = await FirebaseFirestore.instance
-          .collection('branches').doc(widget.branchId).get();
+          .collection('branches').doc(widget.branchId).get().timeout(const Duration(seconds: 6));
       if (mounted) {
         setState(() {
         _branchName = doc.data()?['name'] ?? 'Free Dispensary';

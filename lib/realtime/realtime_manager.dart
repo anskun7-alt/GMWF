@@ -145,6 +145,7 @@ class RealtimeManager {
 
   // [FIX-RC] No longer capped — tracks attempts only for back-off schedule.
   int _reconnectAttempts = 0;
+  DateTime? _lastFullAckLook;
 
   DateTime? _lastPong;
 
@@ -486,7 +487,15 @@ class RealtimeManager {
     // A socket that was accepted but has had no frame for >45 s (pings go every 10 s) is
     // half-open after a Wi-Fi drop: reusing it kept the desk "connected" to nothing.
     final staleLink = _serverIdentified && _lastPong != null && DateTime.now().difference(_lastPong!).inSeconds > 45;
-    if (_isConnected && !staleLink && _serverIp == normIp && _branchId == normBranch) {
+    // Compared by the folded branch id: after the server answers, this PC keeps the server's
+    // spelling ("jalalpurjattan"), while screens pass their own ("jalalpur_jattan"). Compared
+    // as text, every screen that opened dropped the live link and connected again.
+    final sameBranch = _branchId == normBranch ||
+        (_branchId != null &&
+            LocalStorageService.sanitizeBranchId(_branchId, fallback: '') ==
+                LocalStorageService.sanitizeBranchId(normBranch, fallback: '') &&
+            LocalStorageService.sanitizeBranchId(normBranch, fallback: '').isNotEmpty);
+    if (_isConnected && !staleLink && _serverIp == normIp && sameBranch) {
       _role = normRole;
       if (username != null && username.trim().isNotEmpty) {
         _username = username.trim();
@@ -797,6 +806,7 @@ class RealtimeManager {
       }
 
       if (decoded['event_type'] == 'version_mismatch') {
+        _refusedAt = DateTime.now();
         versionRejectedNotifier.value =
             decoded['message']?.toString() ?? 'Update GMWF on this PC to connect to the server.';
         return;
@@ -807,6 +817,7 @@ class RealtimeManager {
         // only). This desk works through the cloud under its own branch meanwhile.
         final m = decoded['message']?.toString() ??
             'This LAN server belongs to another branch. This PC works through the internet.';
+        _refusedAt = DateTime.now();
         if (branchRefusedNotifier.value != m) {
           branchRefusedNotifier.value = m;
           try { SyncLog.write('LAN server refused this desk: $m'); } catch (e, st) { logQuiet(e, st, 'realtime_manager#branch_refused'); }
@@ -1031,8 +1042,23 @@ class RealtimeManager {
         box.delete(messageId);
         return;
       }
-      // Entries written without a message id use generated keys: scan to match entry's messageId.
+      // Parked after too many tries: its key there is made from the message id.
+      if (Hive.isBoxOpen(_failedOutboxBox)) {
+        final failedBox = Hive.box(_failedOutboxBox);
+        if (failedBox.containsKey('failed_$messageId')) {
+          failedBox.delete('failed_$messageId');
+          return;
+        }
+      }
+      // Not under its own id: a second ACK of a re-sent message, or a copy a newer one
+      // replaced. Reading both boxes whole for each of those froze a desk with a long queue,
+      // so entries under made-up keys are looked at every time and everything else at most
+      // once in 30 s.
+      final now = DateTime.now();
+      final fullLook = _lastFullAckLook == null || now.difference(_lastFullAckLook!).inSeconds >= 30;
+      if (fullLook) _lastFullAckLook = now;
       for (final key in box.keys.toList()) {
+        if (!fullLook && !key.toString().startsWith('outbox_')) continue;
         final entry = box.get(key);
         if (entry is Map) {
           final entryMsgId = (entry['_messageId'] ?? entry['messageId'])?.toString();
@@ -1042,6 +1068,7 @@ class RealtimeManager {
           }
         }
       }
+      if (!fullLook) return;
       // Also check failed outbox in case it was already moved there.
       if (Hive.isBoxOpen(_failedOutboxBox)) {
         final failedBox = Hive.box(_failedOutboxBox);
@@ -1082,6 +1109,7 @@ class RealtimeManager {
   void _onServerIdentified() {
     versionRejectedNotifier.value = null; // accepted by this server
     branchRefusedNotifier.value = null;
+    _refusedAt = null;
     if (!_serverIdentified) {
       try {
         SyncLog.write('LAN connected to server ${_lastDisconnectReason == null ? '' : '(last drop: $_lastDisconnectReason)'}');
@@ -1268,6 +1296,24 @@ class RealtimeManager {
   /// Why the link last dropped (written to gmwf_sync.log with the next connect).
   String? _lastDisconnectReason;
 
+  /// When a server last turned this PC away (another branch's server, or this PC's GMWF is
+  /// too old). Such a desk used to knock again every 2-5 s for ever; each knock made the
+  /// server redraw its screen and message every connected desk.
+  DateTime? _refusedAt;
+  static const int _refusedHoldFor = 20;
+
+  /// Seconds a turned-away PC still waits before it tries a server again (0 = no wait).
+  int get refusedHoldSeconds {
+    final at = _refusedAt;
+    if (at == null) return 0;
+    final left = _refusedHoldFor - DateTime.now().difference(at).inSeconds;
+    if (left <= 0 || left > _refusedHoldFor) return 0; // also covers a clock set back
+    return left;
+  }
+
+  /// The Reconnect button: try at once.
+  void clearRefusedHold() => _refusedAt = null;
+
   void _handleDisconnect([String reason = 'connection lost']) {
     // One gmwf_sync.log line per real drop (not per failed reconnect attempt).
     if (_serverIdentified) {
@@ -1291,9 +1337,11 @@ class RealtimeManager {
     _channelSub = null;
 
     // Compute next delay; after exhausting the back-off table, hold at 5 s.
-    final delaySeconds = _reconnectAttempts < _backoffDelays.length
+    final hold = refusedHoldSeconds;
+    final backoff = _reconnectAttempts < _backoffDelays.length
         ? _backoffDelays[_reconnectAttempts]
         : 5;
+    final delaySeconds = hold > backoff ? hold : backoff;
     _reconnectAttempts++;
 
     if (kDebugMode) {
@@ -1304,7 +1352,7 @@ class RealtimeManager {
     // If we've failed to reconnect to this specific server IP twice,
     // notify ConnectionManager to run full LAN discovery (UDP/subnet/Firestore probe)
     // in case the server IP changed or machine restarted with a new DHCP address.
-    if (_reconnectAttempts >= 2 && onNeedRediscovery != null) {
+    if (hold == 0 && _reconnectAttempts >= 2 && onNeedRediscovery != null) {
       if (kDebugMode) {
         vprint('[RealtimeManager] Reconnect attempts reached $_reconnectAttempts → notifying ConnectionManager to trigger rediscovery');
       }
@@ -1323,6 +1371,7 @@ class RealtimeManager {
   void reconnectNow() {
     _reconnectTimer?.cancel();
     _reconnectAttempts = 0;
+    _refusedAt = null;
     if (!_isConnected) {
       _connectClient();
     }

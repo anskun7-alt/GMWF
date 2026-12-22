@@ -2402,6 +2402,7 @@ class MadrassaLocalStorage {
     if (v == null) return null;
     if (v is DateTime) return v.toUtc();
     if (v is num) return DateTime.fromMillisecondsSinceEpoch(v.toInt(), isUtc: true);
+    if (v is String) return DateTime.tryParse(v)?.toUtc();
     if (v is Map && v['_seconds'] is num) {
       return DateTime.fromMillisecondsSinceEpoch((v['_seconds'] as num).toInt() * 1000, isUtc: true);
     }

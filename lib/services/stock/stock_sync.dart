@@ -173,6 +173,10 @@ class StockSync {
       s.cancel();
     }
     _wipeListeners.clear();
+    for (final t in _followRetry.values) {
+      t.cancel();
+    }
+    _followRetry.clear();
     _wipingPools.clear();
     _started = false;
   }
@@ -573,6 +577,18 @@ class StockSync {
 
   // ── Cloud following (uploader PCs) ───────────────────────────────────────────
 
+  /// A cloud listener that hit an error (no internet, daily limit, sign-in) is ended by
+  /// Firestore and used to stay off until the app was restarted: a server PC running for days
+  /// stopped hearing stock changes made elsewhere. One new try per branch, 3 minutes later.
+  static final Map<String, Timer> _followRetry = {};
+  static void _followAgainLater(String branchId) {
+    if (!_started || _followRetry.containsKey(branchId)) return;
+    _followRetry[branchId] = Timer(const Duration(minutes: 3), () {
+      _followRetry.remove(branchId);
+      if (_started) _followCloud(branchId);
+    });
+  }
+
   static void _followCloud(String branchId) {
     if (!uploadsToCloud) return;
     for (final pool in StockPool.allFor(branchId)) {
@@ -620,7 +636,8 @@ class StockSync {
             }
           }, onError: (Object e) {
             debugPrint('[StockSync] cloud listener ${pool.key} stopped: $e');
-            _listeners.remove(pool.key);
+            _listeners.remove(pool.key)?.cancel();
+            _followAgainLater(pool.branch);
           });
         } catch (e) {
           debugPrint('[StockSync] cannot follow ${pool.key}: $e');
@@ -648,7 +665,8 @@ class StockSync {
             }
           }, onError: (Object e) {
             debugPrint('[StockSync] wipe listener ${pool.key} stopped: $e');
-            _wipeListeners.remove(pool.key);
+            _wipeListeners.remove(pool.key)?.cancel();
+            _followAgainLater(pool.branch);
           });
         } catch (e) {
           debugPrint('[StockSync] cannot follow wipe marker for ${pool.key}: $e');

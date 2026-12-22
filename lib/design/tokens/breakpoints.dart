@@ -124,15 +124,27 @@ class GBreakpoint {
 
   /// Scales a standard dialog width up on 1080p / 2K / 4K displays so dialogs
   /// remain proportional to the screen.
+  ///
+  /// A dialog that asks for more than the cap keeps its own width. (`clamp(base, 740)` threw
+  /// "Invalid argument(s): 760.0" for every dialog wider than 740 px, on every screen size,
+  /// because all the values are worked out before one is picked: Family Fix, the batches
+  /// window, Edit facilities, the ledger day window and others could not open.)
   static double dialogMaxWidth(BuildContext ctx, {double base = 480}) => value(
         ctx,
         mobile: base,
         tablet: base,
         desktop: base,
-        fhd: (base * 1.25).clamp(base, 740.0),
-        qhd: (base * 1.45).clamp(base, 840.0),
-        uhd: (base * 1.65).clamp(base, 960.0),
+        fhd: _grown(base, 1.25, 740.0),
+        qhd: _grown(base, 1.45, 840.0),
+        uhd: _grown(base, 1.65, 960.0),
       );
+
+  /// [base] × [factor], at most [cap], never less than [base].
+  static double _grown(double base, double factor, double cap) {
+    final grown = base * factor;
+    final capped = grown > cap ? cap : grown;
+    return capped < base ? base : capped;
+  }
 
   // ── Grid column counts ────────────────────────────────────────────────────
   /// Standard stat-card grid column count.

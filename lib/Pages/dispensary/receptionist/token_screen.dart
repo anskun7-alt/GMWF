@@ -1884,6 +1884,9 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
     }
 
     _issuedTokenKeysThisSession.add(idempotencyKey);
+    // Until the token is really stored, a stopped or failed try must not leave the patient
+    // marked "already has a token today" for the rest of the session.
+    var tokenStored = false;
 
     if (mounted) setState(() => _isLoading = true);
     try {
@@ -1896,7 +1899,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
           backgroundColor: mounted ? context.comfort.danger : null,
           duration: const Duration(seconds: 4),
         ));
-        setState(() => _isLoading = false);
+        if (mounted) setState(() => _isLoading = false);
         return;
       }
 
@@ -1919,7 +1922,8 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
               duration: const Duration(seconds: 4),
             ));
           }
-          setState(() => _isLoading = false);
+          _issuedTokenKeysThisSession.remove(idempotencyKey);
+          if (mounted) setState(() => _isLoading = false);
           return;
         }
       }
@@ -2147,6 +2151,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
         await LocalStorageService.deleteLocalPrescription(serial);
       }
       final storedAsSerial = await LocalStorageService.saveEntryLocal(widget.branchId, serial, entryData);
+      tokenStored = true;
 
       if (hasException) {
         await LocalStorageService.consumeTokenException(widget.branchId, patientId, dateKey: dateKey);
@@ -2279,6 +2284,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
       }
     } catch (e, stack) {
       debugPrint('[TokenScreen] Token generation failed: $e\n$stack');
+      if (!tokenStored) _issuedTokenKeysThisSession.remove(idempotencyKey);
       AppToast.showSnackBar(context, SnackBar(
           content: Text('Failed to issue token: $e'),
           backgroundColor: mounted ? context.comfort.danger : null));

@@ -10,6 +10,7 @@
 // layout (build() → _buildList): they are not part of the Users redesign.
 // The staff view itself is _buildStaffErp / _staffPanel.
 
+import 'package:gmwf/services/patient_branch_download.dart';
 import 'package:gmwf/pages/dispensary/widgets/family_fix_dialog.dart';
 import 'package:gmwf/services/family_fix.dart';
 import 'package:gmwf/services/patient_record_rules.dart';
@@ -111,6 +112,7 @@ class _UsersScreenState extends State<UsersScreen>
   @override
   void initState() {
     super.initState();
+    PatientBranchDownload.progress.addListener(_onPatientDownloadProgress);
     _initAndLoad();
   }
 
@@ -256,6 +258,7 @@ class _UsersScreenState extends State<UsersScreen>
 
   @override
   void dispose() {
+    PatientBranchDownload.progress.removeListener(_onPatientDownloadProgress);
     _tabController?.dispose();
     _searchCtrl.dispose();
     super.dispose();
@@ -748,47 +751,81 @@ class _UsersScreenState extends State<UsersScreen>
       }
       return;
     }
+    // The whole branch, once per PC, in pages; afterwards only what changed. (It used to take
+    // the first 100 records and then only records changed since the last fetch, so a patient
+    // registered earlier and not edited since never reached an HQ PC: 278 of Gujrat's 5,207.)
     try {
-      final localCount = LocalStorageService.getAllLocalPatients(branchId: branchId).length;
-      final syncKey = 'patients_sync_$branchId';
-      final lastSynced = LocalStorageService.getLastSyncedServerTimestamp(syncKey);
-
-      Query<Map<String, dynamic>> query = FirebaseFirestore.instance
-          .collection('branches')
-          .doc(branchId)
-          .collection('patients');
-
-      // Delta sync: If we already have local data, only query recently updated docs
-      if (localCount > 0 && lastSynced != null) {
-        query = query.where('updatedAt', isGreaterThan: lastSynced).limit(200);
-      } else if (localCount > 0) {
-        query = query.limit(50);
-      } else {
-        query = query.limit(100);
-      }
-
-      final snap = await query.get().timeout(const Duration(seconds: 10));
-      if (snap.docs.isEmpty) return;
-
-      String? maxTs = lastSynced;
-      final List<Map<String, dynamic>> patientsToSave = [];
-      for (final doc in snap.docs) {
-        final d = doc.data();
-        d['patientId'] = doc.id;
-        d['branchId'] = branchId;
-        patientsToSave.add(d);
-        final docTs = d['updatedAt']?.toString();
-        if (docTs != null && (maxTs == null || docTs.compareTo(maxTs) > 0)) {
-          maxTs = docTs;
-        }
-      }
-      await LocalStorageService.saveAllLocalPatients(patientsToSave);
-      if (maxTs != null) {
-        await LocalStorageService.setLastSyncedServerTimestamp(syncKey, maxTs);
-      }
+      await PatientBranchDownload.bringUpToDate(branchId);
     } catch (e) {
       debugPrint('Sync patients failed for branch $branchId: $e');
     }
+  }
+
+  // ── A full CNIC that is not on this PC is looked up online ───────────────────────────────
+  String? _cnicLookedUp;
+  bool _cnicLookupBusy = false;
+  String? _cnicLookupNote;
+  static final RegExp _notDigit = RegExp(r'[^0-9]');
+  static final RegExp _numberSearch = RegExp(r'^[0-9\-\s]+$');
+
+  void _lookUpCnicOnline(String digits, String branchId) {
+    final key = '${branchId.toLowerCase().trim()}|$digits';
+    if (_cnicLookedUp == key) return;
+    _cnicLookedUp = key;
+    final k = branchId.toLowerCase().trim();
+    final branches = (k == 'all' || k == 'global')
+        ? _branches.map((b) => (b['id'] ?? '').toString()).where((id) => id.isNotEmpty).toList()
+        : [branchId];
+    Future<void>(() async {
+      if (mounted) {
+        setState(() {
+          _cnicLookupBusy = true;
+          _cnicLookupNote = null;
+        });
+      }
+      var found = 0;
+      try {
+        found = await PatientBranchDownload.lookUpCnic(digits, branches);
+      } catch (e, st) {
+        logQuiet(e, st, 'users#cnic_lookup');
+      }
+      if (!mounted) return;
+      setState(() {
+        _cnicLookupBusy = false;
+        _cnicLookupNote = found > 0
+            ? null
+            : 'No patient is registered under this CNIC here, on this PC or online. A child is '
+                'saved under the guardian\'s CNIC. Without internet only this PC is checked.';
+      });
+    });
+  }
+
+  // Cloud records written by older builds hold the age as text ("57") and a phone as a
+  // number; a typed cast on them threw and took the whole Patients screen down.
+  static int _patientAgeNum(Map<String, dynamic> p) {
+    final v = p['age'];
+    if (v is num) return v.toInt();
+    return int.tryParse((v ?? '').toString().trim()) ?? 0;
+  }
+
+  static String _patientText(Object? v) => (v ?? '').toString().toLowerCase();
+
+  /// "still downloading (2,400 so far)" while a branch's whole list is coming; null when done.
+  String? _patientDownloadNote(String branchId, bool isAllBranches) {
+    final k = branchId.toLowerCase().trim();
+    final all = PatientBranchDownload.progress.value;
+    final shown = isAllBranches ? all.values.toList() : [if (all[k] != null) all[k]!];
+    final open = shown.where((p) => !p.done).toList();
+    if (open.isEmpty) return null;
+    final soFar = open.fold<int>(0, (n, p) => n + p.stored);
+    if (open.any((p) => p.failed)) {
+      return 'download paused at $soFar (no internet or daily limit); it goes on by itself next time';
+    }
+    return 'still downloading from the cloud ($soFar so far)';
+  }
+
+  void _onPatientDownloadProgress() {
+    if (mounted && widget.isPatientMode) setState(() {});
   }
 
   bool _isUserOnline(Map<String, dynamic> data) =>
@@ -2993,20 +3030,33 @@ class _UsersScreenState extends State<UsersScreen>
             return false;
           }
           if (_ageFilter != null) {
-            final age = (p['age'] as num?)?.toInt() ?? 0;
+            final age = _patientAgeNum(p);
             if (_ageFilter == 'child' && age > 18) return false;
             if (_ageFilter == 'adult' && (age < 19 || age > 60)) return false;
             if (_ageFilter == 'senior' && age < 61) return false;
           }
           if (_searchQuery.isNotEmpty) {
             final resolvedName = LocalStorageService.resolveCanonicalPatientName(p).toLowerCase();
-            final name = (p['name'] as String?)?.toLowerCase() ?? '';
-            final phone = (p['phone'] as String?)?.toLowerCase() ?? '';
-            final cnic = (p['cnic'] as String?)?.toLowerCase() ?? '';
-            final gcnic = (p['guardianCnic'] as String?)?.toLowerCase() ?? '';
-            final uid = (p['patientId'] as String?)?.toLowerCase() ?? '';
-            return resolvedName.contains(_searchQuery) || name.contains(_searchQuery) || phone.contains(_searchQuery) ||
-                cnic.contains(_searchQuery) || gcnic.contains(_searchQuery) || uid.contains(_searchQuery);
+            final name = _patientText(p['name']);
+            final phone = _patientText(p['phone']);
+            final cnic = _patientText(p['cnic']);
+            final gcnic = _patientText(p['guardianCnic']);
+            final uid = _patientText(p['patientId']);
+            if (resolvedName.contains(_searchQuery) || name.contains(_searchQuery) || phone.contains(_searchQuery) ||
+                cnic.contains(_searchQuery) || gcnic.contains(_searchQuery) || uid.contains(_searchQuery)) {
+              return true;
+            }
+            // A number typed with or without dashes finds the same CNIC / phone.
+            if (_numberSearch.hasMatch(_searchQuery)) {
+              final q = _searchQuery.replaceAll(_notDigit, '');
+              if (q.length >= 5) {
+                return cnic.replaceAll(_notDigit, '').contains(q) ||
+                    gcnic.replaceAll(_notDigit, '').contains(q) ||
+                    phone.replaceAll(_notDigit, '').contains(q) ||
+                    uid.replaceAll(_notDigit, '').contains(q);
+              }
+            }
+            return false;
           }
           return true;
         }).toList()
@@ -3022,8 +3072,8 @@ class _UsersScreenState extends State<UsersScreen>
           OfficeErpStat(label: 'Patients', value: '${filtered.length}', caption: filtered.length == allLocal.length ? null : 'of ${allLocal.length}', icon: GIcons.patient),
           OfficeErpStat(label: 'Male', value: '${countWhere((p) => p['gender']?.toString().toLowerCase() == 'male')}', icon: GIcons.users, color: c.info),
           OfficeErpStat(label: 'Female', value: '${countWhere((p) => p['gender']?.toString().toLowerCase() == 'female')}', icon: GIcons.users, color: c.info),
-          OfficeErpStat(label: 'Children (0–18)', value: '${countWhere((p) => ((p['age'] as num?)?.toInt() ?? 0) <= 18)}', icon: GIcons.guardian, color: c.warning),
-          OfficeErpStat(label: 'Seniors (61+)', value: '${countWhere((p) => ((p['age'] as num?)?.toInt() ?? 0) >= 61)}', icon: GIcons.profile, color: c.textSecondary),
+          OfficeErpStat(label: 'Children (0–18)', value: '${countWhere((p) => _patientAgeNum(p) <= 18)}', icon: GIcons.guardian, color: c.warning),
+          OfficeErpStat(label: 'Seniors (61+)', value: '${countWhere((p) => _patientAgeNum(p) >= 61)}', icon: GIcons.profile, color: c.textSecondary),
           OfficeErpStat(
             label: 'Visited in 30 days',
             value: PatientVisitIndex.ready
@@ -3149,10 +3199,30 @@ class _UsersScreenState extends State<UsersScreen>
                 detail: 'Getting the list from the cloud. It fills in as it arrives.',
               )
             : null;
+        // A whole CNIC that this PC does not have: asked online straight away.
+        final wantedCnic = filtered.isEmpty ? PatientBranchDownload.cnicDigits(_searchQuery) : null;
+        if (wantedCnic != null) _lookUpCnicOnline(wantedCnic, branchId);
+        final downloadNote = _patientDownloadNote(branchId, isAllBranches);
+        final Widget nothingFound = stillLoading ??
+            (wantedCnic != null && _cnicLookupBusy
+                ? const GmwfLoading(
+                    message: 'Looking for this CNIC online…',
+                    detail: 'It is not on this PC yet.',
+                  )
+                : AppEmptyState(
+                    icon: GIcons.searchOff,
+                    title: 'No patients found',
+                    subtitle: wantedCnic != null && _cnicLookupNote != null
+                        ? _cnicLookupNote!
+                        : (downloadNote != null
+                            ? 'The list of this branch is still coming from the cloud. Try again in a moment.'
+                            : 'Try adjusting your search or filters'),
+                    compact: true,
+                  ));
         final Widget content;
         if (_familyView) {
           content = filtered.isEmpty
-              ? (stillLoading ?? const AppEmptyState(icon: GIcons.searchOff, title: 'No patients found', subtitle: 'Try adjusting your search or filters', compact: true))
+              ? nothingFound
               : _buildPatientFamilies(filtered, branchId, t, onOpen: openPanel);
         } else {
           content = OfficeErpTable<Map<String, dynamic>>(
@@ -3162,7 +3232,7 @@ class _UsersScreenState extends State<UsersScreen>
             minWidth: 900,
             pageSizes: const [50, 100, 200],
             onRowTap: openPanel,
-            empty: stillLoading ?? const AppEmptyState(icon: GIcons.searchOff, title: 'No patients found', subtitle: 'Try adjusting your search or filters', compact: true),
+            empty: nothingFound,
             columns: [
               if (_canEditPatients)
                 OfficeErpColumn(
@@ -3199,7 +3269,7 @@ class _UsersScreenState extends State<UsersScreen>
                 label: 'Age',
                 width: 56,
                 numeric: true,
-                sortValue: (p) => (p['age'] as num?) ?? -1,
+                sortValue: (p) => p['age'] == null ? -1 : _patientAgeNum(p),
                 cell: (p) => OfficeErpCell.mono(context, p['age'] == null ? '' : '${p['age']}'),
               ),
               OfficeErpColumn(
@@ -3320,7 +3390,8 @@ class _UsersScreenState extends State<UsersScreen>
 
         return OfficeErpPage(
           title: 'Patients',
-          subtitle: isAllBranches ? 'Registered patients of all branches' : 'Registered patients of this branch',
+          subtitle: (isAllBranches ? 'Registered patients of all branches' : 'Registered patients of this branch') +
+              (downloadNote == null ? '' : ' · $downloadNote'),
           icon: GIcons.patient,
           breadcrumbs: const ['Dispensary'],
           onBack: standalone ? () => Navigator.maybePop(context) : null,

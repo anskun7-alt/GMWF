@@ -1350,6 +1350,8 @@ class LocalStorageService {
     if (ms is num && ms > 0) return DateTime.fromMillisecondsSinceEpoch(ms.toInt());
     final raw = entry['createdAt'] ?? entry['timestamp'];
     if (raw is DateTime) return raw;
+    // Text (Hive / LAN copies) is the usual case: only a cloud Timestamp has toDate().
+    if (raw is String) return DateTime.tryParse(raw);
     try {
       final d = (raw as dynamic)?.toDate();
       if (d is DateTime) return d;
@@ -1365,6 +1367,8 @@ class LocalStorageService {
       DateTime? d;
       if (raw is DateTime) {
         d = raw;
+      } else if (raw is String) {
+        d = DateTime.tryParse(raw);
       } else {
         try {
           final t = (raw as dynamic)?.toDate();

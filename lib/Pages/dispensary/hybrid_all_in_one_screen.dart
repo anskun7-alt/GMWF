@@ -123,6 +123,11 @@ class _HybridAllInOneScreenState extends State<HybridAllInOneScreen> {
 
   void _advance() {
     if (!mounted) return;
+    // A dispense is being saved: its first write already marks the token dispensed, and the
+    // rest (stock, day book, packaging) takes a moment more. Moving on in between closed the
+    // form mid-save, and the patient loaded next was then taken for the one just dispensed
+    // and skipped. The form calls back when it is done (onDispenseBusyChanged(false)).
+    if (_isDispenseBusy) return;
     try {
       final queue = _queue(_sessionFilter);
       final skip = _justDispensed;
@@ -170,13 +175,15 @@ class _HybridAllInOneScreenState extends State<HybridAllInOneScreen> {
     }
   }
 
-  void _onDispensed() {
+  /// [serial] is the token the form was opened for, not whatever the pane shows now.
+  void _onDispensed(String? serial) {
     if (!mounted) return;
+    final stillShown = DispenseQueue.sameSerial(serial, _dispensingSerial);
     setState(() {
-      _justDispensed = _dispensingSerial;
-      _dispensing = null;
+      _justDispensed = serial ?? _dispensingSerial;
+      if (stillShown || serial == null) _dispensing = null;
     });
-    _advance();
+    _scheduleAdvance();
   }
 
   /// Allows selecting a waiting patient directly, with auto-selection defaulting to FIFO smallest token.
@@ -299,7 +306,7 @@ class _HybridAllInOneScreenState extends State<HybridAllInOneScreen> {
               branchId: widget.branchId,
               queueEntry: entry,
               dispenserName: widget.userName,
-              onDispensed: _onDispensed,
+              onDispensed: () => _onDispensed(serial),
               onDispenseBusyChanged: (busy) {
                 _isDispenseBusy = busy;
                 if (!busy) _scheduleAdvance();

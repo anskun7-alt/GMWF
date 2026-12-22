@@ -2654,7 +2654,10 @@ class _PatientQueueState extends State<PatientQueue> {
           final snap = await FirebaseFirestore.instance
               .collection('branches').doc(branchId)
               .collection('serials').doc(ddmmyy)
-              .collection(type).doc(serial).get();
+              .collection(type).doc(serial).get()
+              // The Edit window waits for this: three reads with no limit kept it from opening
+              // on a slow link. The copy on this PC is used when the cloud does not answer.
+              .timeout(const Duration(seconds: 5));
           if (snap.exists) {
             final d = snap.data() ?? <String, dynamic>{};
             entryData = Map<String, dynamic>.from(d);
@@ -3459,6 +3462,18 @@ class _PatientQueueState extends State<PatientQueue> {
                 icon: Icon(Icons.save, color: context.comfort.onBrand),
                 label: const Text('Update'),
                 onPressed: () async {
+                  // Given out while this window was open: the stock has already left for the
+                  // old list, so the record must keep what the patient really received. (The
+                  // Edit button hides once a token is dispensed, but an open window stayed.)
+                  final nowEntry = LocalStorageService.getLocalEntry(branchId, serial);
+                  if (nowEntry != null && _isPatientDispensed(Map<String, dynamic>.from(nowEntry))) {
+                    AppToast.show(
+                      message: 'These medicines have already been given to the patient, so the '
+                          'prescription cannot be changed any more.',
+                      kind: GToastKind.warning,
+                    );
+                    return;
+                  }
                   // One line per medicine, as on the doctor panel.
                   final twice = InjectionAdmin.duplicateLines(currentMeds);
                   if (twice.isNotEmpty) {
@@ -3501,8 +3516,8 @@ class _PatientQueueState extends State<PatientQueue> {
       ),
     );
 
-    complaintCtrl.dispose();
-    diagnosisCtrl.dispose();
+    // Not at once: the window is still drawn while it closes.
+    disposeAfterClose([complaintCtrl, diagnosisCtrl]);
   }
 
   // ─── Save prescription update ──────────────────────────────────────────────

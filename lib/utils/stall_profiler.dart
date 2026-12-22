@@ -16,7 +16,7 @@
 
 import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
-import 'dart:isolate';
+
 import 'dart:convert';
 import 'dart:developer' as dev;
 import 'dart:io';
@@ -86,7 +86,9 @@ class StallProfiler {
           // seconds (2026-12-11, 3–10 s "stalls" that were the profiler itself). Read big
           // answers on a background isolate.
           final text = raw as String;
-          final m = (text.length > 64 * 1024 ? await Isolate.run(() => jsonDecode(text)) : jsonDecode(text))
+          // compute() with a top-level function: a closure made here also carried the
+          // WebSocket of this listener, which cannot be sent to another isolate.
+          final m = (text.length > 64 * 1024 ? await compute(_decodeJson, text) : jsonDecode(text))
               as Map<String, dynamic>;
           final c = pending.remove(m['id']?.toString());
           if (c != null) c.complete((m['result'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{});
@@ -169,3 +171,6 @@ class StallProfiler {
     }
   }
 }
+
+/// Top-level so it can run on a background isolate without carrying anything with it.
+Object? _decodeJson(String text) => jsonDecode(text);

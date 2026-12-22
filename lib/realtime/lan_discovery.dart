@@ -103,7 +103,8 @@ class LanDiscovery {
         if (ev == RawSocketEvent.read) {
           final dg = sock.receive();
           if (dg != null) {
-            final msg = utf8.decode(dg.data);
+            // Another program's packet on this port is not text: strict decoding threw.
+            final msg = utf8.decode(dg.data, allowMalformed: true);
             if (msg.startsWith(AppNetwork.udpMessagePrefix)) {
               final payload = msg.substring(AppNetwork.udpMessagePrefix.length).trim();
               final parts = payload.split(':');

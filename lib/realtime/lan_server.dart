@@ -610,7 +610,18 @@ class LanServer {
   void _startUdpBroadcast(String ipShown) {
     unawaited(_startPeerServerWatch());
     try {
-      RawDatagramSocket.bind(InternetAddress.anyIPv4, 0).then((socket) {
+      RawDatagramSocket.bind(InternetAddress.anyIPv4, 0).catchError((Object e) async {
+        // No network yet when the server started: the try/catch around this cannot see a
+        // failure that comes later, so it went to the crash log and the 5 s beacon never
+        // started. One more try shortly after.
+        vprint('[LanServer] beacon socket could not open: $e. Trying again in 5 s.');
+        await Future<void>.delayed(const Duration(seconds: 5));
+        return RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+      }).then((socket) {
+        if (!_isRunning) {
+          socket.close();
+          return;
+        }
         socket.broadcastEnabled = true;
         _udpSocket = socket;
         
@@ -660,6 +671,8 @@ class LanServer {
           unawaited(sendBeacon());
         });
         vprint('[LanServer] UDP Broadcaster started for $ipShown.');
+      }).catchError((Object e) {
+        vprint('[LanServer] beacon not started: $e (desks still find the server by scanning)');
       });
     } catch (e) {
       vprint('[LanServer] Failed to start UDP broadcast: $e');
@@ -1485,6 +1498,12 @@ class LanServer {
   // ── Remove client ──────────────────────────────────────────────────────────
   void _removeClient(WebSocket socket) {
     final socketId = socket.hashCode.toString();
+    // Already taken out (timed out, or the same PC connected again): its socket closing
+    // afterwards reported the same client a second time.
+    final wasListed = _clients.contains(socket);
+    // Never accepted (turned away, or it never said who it is): nobody was told it had
+    // joined, so nobody needs to hear that it left.
+    final wasAccepted = _clientInfo.containsKey(socket);
     _clients.remove(socket);
     _socketById.remove(socketId);
     _clientInfo.remove(socket);
@@ -1495,6 +1514,8 @@ class LanServer {
     vprint('╔════════════════════════════════════════════════════════════╗');
     vprint('║ CLIENT DISCONNECTED: $socketId  Remaining: ${_clients.length}');
     vprint('╚════════════════════════════════════════════════════════════╝');
+
+    if (!wasListed || !wasAccepted) return;
 
     onClientDisconnected?.call(socketId);
     _broadcastClientCount();

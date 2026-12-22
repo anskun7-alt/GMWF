@@ -1589,7 +1589,7 @@ class _PatientFormState extends State<PatientForm> {
           ),
         );
         if (proceed != true || !mounted) {
-          setState(() => _isDispensing = false);
+          if (mounted) setState(() => _isDispensing = false);
           return;
         }
       }

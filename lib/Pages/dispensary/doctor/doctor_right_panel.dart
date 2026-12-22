@@ -1,5 +1,6 @@
 // lib/pages/dispensary/doctor/doctor_right_panel.dart (updated)
 
+import 'package:gmwf/utils/dispose_after_close.dart';
 import 'package:gmwf/widgets/gmwf_empty_state.dart';
 import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:gmwf/utils/quiet_log.dart';
@@ -2598,11 +2599,8 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
       ),
     );
 
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      nameCtrl.dispose();
-      timingCtrl.dispose();
-      qtyCtrl.dispose();
-    });
+    // One frame later is still inside the closing animation.
+    disposeAfterClose([nameCtrl, timingCtrl, qtyCtrl]);
 
     if (mounted) setState(() {});
     return dialogResult;
@@ -4530,7 +4528,21 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
   }
 
   // ── Main save ──────────────────────────────────────────────────────────────
+  /// True while a save is running: a second click (or Enter + click) during its disk waits
+  /// ran the whole save again: a second revision and a second message to the dispenser.
+  bool _savingPrescription = false;
+
   Future<void> _savePrescriptionHiveFirst() async {
+    if (_savingPrescription) return;
+    _savingPrescription = true;
+    try {
+      await _savePrescriptionOnce();
+    } finally {
+      _savingPrescription = false;
+    }
+  }
+
+  Future<void> _savePrescriptionOnce() async {
     // The same medicine listed twice (user, 2026-12-12): one line per medicine.
     final twice = InjectionAdmin.duplicateLines(widget.prescriptions);
     if (twice.isNotEmpty) {
