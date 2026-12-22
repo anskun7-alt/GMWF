@@ -12,6 +12,7 @@ import 'package:gmwf/widgets/gmwf_empty_state.dart';
 import 'package:gmwf/widgets/gmwf_loading.dart';
 import 'package:gmwf/widgets/gmwf_dialog.dart';
 import 'package:gmwf/utils/quiet_log.dart';
+import 'package:gmwf/utils/any_date.dart';
 import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'dart:async';
@@ -2162,8 +2163,8 @@ class _HistoryScreenState extends State<_HistoryScreen> {
             'key':        tUniqueKey,
             'number':     tNum,
             'served':     isServed,
-            'time':       (data['time'] as Timestamp?)?.toDate(),
-            'servedTime': (data['servedTime'] as Timestamp?)?.toDate(),
+            'time':       anyDate(data['time']),
+            'servedTime': anyDate(data['servedTime']),
           });
         }
         tokenList.sort((a, b) => ((a['number'] as int?) ?? 0).compareTo((b['number'] as int?) ?? 0));
@@ -2214,7 +2215,7 @@ class _HistoryScreenState extends State<_HistoryScreen> {
               'amount':     amt,
               'type':       data['categoryId'] ?? 'GMWF',
               'status':     data['status']     ?? 'pending',
-              'time':       (data['time']      as Timestamp?)?.toDate(),
+              'time':       anyDate(data['time']),
             });
           }
         } catch (e, st) { logQuiet(e, st, 'office_boy#8'); }
@@ -2266,7 +2267,7 @@ class _HistoryScreenState extends State<_HistoryScreen> {
                 'amount':     amt,
                 'type':       data['categoryId'] ?? 'GMWF',
                 'status':     data['status']     ?? 'pending',
-                'time':       (data['time']      as Timestamp?)?.toDate(),
+                'time':       anyDate(data['time']),
               });
             }
           }

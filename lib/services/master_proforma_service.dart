@@ -2751,7 +2751,10 @@ class MasterProformaService {
             final itemCode = (map['code'] as String? ?? '').trim();
             // Filter out duplicate/removed items
             if (itemCode == 'MED-VITC-500' || itemCode == 'MED-CAL-500' || itemCode == 'MED-METCL-CAP' || itemCode == 'MED-IBU-SYR' || itemCode == 'MED-SRP-10' || itemCode == 'MED-PARA-INJ-2ML' || itemCode == 'MED-ENT-TAB' || itemCode == 'MED-CPM-SYR') {
-              box.delete(key);
+              // A removed code that is still in the built-in list (MED-ENT-TAB, 054) is read from
+              // that list below. Deleting it here and adding it back there wrote to disk twice on
+              // EVERY read and woke everything that watches this box (2026-12-22).
+              if (!isBuiltInCode(itemCode)) box.delete(key);
               continue;
             }
 
@@ -2958,7 +2961,7 @@ class MasterProformaService {
           final code = defItem['code']?.toString();
           if (code != null && !existingCodes.contains(code)) {
             result.add(Map<String, dynamic>.from(defItem));
-            box.put('proforma:$code', defItem);
+            if (!box.containsKey('proforma:$code')) box.put('proforma:$code', defItem);
           }
         }
 
@@ -3144,14 +3147,32 @@ class MasterProformaService {
   }
 
   /// Returns all official normalized 3-digit barcodes ('001'..'999') defined in the GMWF Master Proforma.
+  ///
+  /// Kept until the catalogue box changes (watched) or opens / closes. Every stock read asks
+  /// for this (StockReader.batches, the dispenser form per batch); reading the whole catalogue
+  /// each time made the doctor and dispenser screens slow (2026-12-22). The set is read-only.
   static Set<String> getOfficialBarcodes() {
+    final box = Hive.isBoxOpen(boxName) ? Hive.box(boxName) : null;
+    if (box != null && !identical(_officialWatched, box)) {
+      _officialWatched = box;
+      _officialBarcodes = null;
+      box.watch().listen((_) => _officialBarcodes = null, onError: (_) {});
+    }
+    final hit = _officialBarcodes;
+    if (hit != null && _officialBarcodesSize == (box?.length ?? -2)) return hit;
     final out = <String>{};
     for (final item in getAllProformaItems()) {
       final b = normalizeProformaBarcode((item['barcode'] ?? item['rollNo'] ?? '').toString());
       if (b != null) out.add(b);
     }
-    return out;
+    // A first read after seeding may tidy the box once: take the size after it.
+    _officialBarcodesSize = box?.length ?? -2;
+    return _officialBarcodes = Set<String>.unmodifiable(out);
   }
+
+  static Set<String>? _officialBarcodes;
+  static int _officialBarcodesSize = -1;
+  static Box? _officialWatched;
 
   /// Resolves the official GMWF 3-digit barcode for a stock record, or returns null when the
   /// item has no barcode or does not carry a barcode from our official Master Proforma catalog.

@@ -60,6 +60,16 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
   bool _showOffboarded = false;
   String? _selectedBranchId;
 
+  /// Which topic of the open branch is shown (Overview, Departments, Camps, Desk rules,
+  /// Medicines). Kept when another branch is picked, so two branches are easy to compare.
+  int _branchTab = 0;
+
+  void _setBranchTab(int i) {
+    if (!mounted) return;
+    setState(() => _branchTab = i);
+    _rev.value++; // the phone sheet listens to this
+  }
+
   /// Bumped after a policy toggle so an open bottom-sheet panel redraws.
   final ValueNotifier<int> _rev = ValueNotifier<int>(0);
 
@@ -1859,18 +1869,111 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
           for (final b in displayBranches) {
             if ((b['id'] ?? '').toString() == _selectedBranchId) selected = b;
           }
+          // Wide screens always show one branch: the list is on the left, the branch on the right.
+          if (wide && selected == null && displayBranches.isNotEmpty) selected = displayBranches.first;
+          final shown = selected;
+          final shownId = (shown?['id'] ?? '').toString();
+
+          // One row of the branch list (wide screens): name, place, what it runs, what needs a look.
+          Widget branchRow(Map<String, dynamic> b) {
+            final id = (b['id'] ?? '').toString();
+            final fac = facilities[id]!;
+            final isSel = id == shownId;
+            final off = b['isOffboarded'] == true;
+            final city = BranchProfile.text(b, BranchProfile.city);
+            final boss = BranchIncharge.shown(b);
+            final toAdd = BranchProfile.missing(b).length;
+            final activeCamps = fac.camps.where((x) => x['status'] != 'closed' && x['isClosed'] != true).length;
+            Widget dept(IconData icon, String tip, bool on, Color tone) => Tooltip(
+                  message: on ? tip : '$tip: not here',
+                  child: Container(
+                    width: 24,
+                    height: 24,
+                    margin: const EdgeInsetsDirectional.only(end: 4),
+                    decoration: BoxDecoration(
+                      color: on ? tone.withValues(alpha: 0.12) : c.surfaceSunken,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Icon(icon, size: 14, color: on ? tone : c.textMuted.withValues(alpha: 0.45)),
+                  ),
+                );
+            return Material(
+              color: isSel ? c.brandSoft : Colors.transparent,
+              child: InkWell(
+                onTap: () => setState(() => _selectedBranchId = id),
+                child: Container(
+                  decoration: BoxDecoration(
+                    border: BorderDirectional(
+                      start: BorderSide(color: isSel ? c.brand : Colors.transparent, width: 3),
+                      bottom: BorderSide(color: c.border),
+                    ),
+                  ),
+                  padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp3, Gsp.sp3, Gsp.sp3, Gsp.sp3),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(children: [
+                      Expanded(
+                        child: Text((b['name'] ?? 'Branch').toString(),
+                            maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.body2Bold(isSel ? c.brand : c.textPrimary)),
+                      ),
+                      if (off) OfficeErpChip('Offboarded', color: c.warning),
+                    ]),
+                    Text(
+                      [
+                        city.isEmpty ? 'ID: $id' : city,
+                        if (boss.name.isNotEmpty) boss.name,
+                      ].join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GText.caption(c.textSecondary),
+                    ),
+                    const SizedBox(height: Gsp.sp2),
+                    Row(children: [
+                      dept(GIcons.dispensary, 'Dispensary', fac.disp.isNotEmpty, c.danger),
+                      dept(GIcons.food, 'Dasterkhwaan', fac.dast.isNotEmpty, c.warning),
+                      dept(GIcons.quran, 'Madrassa', fac.madr.isNotEmpty, c.success),
+                      dept(GIcons.student, 'School', fac.sch.isNotEmpty, c.info),
+                      const SizedBox(width: Gsp.sp1),
+                      Expanded(
+                        child: Text(
+                          activeCamps == 0 ? 'No camps' : '$activeCamps camp${activeCamps == 1 ? '' : 's'}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GText.caption(c.textMuted),
+                        ),
+                      ),
+                    ]),
+                    if (toAdd > 0 || boss.hasLeft) ...[
+                      const SizedBox(height: Gsp.sp1),
+                      Row(children: [
+                        Icon(GIcons.warning, size: 13, color: c.warning),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            boss.hasLeft ? 'In charge has left' : 'Details to add: $toAdd',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GText.caption(c.warning),
+                          ),
+                        ),
+                      ]),
+                    ],
+                  ]),
+                ),
+              ),
+            );
+          }
 
           Widget count(int n) => OfficeErpCell.mono(context, '$n', color: n == 0 ? c.textMuted : null);
 
           final table = OfficeErpTable<Map<String, dynamic>>(
             rows: displayBranches,
             rowKey: (b) => (b['id'] ?? '').toString(),
-            selectedKey: selected == null ? null : (selected['id'] ?? '').toString(),
+            selectedKey: shown == null ? null : shownId,
             minWidth: 820,
             onRowTap: (b) {
               final id = (b['id'] ?? '').toString();
               if (wide) {
-                setState(() => _selectedBranchId = id == _selectedBranchId ? null : id);
+                setState(() => _selectedBranchId = id);
               } else {
                 _openBranchSheet(id);
               }
@@ -1983,13 +2086,13 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
 
           return OfficeErpPage(
             title: 'Branches Management',
-            subtitle: 'Branches, their facilities, camps and rules.',
+            subtitle: 'Pick a branch. Each tab holds one topic: Overview, Departments, Camps, Desk rules, Medicines.',
             icon: GIcons.branch,
             breadcrumbs: const ['Administration'],
             actions: [
-              IconButton(
-                icon: const Icon(GIcons.refresh),
-                tooltip: 'Refresh Branches',
+              OutlinedButton.icon(
+                icon: const Icon(GIcons.refresh, size: 18),
+                label: const Text('Refresh'),
                 onPressed: _refreshBranches,
               ),
               OutlinedButton.icon(
@@ -2031,18 +2134,54 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
                 }),
               ),
             ]),
-            child: OfficeErpMasterDetail(
-              master: OfficeErpCard(
-                toolbar: OfficeErpToolbar(
-                  search: _searchController,
-                  searchHint: 'Search by name, city, person in charge or ID…',
-                ),
-                child: RefreshIndicator(onRefresh: _refreshBranches, child: table),
-              ),
-              detail: (wide && selected != null)
-                  ? _branchPanel(selected, onClose: () => setState(() => _selectedBranchId = null))
-                  : null,
-            ),
+            // Wide: a slim list of branches on the left, the chosen branch in the wide space on
+            // the right (there are only a handful of branches; the table took the room the
+            // branch itself needs). Narrow: the list, and a branch opens as a sheet.
+            child: !wide
+                ? OfficeErpCard(
+                    toolbar: OfficeErpToolbar(
+                      search: _searchController,
+                      searchHint: 'Search by name, city, person in charge or ID…',
+                    ),
+                    child: RefreshIndicator(onRefresh: _refreshBranches, child: table),
+                  )
+                : Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    SizedBox(
+                      width: 320,
+                      child: OfficeErpCard(
+                        toolbar: OfficeErpToolbar(search: _searchController, searchHint: 'Search branches…'),
+                        child: displayBranches.isEmpty
+                            ? AppEmptyState(
+                                icon: _showOffboarded ? GIcons.inbox : GIcons.branch,
+                                title: _showOffboarded ? 'No offboarded branches' : 'No branches found',
+                                subtitle: _showOffboarded
+                                    ? 'A branch you offboard is listed here, with all its records.'
+                                    : 'Try another search, or register a new branch.',
+                                compact: true,
+                              )
+                            : RefreshIndicator(
+                                onRefresh: _refreshBranches,
+                                child: ListView.builder(
+                                  itemCount: displayBranches.length,
+                                  itemBuilder: (_, i) => branchRow(displayBranches[i]),
+                                ),
+                              ),
+                      ),
+                    ),
+                    const SizedBox(width: Gsp.sp4),
+                    Expanded(
+                      child: shown == null
+                          ? OfficeErpCard(
+                              child: AppEmptyState(
+                                icon: GIcons.branch,
+                                title: 'No branch to show',
+                                subtitle: 'Pick a branch from the list.',
+                                compact: true,
+                              ),
+                            )
+                          : _branchPanel(shown),
+                    ),
+                  ]),
           );
         },
       ),
@@ -2197,78 +2336,7 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
     final deptCount = [f.disp, f.dast, f.madr, f.sch].where((l) => l.isNotEmpty).length;
     final filled = 4 - missing.length;
 
-    // Edit details · Facilities & timings · More — one row; on a narrow panel Edit details
-    // takes its own full line and the other two share the next (never a lone "More").
-    final moreMenu = GmwfMenuButton<String>(
-      tooltip: 'More branch options',
-      onSelected: (val) {
-        switch (val) {
-          case 'contacts':
-            openContacts();
-          case 'timings':
-            _openDasterkhwaanTimingsDialog(context, branchId, branchName, branch);
-          case 'camp':
-            _openAddOrEditCampDialog(context, branchId, branchName);
-          case 'offboard':
-            _offboardBranch(context, branchId, branchName, isOffboarded);
-        }
-      },
-      items: [
-        if (canEdit) const GmwfMenuItem('contacts', 'Helpline and contacts', icon: GIcons.phone),
-        const GmwfMenuItem('timings', 'Meal times (Dasterkhwaan)', icon: GIcons.time),
-        if (BranchCreatePermission.canCreate()) const GmwfMenuItem('camp', 'Add camp', icon: GIcons.location),
-        if (canEdit)
-          GmwfMenuItem(
-            'offboard',
-            isOffboarded ? 'Reactivate branch' : 'Offboard branch',
-            icon: isOffboarded ? GIcons.refresh : GIcons.lock,
-            tone: isOffboarded ? c.success : c.warning,
-          ),
-      ],
-    );
-    final editDetailsButton = FilledButton.icon(
-      onPressed: openDetails,
-      icon: const Icon(GIcons.edit, size: 16),
-      label: const Text('Edit details'),
-    );
-    final facilitiesButton = OutlinedButton.icon(
-      onPressed: () => _openFacilityEditor(context, branchId, branchName, branch),
-      icon: const Icon(GIcons.branch, size: 16),
-      label: const Text('Facilities & timings', maxLines: 1, overflow: TextOverflow.ellipsis),
-    );
-    final actionBar = LayoutBuilder(builder: (context, box) {
-      if (box.maxWidth >= 460) {
-        return Row(children: [
-          if (canEdit) ...[Expanded(child: editDetailsButton), const SizedBox(width: Gsp.sp2)],
-          Expanded(child: facilitiesButton),
-          const SizedBox(width: Gsp.sp2),
-          moreMenu,
-        ]);
-      }
-      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        if (canEdit) ...[editDetailsButton, const SizedBox(height: Gsp.sp2)],
-        Row(children: [Expanded(child: facilitiesButton), const SizedBox(width: Gsp.sp2), moreMenu]),
-      ]);
-    });
-
-    return OfficeErpDetailPanel(
-      title: branchName,
-      leading: GmwfIconTile(icon: GIcons.branch, tone: isOffboarded ? c.warning : c.brand, size: 44),
-      subtitle: [
-        if (urduName.isNotEmpty) urduName,
-        if (city.isNotEmpty) city,
-        'ID: $branchId',
-      ].join(' · '),
-      onClose: onClose,
-      chips: [
-        isOffboarded ? OfficeErpChip('Offboarded', color: c.warning) : OfficeErpChip('Active', color: c.success),
-        if (f.camps.isNotEmpty) OfficeErpChip('${f.camps.length} camp${f.camps.length == 1 ? '' : 's'}', color: c.info),
-      ],
-      children: [
-        const SizedBox(height: Gsp.sp3),
-        actionBar,
-        const SizedBox(height: Gsp.sp3),
-        BranchKeyFigures(figures: [
+    final keyFigures = BranchKeyFigures(figures: [
           BranchKeyFigure(GIcons.layers, '$deptCount of 4', 'Departments running', tone: c.brand),
           BranchKeyFigure(GIcons.location, '${f.camps.length}', f.camps.length == 1 ? 'Camp' : 'Camps', tone: c.info),
           BranchKeyFigure(
@@ -2286,10 +2354,10 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
             progress: filled / 4,
             onTap: canEdit && missing.isNotEmpty ? openDetails : null,
           ),
-        ]),
+    ]);
 
-        // ── Details ───────────────────────────────────────────────────────────
-        BranchSectionCard(
+    // ── Details ───────────────────────────────────────────────────────────
+    final detailsCard = BranchSectionCard(
           icon: GIcons.info,
           title: 'Details',
           subtitle: [
@@ -2384,10 +2452,10 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
               if (notes.isNotEmpty) BranchFactTile(icon: GIcons.checklist, label: 'Notes', value: notes),
             ],
           ),
-        ),
+        );
 
-        // ── Contacts ──────────────────────────────────────────────────────────
-        BranchSectionCard(
+    // ── Contacts ──────────────────────────────────────────────────────────
+    final contactsCard = BranchSectionCard(
           icon: GIcons.contact,
           title: 'Contacts',
           subtitle: 'Printed on receipts and prescriptions',
@@ -2417,14 +2485,14 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
               if (others.isNotEmpty) BranchFactTile(icon: GIcons.contact, label: 'Other numbers', value: others.join('  ·  ')),
             ],
           ),
-        ),
+        );
 
-        // ── Facilities ────────────────────────────────────────────────────────
-        BranchSectionCard(
+    // ── Departments ───────────────────────────────────────────────────────
+    final departmentsCard = BranchSectionCard(
           icon: GIcons.layers,
-          title: 'Facilities',
-          subtitle: deptCount == 0 ? 'No department listed yet' : 'Departments and their shifts',
-          action: editButton(() => _openFacilityEditor(context, branchId, branchName, branch)),
+          title: 'Departments',
+          subtitle: deptCount == 0 ? 'No department listed yet' : 'What this branch runs, and in which shifts',
+          action: editButton(() => _openFacilityEditor(context, branchId, branchName, branch), label: 'Edit departments'),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Wrap(spacing: Gsp.sp2, runSpacing: Gsp.sp2, children: [
               BranchDeptPill(icon: GIcons.dispensary, label: 'Dispensary', count: f.disp.length, tone: c.danger),
@@ -2449,10 +2517,10 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
               ]),
             ],
           ]),
-        ),
+        );
 
-        // ── Rules ─────────────────────────────────────────────────────────────
-        BranchSectionCard(
+    // ── Rules ─────────────────────────────────────────────────────────────
+    final rulesCard = BranchSectionCard(
           icon: GIcons.checklist,
           title: 'Rules',
           subtitle: 'Reception and donations',
@@ -2476,12 +2544,12 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
               () => _toggleDonationBox(branch, branchId),
             ),
           ]),
-        ),
+        );
 
-        // ── Medicines ─────────────────────────────────────────────────────────
+    // ── Medicines ─────────────────────────────────────────────────────────
         // How new stock gets in, what the dispenser sees, and which medicines are listed:
         // for the whole branch, or per camp when the branch runs its camps separately.
-        BranchSectionCard(
+    final medicinesCard = BranchSectionCard(
           icon: GIcons.medicine,
           title: 'Medicines',
           subtitle: 'Stock approval, names on the dispensing desk, medicines listed',
@@ -2532,27 +2600,27 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
               ]),
             ],
           ]),
-        ),
+        );
 
-        BranchSectionCard(
+    final exceptionsCard = BranchSectionCard(
           icon: GIcons.token,
           title: 'Token exceptions',
           subtitle: 'Who may get a token that the normal rules refuse',
           tone: c.warning,
           child: _exceptionRulesBox(branchId),
-        ),
+        );
 
-        // ── Patient care details (per camp and session) ───────────────────────
-        BranchSectionCard(
+    // ── Patient care details (per camp and session) ───────────────────────
+    final careCard = BranchSectionCard(
           icon: GIcons.sugar,
           title: 'Sugar test and injection details',
           subtitle: 'Per camp and session: what reception, the doctor and the dispenser fill in',
           tone: c.info,
           child: _careDetailsBox(branchId, branchName),
-        ),
+        );
 
-        // ── Camps ─────────────────────────────────────────────────────────────
-        BranchSectionCard(
+    // ── Camps ─────────────────────────────────────────────────────────────
+    final campsCard = BranchSectionCard(
           icon: GIcons.location,
           title: 'Camps',
           subtitle: f.camps.isEmpty ? 'All work is in the branch itself' : '${f.camps.length} camp${f.camps.length == 1 ? '' : 's'} under this branch',
@@ -2571,7 +2639,122 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
                   style: GText.caption(c.textMuted),
                 )
               : box([for (final camp in f.camps) _campRow(branchId, branchName, camp)]),
+        );
+
+    // ── Meal times and branch status: were hidden in a "More" menu ────────────
+    Widget actionLine(IconData icon, String title, String text, Widget button) => Row(children: [
+          Icon(icon, size: 16, color: c.textSecondary),
+          const SizedBox(width: Gsp.sp2),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title, style: GText.body2(c.textPrimary)),
+              Text(text, style: GText.caption(c.textMuted)),
+            ]),
+          ),
+          const SizedBox(width: Gsp.sp2),
+          button,
+        ]);
+    final mealTimesCard = BranchSectionCard(
+      icon: GIcons.time,
+      title: 'Meal times',
+      subtitle: 'When the Dasterkhwaan serves each meal',
+      tone: c.warning,
+      child: actionLine(
+        GIcons.food,
+        'Dasterkhwaan meal times',
+        f.dast.isEmpty ? 'This branch lists no Dasterkhwaan yet.' : 'Breakfast, lunch and dinner hours.',
+        OutlinedButton.icon(
+          onPressed: () => _openDasterkhwaanTimingsDialog(context, branchId, branchName, branch),
+          icon: const Icon(GIcons.edit, size: 16),
+          label: const Text('Set meal times'),
         ),
+      ),
+    );
+    final statusCard = BranchSectionCard(
+      icon: isOffboarded ? GIcons.lock : GIcons.checkCircle,
+      title: 'Branch status',
+      subtitle: isOffboarded ? 'Offboarded: closed, all records kept' : 'Active: open and working',
+      tone: isOffboarded ? c.warning : c.success,
+      child: actionLine(
+        isOffboarded ? GIcons.refresh : GIcons.lock,
+        isOffboarded ? 'Open this branch again' : 'Close this branch',
+        isOffboarded
+            ? 'Staff can sign in and work here again.'
+            : 'Nothing is deleted. The branch moves to "Offboarded" and can be reopened.',
+        OutlinedButton.icon(
+          onPressed: canEdit ? () => _offboardBranch(context, branchId, branchName, isOffboarded) : null,
+          style: OutlinedButton.styleFrom(foregroundColor: isOffboarded ? c.success : c.warning),
+          icon: Icon(isOffboarded ? GIcons.refresh : GIcons.lock, size: 16),
+          label: Text(isOffboarded ? 'Reactivate branch' : 'Offboard branch'),
+        ),
+      ),
+    );
+
+    // One topic per tab (user, 2026-12-22: "like a spider's nest, nothing is clear"). Before,
+    // all nine sections were one long strip, with more settings behind a "More" menu.
+    final tabs = <_BranchTab>[
+      _BranchTab('Overview', GIcons.info, null, 'Where it is, who runs it, how to reach it',
+          [detailsCard, contactsCard, statusCard], lead: keyFigures),
+      _BranchTab('Departments', GIcons.layers, deptCount, 'What this branch runs and when',
+          [departmentsCard, mealTimesCard]),
+      _BranchTab('Camps', GIcons.location, f.camps.length, 'Other places of work under this branch', [campsCard]),
+      _BranchTab('Desk rules', GIcons.checklist, null, 'What reception, the doctor and the dispenser may do',
+          [rulesCard, exceptionsCard, careCard]),
+      _BranchTab('Medicines', GIcons.medicine, null, 'Stock approval, names on the desk, medicines listed',
+          [medicinesCard]),
+    ];
+    final tabIndex = _branchTab.clamp(0, tabs.length - 1);
+    final tab = tabs[tabIndex];
+
+    return OfficeErpDetailPanel(
+      title: branchName,
+      leading: GmwfIconTile(icon: GIcons.branch, tone: isOffboarded ? c.warning : c.brand, size: 44),
+      subtitle: [
+        if (urduName.isNotEmpty) urduName,
+        if (city.isNotEmpty) city,
+        'ID: $branchId',
+      ].join(' · '),
+      onClose: onClose,
+      chips: [
+        isOffboarded ? OfficeErpChip('Offboarded', color: c.warning) : OfficeErpChip('Active', color: c.success),
+        if (f.camps.isNotEmpty) OfficeErpChip('${f.camps.length} camp${f.camps.length == 1 ? '' : 's'}', color: c.info),
+        if (missing.isNotEmpty) OfficeErpChip('Details to add: ${missing.length}', color: c.warning, icon: GIcons.edit),
+        if (incharge.hasLeft) OfficeErpChip('In charge has left', color: c.warning, icon: GIcons.warning),
+      ],
+      belowHeader: OfficeErpTabs(
+        labels: [for (final t in tabs) t.label],
+        icons: [for (final t in tabs) t.icon],
+        counts: [for (final t in tabs) t.count],
+        selected: tabIndex,
+        onChanged: (i) => _setBranchTab(i),
+      ),
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: Gsp.sp2),
+          child: Text(tab.about, style: GText.caption(c.textMuted)),
+        ),
+        if (tab.lead != null) ...[const SizedBox(height: Gsp.sp3), tab.lead!],
+        // Two columns of cards when the panel is wide; one below the other when narrow.
+        LayoutBuilder(builder: (context, box) {
+          if (box.maxWidth < 860 || tab.cards.length < 2) {
+            return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: tab.cards);
+          }
+          return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                for (final (i, w) in tab.cards.indexed)
+                  if (i.isEven) w,
+              ]),
+            ),
+            const SizedBox(width: Gsp.sp3),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                for (final (i, w) in tab.cards.indexed)
+                  if (i.isOdd) w,
+              ]),
+            ),
+          ]);
+        }),
         const SizedBox(height: Gsp.sp3),
       ],
     );
@@ -2653,6 +2836,17 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
 }
 
 /// Facility lists of one branch, read once per build.
+/// One topic of a branch: its tab and the cards under it.
+class _BranchTab {
+  const _BranchTab(this.label, this.icon, this.count, this.about, this.cards, {this.lead});
+  final String label;
+  final IconData icon;
+  final int? count;
+  final String about;
+  final List<Widget> cards;
+  final Widget? lead;
+}
+
 class _BranchFacilities {
   const _BranchFacilities(this.disp, this.dast, this.madr, this.sch, this.camps);
   final List<Map<String, dynamic>> disp;

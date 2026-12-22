@@ -2,6 +2,7 @@
 
 import 'package:gmwf/widgets/gmwf_loading.dart';
 import 'package:gmwf/utils/quiet_log.dart';
+import 'package:gmwf/utils/any_date.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
@@ -287,7 +288,7 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
 
         final q = d['quantityAdded'];
         final qty = (q is num ? q.toDouble() : double.tryParse(q?.toString() ?? '') ?? 0.0);
-        final ts = (d['timestamp'] as Timestamp?)?.toDate() ?? DateTime.now();
+        final ts = anyDate(d['timestamp']) ?? DateTime.now();
         final action = d['action'] ?? '';
         final medName = d['medicineName'] ?? d['name'] ?? 'Unknown Medicine';
 

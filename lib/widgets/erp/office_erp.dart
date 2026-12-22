@@ -1657,6 +1657,7 @@ class OfficeErpDetailPanel extends StatelessWidget {
     this.onClose,
     this.scrollController,
     this.titleWidget,
+    this.belowHeader,
   });
 
   final String title;
@@ -1670,6 +1671,10 @@ class OfficeErpDetailPanel extends StatelessWidget {
   final List<Widget> children;
   final VoidCallback? onClose;
   final ScrollController? scrollController;
+
+  /// Stays under the header while the body scrolls (e.g. the tabs of a record with several
+  /// topics, as in Branches management).
+  final Widget? belowHeader;
 
   @override
   Widget build(BuildContext context) {
@@ -1701,6 +1706,12 @@ class OfficeErpDetailPanel extends StatelessWidget {
             decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border), bottom: BorderSide(color: c.border))),
             padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),
             child: Wrap(spacing: Gsp.sp2, runSpacing: Gsp.sp2, children: actions),
+          ),
+        if (belowHeader != null)
+          Container(
+            decoration: BoxDecoration(color: c.surface, border: Border(bottom: BorderSide(color: c.border))),
+            padding: const EdgeInsets.symmetric(horizontal: Gsp.sp2),
+            child: belowHeader,
           ),
         Expanded(
           child: ListView(
