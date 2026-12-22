@@ -1,5 +1,6 @@
 // lib/pages/dispensary/receptionist/token_screen.dart
 
+import 'package:gmwf/utils/dispose_after_close.dart';
 import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/widgets/gmwf_notify.dart';
 import 'package:gmwf/services/cloud/cloud_db.dart';
@@ -2882,6 +2883,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
           ),
         ),
       );
+      disposeAfterClose([cnicCtrl, nameCtrl, phoneCtrl, dobCtrl, reasonCtrl, ageCtrl]);
     } catch (e, stack) {
       debugPrint('Edit dialog error: $e\n$stack');
     }

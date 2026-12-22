@@ -4019,6 +4019,10 @@ class ServerSyncManager {
             debugPrint('[SSM] ✅ Token exception approved on server for patient=$pid');
           } catch (e) {
             debugPrint('[SSM] token_exception_approved error: $e');
+            // Not swallowed: the other desks already have the approval (LanServer passes a
+            // message on before it saves), but this server is the PC that uploads it and
+            // gives it to a desk that connects later. Without the ACK the desk sends it again.
+            rethrow;
           }
           break;
 
@@ -4198,6 +4202,7 @@ class ServerSyncManager {
     'request_created', 'save_inventory_edit_request', 'save_token_reversal_request',
     'workflow_request', 'token_exception_request',
     'request_approved', 'request_rejected', 'workflow_decision',
+    'token_exception_approved', 'restriction_removed',
   };
 
   /// The server's cloud upload queue, opened if the LRU timer or a slow start left it closed

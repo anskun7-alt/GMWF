@@ -873,6 +873,7 @@ class _PatientQueueState extends State<PatientQueue> {
         ],
       ),
     );
+    disposeAfterClose([reasonCtrl]);
 
     if (approved != true) return;
     final doctorReason = reasonCtrl.text.trim();
@@ -1010,6 +1011,7 @@ class _PatientQueueState extends State<PatientQueue> {
         ],
       ),
     );
+    disposeAfterClose([reasonCtrl]);
 
     if (rejected != true) return;
 
@@ -2549,6 +2551,7 @@ class _PatientQueueState extends State<PatientQueue> {
         },
       ),
     );
+    disposeAfterClose([queryCtrl]);
   }
 
   // ─── Prescription edit dialog ──────────────────────────────────────────────
@@ -3307,6 +3310,7 @@ class _PatientQueueState extends State<PatientQueue> {
                                 ],
                               ),
                             );
+                            disposeAfterClose([testNameCtrl]);
                             if (customName != null && customName.isNotEmpty) {
                               setDialogState(() {
                                 if (!currentLabs.any((l) => (l['name'] ?? '').toString().trim().toLowerCase() == customName.toLowerCase())) {

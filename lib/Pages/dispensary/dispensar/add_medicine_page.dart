@@ -12,6 +12,7 @@
 //   so stock totals, batches, expiry alerts, low-stock counts, Medicine Ledger,
 //   and Log/History tabs behave identically to before.
 
+import 'package:gmwf/utils/dispose_after_close.dart';
 import 'package:gmwf/services/stock/stock_open_requests.dart';
 import 'package:gmwf/pages/dispensary/widgets/stock_open_requests_view.dart';
 import 'package:gmwf/services/branch_lock.dart';
@@ -1911,7 +1912,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
           ],
         ); },
       ),
-    );
+    ).whenComplete(() => disposeAfterClose([nameCtrl, doseCtrl, reasonCtrl]));
   }
 
   void _showDeleteCatalogMedicineDialog(Map<String, dynamic> item) {
@@ -1999,7 +2000,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
           ),
         ],
       ); },
-    );
+    ).whenComplete(() => disposeAfterClose([reasonCtrl]));
   }
 
   void _showCatalogAuditDialog(Map<String, dynamic> item) {

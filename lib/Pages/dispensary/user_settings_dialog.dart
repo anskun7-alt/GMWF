@@ -2,6 +2,7 @@
 
 import 'dart:async';
 import 'package:gmwf/utils/quiet_log.dart';
+import 'package:gmwf/utils/dispose_after_close.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:gmwf/design/components/app_toast.dart';
@@ -400,5 +401,6 @@ class DispensaryUserSettingsDialog {
         },
       ),
     );
+    disposeAfterClose([nameCtrl, oldPassCtrl, newPassCtrl, confirmPassCtrl]);
   }
 }

@@ -1,5 +1,6 @@
 // lib/pages/dispensary/doctor/patient_info.dart (updated)
 
+import 'package:gmwf/utils/dispose_after_close.dart';
 import 'package:gmwf/utils/quiet_log.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -686,7 +687,7 @@ class PatientInfo extends StatelessWidget {
         ],
       );
     },
-  );
+  ).whenComplete(() => disposeAfterClose([sysCtrl, diaCtrl, tempCtrl, sugarCtrl, weightCtrl]));
 }
 
   String? _resolveGuardianName(Map<String, dynamic> patient) {

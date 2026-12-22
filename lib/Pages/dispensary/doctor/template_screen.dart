@@ -1,4 +1,5 @@
 // lib/pages/dispensary/doctor/template_screen.dart
+import 'package:gmwf/utils/dispose_after_close.dart';
 import 'package:gmwf/utils/quiet_log.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf/widgets/gmwf_select.dart';
@@ -385,7 +386,7 @@ class _TemplateScreenState extends State<TemplateScreen> {
         );
         },
       ),
-    );
+    ).whenComplete(() => disposeAfterClose([titleCtrl]));
   }
 
   void _clearForm() {

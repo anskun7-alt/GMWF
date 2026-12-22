@@ -1929,6 +1929,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
         );
       },
     );
+    disposeAfterClose([queryCtrl]);
   } finally {
     _activeDialogSetState = null;
     if (mounted) setState(() {});
@@ -2645,6 +2646,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
         ],
       ),
     );
+    disposeAfterClose([ctrl]);
   }
 
   Widget _sectionHeader(String title, IconData icon, {Widget? action, bool compact = false}) =>
@@ -3835,6 +3837,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
         ),
       ),
     );
+    disposeAfterClose([titleCtrl, complaintCtrl, diagnosisCtrl]);
   }
 
   Future<void> _showManageTemplatesDialog() async {
@@ -4085,6 +4088,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
         ),
       ),
     );
+    disposeAfterClose([titleCtrl]);
   }
 
   Widget _buildQuickTemplatesBar(bool compact) {

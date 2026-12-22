@@ -1,5 +1,6 @@
 // lib/pages/dispensary/receptionist/receptionist_screen.dart
 
+import 'package:gmwf/utils/dispose_after_close.dart';
 import 'package:gmwf/widgets/gmwf_loading.dart';
 import 'package:gmwf/utils/perf_trace.dart';
 import 'package:gmwf/utils/quiet_log.dart';
@@ -815,6 +816,7 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
         );
       },
     );
+    disposeAfterClose([reasonCtrl]);
 
     if (confirmed != true) return;
 
