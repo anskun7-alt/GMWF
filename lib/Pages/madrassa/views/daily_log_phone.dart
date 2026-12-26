@@ -56,10 +56,13 @@ extension _PhoneDailyLog on _DailyLogViewState {
                 _rebuild();
               },
               icon: const Icon(GIcons.checkCircle, size: 16),
-              label: Text(
-                urdu ? 'باقی ${unmarked.length} کو حاضر لگائیں' : 'Mark the rest present (${unmarked.length})',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+              // A little smaller on a narrow phone rather than cut: the count comes last.
+              label: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  urdu ? 'باقی ${unmarked.length} کو حاضر لگائیں' : 'Mark the rest present (${unmarked.length})',
+                  maxLines: 1,
+                ),
               ),
             ),
           )
@@ -78,7 +81,9 @@ extension _PhoneDailyLog on _DailyLogViewState {
             _statusFilter = on ? 'todo' : 'all';
             _rebuild();
           },
-          label: Text(urdu ? 'کام باقی ($todo)' : 'Still to do ($todo)'),
+          // Visible: on the web the chip is measured before its font has loaded, and then
+          // faded the count out.
+          label: Text(urdu ? 'کام باقی ($todo)' : 'Still to do ($todo)', softWrap: false, overflow: TextOverflow.visible),
         ),
       ]),
     );
@@ -167,7 +172,7 @@ extension _PhoneDailyLog on _DailyLogViewState {
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             Icon(icon, size: 12, color: tone),
             const SizedBox(width: 3),
-            Text(text, style: GText.micro(tone).copyWith(fontWeight: FontWeight.w600)),
+            Flexible(child: Text(text, style: GText.micro(tone).copyWith(fontWeight: FontWeight.w600))),
           ]),
         );
 
@@ -210,8 +215,14 @@ extension _PhoneDailyLog on _DailyLogViewState {
                   chip,
                 ]),
                 const SizedBox(height: 2),
-                Text(
-                  '${urdu ? 'رول' : 'Roll'} ${s['rollNumber'] ?? '—'} · $sub',
+                Text.rich(
+                  TextSpan(children: [
+                    TextSpan(
+                      text: '${urdu ? 'رول' : 'Roll'} ${_DailyLogViewState._rollOf(s)}',
+                      style: TextStyle(color: c.textPrimary, fontWeight: FontWeight.w800),
+                    ),
+                    TextSpan(text: ' · $sub'),
+                  ]),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: GText.micro(c.textMuted),
@@ -337,7 +348,7 @@ extension _PhoneDailyLog on _DailyLogViewState {
               MadrassaUrduAwareText(name, color: c.textPrimary, size: 17),
               const SizedBox(height: 4),
               Wrap(spacing: 4, runSpacing: 4, children: [
-                tag('${urdu ? 'رول' : 'Roll'} ${s['rollNumber'] ?? '—'}', tone: c.brand),
+                tag('${urdu ? 'رول' : 'Roll'} ${_DailyLogViewState._rollOf(s)}', tone: c.brand),
                 tag(nazra ? (urdu ? 'ناظرہ' : 'Nazra') : (urdu ? 'حفظ' : 'Hifz')),
                 tag(_sessionLabel(session)),
               ]),
@@ -433,13 +444,19 @@ extension _PhoneDailyLog on _DailyLogViewState {
                     const SizedBox(width: Gsp.sp2),
                     Expanded(
                       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(
-                          DateFormat('EEE, dd-MM-yyyy').format(_selectedDate),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: GText.label(c.textPrimary).copyWith(fontWeight: FontWeight.w800),
+                        // A little smaller on a narrow phone rather than cut: the year comes last.
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            DateFormat('EEE, dd-MM-yyyy').format(_selectedDate),
+                            maxLines: 1,
+                            style: GText.label(c.textPrimary).copyWith(fontWeight: FontWeight.w800),
+                          ),
                         ),
-                        Text(isToday ? '$hijri  ·  ${urdu ? 'آج' : 'Today'}' : hijri, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.micro(c.brand).copyWith(fontWeight: FontWeight.w700)),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(hijri, maxLines: 1, style: GText.micro(c.brand).copyWith(fontWeight: FontWeight.w700)),
+                        ),
                       ]),
                     ),
                     Icon(GIcons.chevronDown, size: 18, color: c.textMuted),
@@ -454,7 +471,10 @@ extension _PhoneDailyLog on _DailyLogViewState {
         ]),
         const SizedBox(height: 6),
         Row(children: [
-          Expanded(child: Text(caption, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.caption(c.textMuted))),
+          Expanded(
+            child: Text(isToday ? '${urdu ? 'آج' : 'Today'}  ·  $caption' : caption,
+                maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.caption(c.textMuted)),
+          ),
           if (!isToday)
             ActionChip(
               visualDensity: VisualDensity.compact,
@@ -464,6 +484,60 @@ extension _PhoneDailyLog on _DailyLogViewState {
             ),
         ]),
       ]),
+    );
+  }
+
+  /// A menu button of the phone toolbar: icon with its word under it. [dot] = something is
+  /// waiting in it (or a filter is on).
+  Widget _phoneMenuFace(BuildContext context, IconData icon, String label, {Color? dot}) {
+    final c = context.comfort;
+    return SizedBox(
+      width: 52,
+      height: 44,
+      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+        Badge(isLabelVisible: dot != null, smallSize: 8, backgroundColor: dot, child: Icon(icon, size: 20, color: c.textSecondary)),
+        const SizedBox(height: 2),
+        Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.micro(c.textSecondary).copyWith(fontWeight: FontWeight.w700)),
+      ]),
+    );
+  }
+
+  /// The Leave (L) switch, on the page itself (user, 2026-12-26: it was inside the filter
+  /// menu, "that is really bad because user has to find it"). HQ roles only.
+  Widget _phoneLeaveSwitch(BuildContext context, bool allowLeave) {
+    final c = context.comfort;
+    final urdu = context.isUrdu;
+    return MergeSemantics(
+      child: Material(
+        color: c.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: c.border)),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => _setAllowLeave(!allowLeave),
+          child: Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp3, 2, Gsp.sp2, 2),
+            child: Row(children: [
+              Icon(GIcons.event, size: 18, color: allowLeave ? c.info : c.textMuted),
+              const SizedBox(width: Gsp.sp2),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                  Text(urdu ? 'رخصت (L) کی اجازت' : 'Leave (L) allowed',
+                      maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.label(c.textPrimary).copyWith(fontWeight: FontWeight.w700)),
+                  Text(
+                    allowLeave
+                        ? (urdu ? 'سب رخصت لگا سکتے ہیں' : 'Everyone can mark Leave')
+                        : (urdu ? 'رخصت کا بٹن سب سے چھپا ہوا ہے' : 'The Leave button is hidden'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GText.micro(c.textMuted),
+                  ),
+                ]),
+              ),
+              _leaveSwitch(context, allowLeave),
+            ]),
+          ),
+        ),
+      ),
     );
   }
 

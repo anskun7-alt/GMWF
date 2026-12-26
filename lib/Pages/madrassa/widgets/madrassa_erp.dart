@@ -138,20 +138,34 @@ class MadrassaErpControlBar extends StatelessWidget {
     final captionText = caption == null
         ? null
         : Text(caption!, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.caption(c.textMuted));
+    if (!narrow) {
+      // Desktop: no strip of its own. The page is centred at 1280 px on a big screen, so a
+      // filled bar ended in mid-air, wider than the cards under it (user, 2026-12-26).
+      return Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp5, Gsp.sp2, Gsp.sp5, 0),
+        child: Row(children: [
+          // Takes all the room, so [trailing] always sits at the end of the line.
+          Expanded(
+            child: Row(children: [
+              ...leading,
+              if (captionText != null) ...[
+                if (leading.isNotEmpty) const SizedBox(width: Gsp.sp4),
+                Flexible(child: captionText),
+              ],
+            ]),
+          ),
+          ...trailing,
+        ]),
+      );
+    }
     return Container(
       decoration: BoxDecoration(color: c.surface, border: Border(bottom: BorderSide(color: c.border))),
-      padding: EdgeInsetsDirectional.fromSTEB(narrow ? Gsp.sp2 : Gsp.sp4, 4, narrow ? Gsp.sp2 : Gsp.sp4, 4),
-      child: narrow
-          ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-              Row(children: [...leading, const Spacer(), ...trailing]),
-              if (captionText != null) Padding(padding: const EdgeInsetsDirectional.only(start: Gsp.sp2, bottom: 2), child: captionText),
-            ])
-          : Row(children: [
-              ...leading,
-              if (captionText != null) ...[const SizedBox(width: Gsp.sp4), Flexible(child: captionText)],
-              const Spacer(),
-              ...trailing,
-            ]),
+      padding: const EdgeInsetsDirectional.symmetric(horizontal: Gsp.sp2, vertical: 4),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+        // A Spacer here took half of the bar: the last chips and the end of a date were hidden.
+        Row(children: [Expanded(child: Row(children: leading)), ...trailing]),
+        if (captionText != null) Padding(padding: const EdgeInsetsDirectional.only(start: Gsp.sp2, bottom: 2), child: captionText),
+      ]),
     );
   }
 }

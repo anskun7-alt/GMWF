@@ -777,7 +777,14 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
         children: [
           _colCell(Text('#', style: _headStyle(context)), _kNumW, center: true),
           _colCell(Text(context.l.studentName, style: _headStyle(context), maxLines: 1, overflow: TextOverflow.ellipsis), _kNameW),
-          _colCell(Text(context.l.rollNumber, style: _headStyle(context), maxLines: 1, overflow: TextOverflow.ellipsis), _kRollW),
+          // Short words: "Roll Number" and "Working Days" did not fit and were cut.
+          _colCell(
+            Tooltip(
+              message: context.l.rollNumber,
+              child: Text(context.isUrdu ? 'رول' : 'Roll', style: _headStyle(context), maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+            _kRollW,
+          ),
         ],
       ),
     );
@@ -839,7 +846,7 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
       ),
       child: Row(
         children: [
-          head(context.isUrdu ? 'ماہ کے کل تعلیمی دن' : 'Academic / Working Days', context.l.workingDays, widths['days']!),
+          head(context.isUrdu ? 'ماہ کے کل تعلیمی دن' : 'Academic / Working Days', context.isUrdu ? 'دن' : 'Days', widths['days']!),
           head(context.isUrdu ? 'حاضر دن' : 'Present Days', 'P', widths['p']!, c.success),
           head(context.isUrdu ? 'رخصت کے دن' : 'Leave Days', 'L', widths['l']!, c.warning),
           head(context.isUrdu ? 'غیر حاضر دن' : 'Absent Days', 'A', widths['a']!, c.danger),

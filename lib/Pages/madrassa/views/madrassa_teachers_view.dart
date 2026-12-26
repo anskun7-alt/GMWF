@@ -882,7 +882,7 @@ class _MadrassaTeachersViewState extends State<MadrassaTeachersView> {
             tooltip: registerLabel,
             visualDensity: VisualDensity.compact,
             onPressed: _openRegisterDialog,
-            icon: const Icon(GIcons.memberAdd, size: 18),
+            icon: Icon(GIcons.memberAdd, size: 18, color: context.comfort.onBrand),
           )
         : FilledButton.icon(
             style: FilledButton.styleFrom(

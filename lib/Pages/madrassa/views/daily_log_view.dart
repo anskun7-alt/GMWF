@@ -2,6 +2,7 @@ import 'package:gmwf/utils/quiet_log.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf/widgets/gmwf_dialog.dart';
+import 'package:gmwf/widgets/gmwf_notify.dart';
 import 'package:gmwf/utils/dispose_after_close.dart';
 import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:gmwf/services/photo_thumb_cache.dart';
@@ -117,6 +118,7 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
       unawaited(_writeDraft(_draftKey, {for (final e in _localChanges.entries) e.key: Map<String, dynamic>.from(e.value)}));
     }
     _searchCtrl.dispose();
+    _tableScrollX.dispose();
     _changeNotifier.dispose();
     super.dispose();
   }
@@ -629,6 +631,9 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
     _changeNotifier.value++;
   }
   final TextEditingController _searchCtrl = TextEditingController();
+
+  /// Sideways scroll of the register when it is wider than its card.
+  final ScrollController _tableScrollX = ScrollController();
   final Set<String> _seenRequestIds = {};
   bool _requestsPrimed = false;
 
@@ -1564,8 +1569,7 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
       final slot = _urduSafe(Row(children: [
         dateNav,
         const SizedBox(width: Gsp.sp3),
-        Flexible(child: Text(dayCaption, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.caption(c.textMuted))),
-        const Spacer(),
+        Expanded(child: Text(dayCaption, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.caption(c.textMuted))),
         bell,
       ]));
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1737,6 +1741,10 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   if (isReadOnly) ...[readOnlyBanner, const SizedBox(height: Gsp.sp2)],
                   if (openDay) _phoneStats(context, present: present, late: late, leave: leave, absent: absent, replied: replied, total: scoped.length),
+                  if (openDay && _isGlobalLevelUser(widget.editorRole)) ...[
+                    const SizedBox(height: Gsp.sp2),
+                    _phoneLeaveSwitch(context, allowLeave),
+                  ],
                 ]),
               ),
             ]),
@@ -1888,25 +1896,30 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
         ),
     ];
 
+    // The table's own buttons are a size smaller, so they and Save stay on one line.
+    final phone = MadrassaErp.narrow(context);
+    final buttonText = phone ? null : TextStyle(fontSize: GText.label(c.textPrimary).fontSize);
+
     final saveButton = FilledButton.icon(
       onPressed: unsaved == 0 || _isSaving || isReadOnly ? null : _saveChanges,
       icon: _isSaving
           ? SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 1.5, color: c.onBrand))
           : const Icon(GIcons.save, size: 16),
-      label: Text(unsaved == 0 ? context.l.saveChanges : '${context.l.saveChanges} ($unsaved)'),
+      label: Text(unsaved == 0 ? context.l.saveChanges : '${context.l.saveChanges} ($unsaved)',
+          maxLines: 1, overflow: TextOverflow.ellipsis, style: buttonText),
     );
 
     final actions = <Widget>[
       for (final o in ops)
         o.on
-            ? FilledButton.tonalIcon(onPressed: o.onTap, icon: Icon(o.icon, size: 16), label: Text(o.label))
+            ? FilledButton.tonalIcon(onPressed: o.onTap, icon: Icon(o.icon, size: 16), label: Text(o.label, style: buttonText))
             : OutlinedButton.icon(
                 style: o.tone == null
                     ? null
                     : OutlinedButton.styleFrom(foregroundColor: o.tone, side: BorderSide(color: o.tone!.withValues(alpha: 0.5))),
                 onPressed: o.onTap,
                 icon: Icon(o.icon, size: 16),
-                label: Text(o.label),
+                label: Text(o.label, style: buttonText),
               ),
       saveButton,
     ];
@@ -1973,24 +1986,13 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
         },
         onChanged: (v) => setState(() => _statusFilter = v),
       ),
-      if (_isGlobalLevelUser(widget.editorRole))
-        Tooltip(
-          message: urdu
-              ? 'تمام یوزرز کے لیے رخصت (L) کا بٹن دکھائیں یا چھپائیں'
-              : 'Show or hide the Leave (L) button for all users',
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Switch(value: allowLeave, onChanged: (v) => _setAllowLeave(v)),
-            Text(urdu ? 'رخصت (L) کی اجازت' : 'Leave (L) allowed', style: GText.caption(c.textSecondary)),
-          ]),
-        ),
     ];
 
-    // Phone: every action except Save goes into one menu; filters scroll in one line.
-    final phone = MadrassaErp.narrow(context);
+    // Phone: every action except Save goes into one menu.
     List<Widget> phoneActions() => [
           PopupMenuButton<int>(
             tooltip: urdu ? 'مزید' : 'More actions',
-            icon: Badge(isLabelVisible: requests.isNotEmpty, smallSize: 8, backgroundColor: _amber, child: const Icon(GIcons.more)),
+            child: _phoneMenuFace(context, GIcons.more, urdu ? 'مزید' : 'More', dot: requests.isNotEmpty ? _amber : null),
             itemBuilder: (_) => [
               for (final (i, o) in ops.indexed)
                 PopupMenuItem<int>(
@@ -2029,7 +2031,7 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
       };
       final filterMenu = PopupMenuButton<String>(
         tooltip: urdu ? 'فلٹر' : 'Filter',
-        icon: Badge(isLabelVisible: filterActive, smallSize: 8, backgroundColor: c.brand, child: Icon(GIcons.filter, color: c.textSecondary)),
+        child: _phoneMenuFace(context, GIcons.filter, urdu ? 'فلٹر' : 'Filter', dot: filterActive ? c.brand : null),
         itemBuilder: (_) => [
           if (!nazraOnly) ...[
             head(urdu ? 'پروگرام' : 'Program'),
@@ -2046,16 +2048,8 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
           ],
           head(urdu ? 'حالت' : 'Status'),
           for (final e in statusLabels.entries) pick('t:${e.key}', e.value, _statusFilter == e.key),
-          if (_isGlobalLevelUser(widget.editorRole)) ...[
-            const PopupMenuDivider(),
-            pick('leave', urdu ? 'رخصت (L) کی اجازت' : 'Leave (L) allowed', allowLeave),
-          ],
         ],
         onSelected: (v) {
-          if (v == 'leave') {
-            _setAllowLeave(!allowLeave);
-            return;
-          }
           final val = v.substring(2);
           setState(() {
             if (v.startsWith('p:')) _selectedProgramFilter = val;
@@ -2068,7 +2062,7 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
         decoration: BoxDecoration(color: c.surface, border: Border.symmetric(horizontal: BorderSide(color: c.border))),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp2, Gsp.sp2, 0, Gsp.sp2),
+            padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp2, Gsp.sp2, Gsp.sp1, Gsp.sp2),
             child: Row(children: [
               Expanded(
                 child: SizedBox(
@@ -2110,59 +2104,112 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
                     style: GText.caption(c.warning),
                   ),
                 ),
-                saveButton,
+                const SizedBox(width: Gsp.sp2),
+                Flexible(flex: 2, child: saveButton),
               ]),
             ),
         ]),
       );
     }
 
+    // The upload state and the Leave switch sit at the end of the filter line: they are not
+    // filters, and in the title they pushed Save onto a second line (user, 2026-12-26).
+    final toolbar = LayoutBuilder(builder: (context, box) {
+      return Row(children: [
+        Expanded(
+          child: Wrap(spacing: Gsp.sp2, runSpacing: Gsp.sp2, crossAxisAlignment: WrapCrossAlignment.center, children: filters),
+        ),
+        if (notUploaded)
+          Tooltip(
+            message: urdu
+                ? 'اس ڈیوائس پر محفوظ ہے، انٹرنیٹ ملنے پر خود اپ لوڈ ہو جائے گا'
+                : 'Saved on this device. It uploads by itself when the internet is back.',
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(start: Gsp.sp2),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(GIcons.cloudOff, size: 16, color: c.textMuted),
+                if (box.maxWidth >= 1150) ...[
+                  const SizedBox(width: 6),
+                  Text(urdu ? 'اس ڈیوائس پر محفوظ، ابھی اپ لوڈ نہیں ہوا' : 'Saved on this device, not uploaded yet',
+                      style: GText.caption(c.textMuted)),
+                ],
+              ]),
+            ),
+          ),
+        if (_isGlobalLevelUser(widget.editorRole))
+          Tooltip(
+            message: urdu
+                ? 'تمام یوزرز کے لیے رخصت (L) کا بٹن دکھائیں یا چھپائیں'
+                : 'Show or hide the Leave (L) button for all users',
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(start: Gsp.sp4),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Text(urdu ? 'رخصت (L) کی اجازت' : 'Leave (L) allowed', style: GText.caption(c.textSecondary)),
+                const SizedBox(width: Gsp.sp1),
+                _leaveSwitch(context, allowLeave),
+              ]),
+            ),
+          ),
+      ]);
+    });
+
     return MadrassaErpCard(
       title: urdu ? 'حاضری رجسٹر' : 'Register',
-      subtitle: urdu
-          ? '${scoped.length} میں سے ${shown.length} طلباء${notUploaded ? ' · اس ڈیوائس پر محفوظ، ابھی اپ لوڈ نہیں ہوا' : ''}'
-          : '${shown.length} of ${scoped.length} students${unsaved > 0 ? ' · $unsaved unsaved' : ''}'
-              '${notUploaded ? ' · saved on this device, not uploaded yet' : ''}',
+      subtitle: urdu ? '${scoped.length} میں سے ${shown.length} طلباء' : '${shown.length} of ${scoped.length} students',
       actions: actions,
-      toolbar: phone
-          ? SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(children: [
-                for (final (i, f) in filters.indexed) ...[if (i > 0) const SizedBox(width: Gsp.sp2), f],
-              ]),
-            )
-          : Wrap(spacing: Gsp.sp2, runSpacing: Gsp.sp2, crossAxisAlignment: WrapCrossAlignment.center, children: filters),
+      toolbar: toolbar,
       child: _registerTable(context,
           rows: shown, logData: logData, nazraOnly: nazraOnly, isReadOnly: isReadOnly, isPtmDay: isPtmDay, allowLeave: allowLeave),
     );
   }
 
-  void _setAllowLeave(bool allow) {
+  /// The Leave (L) switch of the toolbar and the phone page. Off gets a dark knob: the theme's
+  /// pale one on a pale track looks like a switch that cannot be used.
+  Widget _leaveSwitch(BuildContext context, bool allowLeave) =>
+      Switch(value: allowLeave, onChanged: _setAllowLeave, inactiveThumbColor: context.comfort.textMuted);
+
+  /// Shows or hides the Leave (L) button for everyone in the branch. The message says what
+  /// really happened: before, it said "shown to all users" even when nothing had been sent.
+  Future<void> _setAllowLeave(bool allow) async {
+    final urdu = context.isUrdu;
+    final before = _localAllowStudentLeave;
     setState(() => _localAllowStudentLeave = allow);
-    unawaited(FirebaseFirestore.instance
-        .collection('branches')
-        .doc(_effectiveBranch)
-        .collection('madrassa_config')
-        .doc('current')
-        .set({'allowStudentLeave': allow}, SetOptions(merge: true))
-        .timeout(const Duration(seconds: 4))
-        .catchError((err) {
-      debugPrint('[DailyLogView] Update allowStudentLeave error: $err');
-    }));
-    AppToast.showSnackBar(
-      context,
-      SnackBar(
-        duration: const Duration(seconds: 2),
-        content: Text(allow
-            ? (context.isUrdu ? 'رخصت (L) کا بٹن سب کے لیے آن ہے۔' : 'Leave (L) button is now shown to all users.')
-            : (context.isUrdu ? 'رخصت (L) کا بٹن سب کے لیے بند ہے۔' : 'Leave (L) button is now hidden from all users.')),
-      ),
-    );
+    try {
+      await FirebaseFirestore.instance
+          .collection('branches')
+          .doc(_effectiveBranch)
+          .collection('madrassa_config')
+          .doc('current')
+          .set({'allowStudentLeave': allow}, SetOptions(merge: true))
+          .timeout(const Duration(seconds: 6));
+      GmwfNotify.done(
+        null,
+        allow
+            ? (urdu ? 'رخصت (L) کا بٹن سب کے لیے آن ہے۔' : 'Leave (L) button is now shown to all users.')
+            : (urdu ? 'رخصت (L) کا بٹن سب کے لیے بند ہے۔' : 'Leave (L) button is now hidden from all users.'),
+      );
+    } on TimeoutException {
+      // No answer yet (no internet, or the cloud's daily limit): the cloud library keeps the
+      // change and sends it later.
+      GmwfNotify.warn(
+        null,
+        urdu ? 'اس ڈیوائس پر بدل گیا' : 'Changed on this device',
+        detail: urdu ? 'اپ لوڈ ہوتے ہی باقی سب کو نظر آئے گا۔' : 'The others see it as soon as it has uploaded.',
+      );
+    } catch (e, st) {
+      logQuiet(e, st, 'daily_log_view#allow_leave');
+      if (mounted && _localAllowStudentLeave == allow) setState(() => _localAllowStudentLeave = before);
+      GmwfNotify.failed(null, urdu ? 'تبدیلی محفوظ نہیں ہوئی' : 'Could not change it', next: urdu ? 'دوبارہ کوشش کریں۔' : 'Please try again.');
+    }
   }
 
   // ── Table ──────────────────────────────────────────────────────────────────
 
-  static const double _wRoll = 40, _wAtt = 118, _wLate = 76, _wOvertime = 78, _wTick = 62, _wSabak = 110, _wLesson = 168, _wPtm = 74, _wAct = 64;
+  // With a 220 px name these fit the 1280 px page (a 1238 px card), so the whole register
+  // shows without scrolling sideways; on a smaller window the roll number and name stay in
+  // place while the rest scrolls (user, 2026-12-26: "why are roll numbers not showing").
+  static const double _wRoll = 40, _wName = 220, _wAtt = 118, _wLate = 70, _wOvertime = 70, _wTick = 62;
+  static const double _wSabak = 100, _wLesson = 160, _wPtm = 74, _wAct = 60;
 
   Widget _registerTable(
     BuildContext context, {
@@ -2192,65 +2239,121 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
         itemBuilder: (context, i) {
           final s = rows[i];
           return _registerRow(context, s, _viewOf((s['id'] ?? '').toString(), logData), i,
-              nazraOnly: nazraOnly, isReadOnly: isReadOnly, isPtmDay: isPtmDay, allowLeave: allowLeave, gap: (w) => w);
+              nazraOnly: nazraOnly, isReadOnly: isReadOnly, isPtmDay: isPtmDay, allowLeave: allowLeave);
         },
       );
     }
     final allNazra = rows.every((s) => _isNazraStudent(s, nazraOnly));
-    final minWidth = 220 + _wRoll + _wAtt + _wLate + _wOvertime + _wTick * 2 + _wSabak + _wLesson * 2 + _wAct + (isPtmDay ? _wPtm : 0) + 12 * Gsp.sp2 + 2 * Gsp.sp3;
+    final cellWidths = <double>[
+      _wAtt, _wLate, _wOvertime, _wTick, _wTick, _wSabak, _wLesson, _wLesson, if (isPtmDay) _wPtm, _wAct, //
+    ];
+    final restWidth = cellWidths.fold<double>(Gsp.sp3, (total, w) => total + Gsp.sp2 + w);
+    const leadMin = 3 + Gsp.sp3 + _wRoll + Gsp.sp2 + _wName;
 
-    Widget head(String label, double? w, {bool center = false}) {
-      final t = Text(label.toUpperCase(), maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.overline(c.textMuted));
-      return w == null
-          ? Expanded(child: t)
-          : SizedBox(width: w, child: center ? Center(child: t) : t);
-    }
-
-    List<Widget> gap(List<Widget> cells) => [
-          for (final (i, w) in cells.indexed) ...[if (i > 0) const SizedBox(width: Gsp.sp2), w],
-        ];
-
-    final header = Container(
-      height: MadrassaErp.headerHeight,
-      color: c.surfaceSunken,
-      padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3),
-      child: Row(
-        children: gap([
-          head('#', _wRoll),
-          head(urdu ? 'طالب علم' : 'Student', null),
-          head(urdu ? 'حاضری' : 'P · L · A', _wAtt),
-          head(context.l.late, _wLate, center: true),
-          head(urdu ? 'اوورٹائم' : 'Overtime', _wOvertime, center: true),
-          head(context.l.uniform, _wTick, center: true),
-          head(urdu ? 'جواب' : 'Replied', _wTick, center: true),
-          head(urdu ? 'سبق' : 'Sabak', _wSabak, center: true),
-          head(allNazra ? (urdu ? 'رکوع' : 'Ruku') : (urdu ? 'سبقی' : 'Sabqi'), _wLesson),
-          head(allNazra ? (urdu ? 'قاعدہ' : 'Qaida') : (urdu ? 'منزل' : 'Manzil'), _wLesson),
-          if (isPtmDay) head(context.l.ptm, _wPtm, center: true),
-          head('', _wAct),
-        ]),
-      ),
-    );
-
-    final list = ListView.builder(
-      itemCount: rows.length,
-      itemExtent: MadrassaErp.rowHeight,
-      itemBuilder: (context, i) {
-        final s = rows[i];
-        final sId = (s['id'] ?? '').toString();
-        return _registerRow(context, s, _viewOf(sId, logData), i,
-            nazraOnly: nazraOnly, isReadOnly: isReadOnly, isPtmDay: isPtmDay, allowLeave: allowLeave, gap: gap);
-      },
-    );
+    Widget headText(String label) =>
+        Text(label.toUpperCase(), maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.overline(c.textMuted));
+    Widget head(String label, double w, {bool center = false}) =>
+        SizedBox(width: w, child: center ? Center(child: headText(label)) : headText(label));
 
     return LayoutBuilder(builder: (context, box) {
-      final width = box.maxWidth < minWidth ? minWidth : box.maxWidth;
-      final grid = SizedBox(width: width, child: Column(children: [header, Expanded(child: list)]));
-      if (width <= box.maxWidth) return grid;
+      final scrolls = box.maxWidth < leadMin + restWidth;
+      final leadWidth = scrolls ? leadMin : box.maxWidth - restWidth;
+
+      final header = SizedBox(
+        height: MadrassaErp.headerHeight,
+        child: ColoredBox(
+          color: c.surfaceSunken,
+          child: _pinnedLine(
+            leadWidth: leadWidth,
+            background: c.surfaceSunken,
+            lead: _leadCells(roll: headText(urdu ? 'رول' : 'Roll'), name: headText(urdu ? 'طالب علم' : 'Student')),
+            cells: [
+              head(urdu ? 'حاضری' : 'P · L · A', _wAtt),
+              head(context.l.late, _wLate, center: true),
+              head(urdu ? 'اوورٹائم' : 'Overtime', _wOvertime, center: true),
+              head(context.l.uniform, _wTick, center: true),
+              head(urdu ? 'جواب' : 'Replied', _wTick, center: true),
+              head(urdu ? 'سبق' : 'Sabak', _wSabak, center: true),
+              head(allNazra ? (urdu ? 'رکوع' : 'Ruku') : (urdu ? 'سبقی' : 'Sabqi'), _wLesson),
+              head(allNazra ? (urdu ? 'قاعدہ' : 'Qaida') : (urdu ? 'منزل' : 'Manzil'), _wLesson),
+              if (isPtmDay) head(context.l.ptm, _wPtm, center: true),
+              head('', _wAct),
+            ],
+          ),
+        ),
+      );
+
+      final list = ListView.builder(
+        padding: EdgeInsets.only(bottom: scrolls ? Gsp.sp3 : 0), // the last row stays clear of the scrollbar
+        itemCount: rows.length,
+        itemExtent: MadrassaErp.rowHeight,
+        itemBuilder: (context, i) {
+          final s = rows[i];
+          return _registerRow(context, s, _viewOf((s['id'] ?? '').toString(), logData), i,
+              nazraOnly: nazraOnly, isReadOnly: isReadOnly, isPtmDay: isPtmDay, allowLeave: allowLeave, leadWidth: leadWidth);
+        },
+      );
+
+      final grid = SizedBox(width: leadWidth + restWidth, child: Column(children: [header, Expanded(child: list)]));
+      if (!scrolls) return grid;
       return Scrollbar(
-        child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: SizedBox(height: box.maxHeight, child: grid)),
+        controller: _tableScrollX,
+        thumbVisibility: true,
+        child: SingleChildScrollView(
+          controller: _tableScrollX,
+          scrollDirection: Axis.horizontal,
+          child: SizedBox(height: box.maxHeight, child: grid),
+        ),
       );
     });
+  }
+
+  /// Roll number and name: the start of every table line. [marker] = selected / not saved.
+  Widget _leadCells({required Widget roll, required Widget name, Color marker = Colors.transparent}) => Container(
+        padding: const EdgeInsetsDirectional.only(start: Gsp.sp3),
+        decoration: BoxDecoration(border: BorderDirectional(start: BorderSide(color: marker, width: 3))),
+        child: Row(children: [
+          SizedBox(width: _wRoll, child: roll),
+          const SizedBox(width: Gsp.sp2),
+          Expanded(child: name),
+        ]),
+      );
+
+  /// One table line whose [lead] never leaves the start edge: when the table scrolls sideways
+  /// the other cells pass under it.
+  Widget _pinnedLine({
+    required double leadWidth,
+    required Widget lead,
+    required List<Widget> cells,
+    required Color background,
+  }) {
+    final edge = context.comfort.borderStrong;
+    return Stack(fit: StackFit.expand, children: [
+      Row(children: [
+        SizedBox(width: leadWidth),
+        for (final cell in cells) ...[const SizedBox(width: Gsp.sp2), cell],
+        const SizedBox(width: Gsp.sp3),
+      ]),
+      AnimatedBuilder(
+        animation: _tableScrollX,
+        child: lead,
+        builder: (context, child) {
+          final x = _tableScrollX.hasClients ? _tableScrollX.offset.clamp(0.0, double.infinity) : 0.0;
+          return PositionedDirectional(
+            start: x, // from the reading side, so Urdu mirrors by itself
+            top: 0,
+            bottom: 0,
+            width: leadWidth,
+            child: DecoratedBox(
+              decoration: x == 0
+                  ? const BoxDecoration()
+                  : BoxDecoration(color: background, border: BorderDirectional(end: BorderSide(color: edge))),
+              child: child,
+            ),
+          );
+        },
+      ),
+    ]);
   }
 
   Widget _registerRow(
@@ -2262,7 +2365,7 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
     required bool isReadOnly,
     required bool isPtmDay,
     required bool allowLeave,
-    required List<Widget> Function(List<Widget>) gap,
+    double leadWidth = 0, // desktop table only
   }) {
     final c = context.comfort;
     final urdu = context.isUrdu;
@@ -2304,22 +2407,12 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
           ),
         ),
         if (canEdit) ...[
-          IconButton(
-            tooltip: urdu ? 'منظور' : 'Approve',
-            visualDensity: VisualDensity.compact,
-            constraints: const BoxConstraints.tightFor(width: 28, height: 28),
-            padding: EdgeInsets.zero,
-            onPressed: () => _decideLeaveNow(_LeaveRequest(dateKey: _dateKey, studentId: sId, student: s, log: v), approve: true),
-            icon: Icon(GIcons.checkCircle, size: 18, color: c.success),
-          ),
-          IconButton(
-            tooltip: urdu ? 'مسترد' : 'Deny',
-            visualDensity: VisualDensity.compact,
-            constraints: const BoxConstraints.tightFor(width: 28, height: 28),
-            padding: EdgeInsets.zero,
-            onPressed: () => _decideLeaveNow(_LeaveRequest(dateKey: _dateKey, studentId: sId, student: s, log: v), approve: false),
-            icon: Icon(GIcons.cancel, size: 18, color: c.danger),
-          ),
+          _miniIconButton(
+              GIcons.checkCircle, () => _decideLeaveNow(_LeaveRequest(dateKey: _dateKey, studentId: sId, student: s, log: v), approve: true),
+              tooltip: urdu ? 'منظور' : 'Approve', color: c.success),
+          _miniIconButton(
+              GIcons.cancel, () => _decideLeaveNow(_LeaveRequest(dateKey: _dateKey, studentId: sId, student: s, log: v), approve: false),
+              tooltip: urdu ? 'مسترد' : 'Deny', color: c.danger),
         ],
       ]);
     } else {
@@ -2476,7 +2569,7 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
             color: c.warning,
             onIcon: GIcons.time,
             // Phones have no room for the time beside the mark: it is in the tooltip.
-            label: (MadrassaErp.narrow(context) || arrival == null || arrival.isEmpty) ? null : arrival.replaceAll(' ', ''),
+            label: (MadrassaErp.narrow(context) || arrival == null || arrival.isEmpty) ? null : _shortTime(arrival),
             tooltip: isLate
                 ? '${arrival == null || arrival.isEmpty ? '' : '$arrival · '}'
                     '${urdu ? 'دیر سے آیا — وقت بدلنے کے لیے کھولیں' : 'Late — open the row to change the time'}'
@@ -2493,7 +2586,7 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
             onIcon: overtimeReleased ? GIcons.checkCircle : Icons.schedule_rounded,
             label: isOvertime && !MadrassaErp.narrow(context)
                 ? (overtimeReleased
-                    ? MadrassaOvertimeRules.formattedReleaseTime(v).replaceAll(' ', '')
+                    ? _shortTime(MadrassaOvertimeRules.formattedReleaseTime(v))
                     : (MadrassaOvertimeRules.minutesOf(v) != null ? '${MadrassaOvertimeRules.minutesOf(v)}m' : null))
                 : null,
             tooltip: isOvertime
@@ -2562,21 +2655,21 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
           hoverColor: c.textPrimary.withValues(alpha: 0.04),
           onTap: () => _openStudent(s),
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3),
-            decoration: BoxDecoration(
-              border: BorderDirectional(
-                bottom: BorderSide(color: c.border),
-                start: BorderSide(color: selected ? c.brand : (unsaved ? c.warning : Colors.transparent), width: 3),
-              ),
-            ),
-            child: Row(
-              children: gap([
-                SizedBox(
-                  width: _wRoll,
-                  child: Text(s['rollNumber']?.toString() ?? '—',
-                      style: GText.label(c.textMuted).copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
+            decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
+            child: _pinnedLine(
+              leadWidth: leadWidth,
+              background: Color.alphaBlend(rowColor, c.surface),
+              lead: _leadCells(
+                marker: selected ? c.brand : (unsaved ? c.warning : Colors.transparent),
+                roll: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(_rollOf(s),
+                      style: GText.label(c.textPrimary).copyWith(fontWeight: FontWeight.w700, fontFeatures: const [FontFeature.tabularFigures()])),
                 ),
-                Expanded(child: nameBlock),
+                name: nameBlock,
+              ),
+              cells: [
                 SizedBox(width: _wAtt, child: attCell),
                 SizedBox(width: _wLate, child: Center(child: lateTick)),
                 SizedBox(width: _wOvertime, child: Center(child: overtimeTick)),
@@ -2594,13 +2687,22 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
                     _miniIconButton(GIcons.chevronRight, () => _openStudent(s), tooltip: urdu ? 'تفصیل' : 'Details'),
                   ]),
                 ),
-              ]),
+              ],
             ),
           ),
         ),
       ),
     );
   }
+
+  static String _rollOf(Map<String, dynamic> s) {
+    final roll = (s['rollNumber'] ?? '').toString().trim();
+    return roll.isEmpty ? '—' : roll;
+  }
+
+  /// "08:20 AM" as "8:20": a table cell has no room for more; the tooltip has it in full.
+  static String _shortTime(String t) =>
+      t.trim().replaceFirst(RegExp('^0'), '').replaceFirst(RegExp(r'\s*[AP]M$', caseSensitive: false), '');
 
   /// Student photo (base64 or URL) as a 34 px circle, or the first letter.
   /// Tap: enlarge, with "Change photo"; no photo yet: pick one.
@@ -3688,7 +3790,7 @@ class SegmentedAttendanceToggle extends StatelessWidget {
               context: context,
               label: 'L',
               isSelected: value == 'leave' || value == 'leave_requested',
-              activeColor: context.comfort.warning, // Orange/yellow
+              activeColor: context.comfort.info, // blue as in the list; orange means late
               onTap: (onChanged == null || !canUseLeave) ? null : () => onChanged!('leave'),
             ),
           ],

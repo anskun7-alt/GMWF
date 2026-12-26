@@ -215,7 +215,7 @@ class _MadrassaProgressViewState extends ConsumerState<MadrassaProgressView> {
     } else {
       header = MadrassaErpControlBar(
         leading: [
-          Expanded(child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: timeframes)),
+          Flexible(child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: timeframes)),
         ],
         caption: _timeframeCaption(),
       );

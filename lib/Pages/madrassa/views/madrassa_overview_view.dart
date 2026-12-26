@@ -7,6 +7,7 @@
 // screen puts its date and quick actions in the hub's top bar.
 
 import 'package:gmwf/widgets/gmwf_loading.dart';
+import 'package:gmwf/widgets/gmwf_pickers.dart' show GmwfDates;
 import 'package:gmwf/utils/quiet_log.dart';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -362,10 +363,12 @@ class _MadrassaOverviewViewState extends ConsumerState<MadrassaOverviewView> {
   // --- Slim control row (or the hub's top bar on desktop) ---------------------
 
   String _todayLabel(BuildContext context) {
+    final now = DateTime.now();
+    if (!context.isUrdu) return GmwfDates.dayDmy(now);
     try {
-      return DateFormat.yMMMMEEEEd(context.isUrdu ? 'ur' : 'en').format(DateTime.now());
+      return DateFormat.yMMMMEEEEd('ur').format(now);
     } catch (_) {
-      return DateFormat.yMMMMEEEEd().format(DateTime.now());
+      return GmwfDates.dayDmy(now);
     }
   }
 

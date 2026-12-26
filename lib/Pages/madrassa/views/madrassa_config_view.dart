@@ -547,6 +547,9 @@ if (importResult.type == MadrassaCsvType.dailyLogs) {
         );
       });
 
+  /// The cards are never wider than this (page padding not counted).
+  static const double _maxContent = 1200;
+
   void _openHolidays() {
     Navigator.push(
       context,
@@ -568,10 +571,9 @@ if (importResult.type == MadrassaCsvType.dailyLogs) {
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   final isMobile = constraints.maxWidth < kConfigMobileBreakpoint;
-                  const maxContent = 1200.0;
                   final pad = isMobile ? Gsp.sp3 : Gsp.sp5;
-                  // Width the cards really get (page padding off, capped at maxContent).
-                  final contentW = (constraints.maxWidth - 2 * pad).clamp(0.0, maxContent);
+                  // Width the cards really get (page padding off, capped at _maxContent).
+                  final contentW = (constraints.maxWidth - 2 * pad).clamp(0.0, _maxContent);
                   const cardInset = 28.0; // MadrassaCard padding (14 each side)
                   const gap = SizedBox(height: Gsp.sp4);
 
@@ -602,7 +604,7 @@ if (importResult.type == MadrassaCsvType.dailyLogs) {
                     padding: EdgeInsets.all(pad),
                     child: Center(
                       child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: maxContent),
+                        constraints: const BoxConstraints(maxWidth: _maxContent),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
@@ -670,7 +672,10 @@ if (importResult.type == MadrassaCsvType.dailyLogs) {
       });
       return const SizedBox.shrink();
     }
-    return MadrassaErpControlBar(caption: caption, trailing: [holidaysBtn]);
+    final bar = MadrassaErpControlBar(caption: caption, trailing: [holidaysBtn]);
+    if (narrow) return bar;
+    // In line with the cards under it, which stop at [_maxContent].
+    return Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: _maxContent + 2 * Gsp.sp5), child: bar));
   }
 
   Widget _sectionTitle(BuildContext context, String text) {
