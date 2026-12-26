@@ -11,11 +11,12 @@
 // context.comfort only.
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_loading.dart';
+import 'package:gmwf/widgets/gmwf_notify.dart';
 import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf/widgets/gmwf_dialog.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
-import 'package:gmwf/design/components/app_toast.dart';
 import 'package:gmwf/widgets/erp/office_erp.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -129,7 +130,7 @@ class _DonorRegistryWidgetState extends ConsumerState<DonorRegistryWidget> {
     final c = context.comfort;
     return ref.watch(donorGroupsProvider(widget.branchId)).when(
           data: (households) => _content(context, households),
-          loading: () => Center(child: CircularProgressIndicator(color: c.brand)),
+          loading: () => const GmwfLoading(message: 'Loading donors…', detail: 'Reading the donors saved on this PC.'),
           error: (e, _) => Center(child: Text('Error: $e', style: GText.body2(c.danger))),
         );
   }
@@ -398,8 +399,7 @@ class _DonorRegistryWidgetState extends ConsumerState<DonorRegistryWidget> {
               if (name.isEmpty) return;
 
               if (phone.isEmpty) {
-                AppToast.showSnackBar(context,
-                    const SnackBar(content: Text('Phone number is required to register a donor in the registry.')));
+                GmwfNotify.warn(context, 'Phone number is required to register a donor in the registry.');
                 return;
               }
 
@@ -410,8 +410,7 @@ class _DonorRegistryWidgetState extends ConsumerState<DonorRegistryWidget> {
 
               if (existingList.isNotEmpty) {
                 final d = existingList.first;
-                AppToast.showSnackBar(context,
-                    SnackBar(content: Text('A donor with this name and phone already exists in ${d.branchId.toUpperCase()}.')));
+                GmwfNotify.info(context, 'A donor with this name and phone already exists in ${d.branchId.toUpperCase()}.');
                 return;
               }
 
@@ -435,7 +434,7 @@ class _DonorRegistryWidgetState extends ConsumerState<DonorRegistryWidget> {
 
               DonationsLocalStorage.saveDonor(newDonor);
               Navigator.pop(ctx);
-              AppToast.showSnackBar(context, const SnackBar(content: Text('New donor registered successfully')));
+              GmwfNotify.done(context, 'New donor registered successfully');
             },
             child: const Text('Register Donor'),
           ),
@@ -632,10 +631,7 @@ class _HouseholdPanelState extends ConsumerState<_HouseholdPanel> {
         title: 'Donor',
         onClose: widget.onClose,
         children: [
-          Padding(
-            padding: const EdgeInsets.all(Gsp.sp5),
-            child: Center(child: CircularProgressIndicator(strokeWidth: 2, color: c.brand)),
-          ),
+          const GmwfLoading(message: 'Loading this donor…'),
         ],
       );
     }
@@ -683,10 +679,7 @@ class _HouseholdPanelState extends ConsumerState<_HouseholdPanel> {
       ],
       children: [
         if (_allDonations == null)
-          Padding(
-            padding: const EdgeInsets.all(Gsp.sp5),
-            child: Center(child: CircularProgressIndicator(strokeWidth: 2, color: c.brand)),
-          )
+          const GmwfLoading(message: 'Loading this donor\'s gifts…')
         else ...[
           OfficeErpFacts(title: 'Contribution', facts: [
             ('Cash Contrib.', 'PKR ${fmt.format(_cashAmount)}'),
@@ -949,13 +942,7 @@ class _HouseholdPanelState extends ConsumerState<_HouseholdPanel> {
   }
 
   void _snack(String msg, BuildContext ctx) {
-    AppToast.showSnackBar(
-        ctx,
-        SnackBar(
-          content: Text(msg),
-          behavior: SnackBarBehavior.floating,
-          margin: const EdgeInsets.all(16),
-        ));
+    GmwfNotify.info(ctx, msg);
   }
 
   // Not wired to any button (unchanged from the old card); kept restyled.
@@ -1247,7 +1234,7 @@ void showEditDonorDialog(BuildContext context, DonorRecord d) {
 
             if (ctx.mounted) Navigator.pop(ctx);
             if (context.mounted) {
-              AppToast.showSnackBar(context, const SnackBar(content: Text('Donor updated successfully')));
+              GmwfNotify.done(context, 'Donor updated successfully');
             }
           },
           child: const Text('Save Changes'),

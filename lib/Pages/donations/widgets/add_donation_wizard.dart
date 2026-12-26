@@ -1,7 +1,7 @@
 import 'package:gmwf/utils/quiet_log.dart';
+import 'package:gmwf/widgets/gmwf_notify.dart';
 import 'dart:async';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
-import 'package:gmwf_ui/gmwf_ui.dart' show GIcons;
 import 'package:flutter/material.dart';
 import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:gmwf/widgets/gmwf_dialog.dart';
@@ -23,6 +23,13 @@ import '../../../design/design_system.dart';
 import '../donations_shared.dart';
 
 enum DonorType { walkIn, registered, box }
+
+/// How often a registered donor gave, and the last gift (for the suggestions).
+class _DonorGifts {
+  int count = 0;
+  String lastDate = '';
+  double lastAmount = 0;
+}
 
 class AddDonationWizard extends StatefulWidget {
   final String branchId;
@@ -51,8 +58,11 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
 
   final _formKey = GlobalKey<FormState>();
 
-  // Wizard step: 0 = Donor, 1 = Cause, 2 = Amount & Review
-  int _currentStep = 0;
+  // "More details" (paper receipt number, notes) is closed until asked for.
+  bool _moreOpen = false;
+
+  // Gifts of each registered donor on this PC, read once when the window opens.
+  Map<String, _DonorGifts> _donorGifts = {};
 
   // Donor type
   DonorType _donorType = DonorType.walkIn;
@@ -116,6 +126,22 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
       _registeredDonors = DonationsLocalStorage.getAllDonors();
     } catch (e, st) { logQuiet(e, st, 'add_donation_wizard#1'); }
 
+    // One pass over the donations, not one per keystroke.
+    try {
+      final gifts = <String, _DonorGifts>{};
+      for (final d in DonationsLocalStorage.getAllDonations('all')) {
+        final id = d.donorId.trim();
+        if (id.isEmpty || id == 'anonymous' || id.startsWith('guest_')) continue;
+        final g = gifts.putIfAbsent(id, () => _DonorGifts());
+        g.count++;
+        if (d.date.compareTo(g.lastDate) >= 0) {
+          g.lastDate = d.date;
+          g.lastAmount = d.amount;
+        }
+      }
+      _donorGifts = gifts;
+    } catch (e, st) { logQuiet(e, st, 'add_donation_wizard#gifts'); }
+
     try {
       _availableBoxes = DonationBoxStorage.getBoxes(widget.branchId);
       if (_availableBoxes.isNotEmpty) {
@@ -127,7 +153,7 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
   void _resetForNewReceipt() {
     final preservedDate = _selectedDate;
     setState(() {
-      _currentStep = 0;
+      _moreOpen = false;
       _completedRecord = null;
       _donorType = DonorType.walkIn;
       _nameCtrl.text = 'Walk-in Donor';
@@ -210,7 +236,13 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
   }
 
   void _onDonorInputsChanged() {
-    if (_donorType != DonorType.registered) return;
+    if (_donorType == DonorType.box) return;
+    if (_donorType == DonorType.walkIn) {
+      // A walk-in whose phone is already a registered donor's: offer that donor,
+      // so the same person is not entered twice.
+      _updateSuggestions('', _phoneCtrl.text.trim());
+      return;
+    }
 
     final nameText = _nameCtrl.text.trim();
     final phoneText = _phoneCtrl.text.trim();
@@ -310,6 +342,12 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
     });
   }
 
+  /// From a walk-in: switch to Registered and link [donor].
+  void _useRegisteredDonor(DonorRecord donor) {
+    setState(() => _donorType = DonorType.registered);
+    _selectDonor(donor);
+  }
+
   void _unlinkDonor() {
     setState(() {
       _selectedDonor = null;
@@ -358,31 +396,10 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
     return true;
   }
 
-  void _goNext() {
-    if (!_validateStep(_currentStep)) return;
-    setState(() {
-      if (_donorType == DonorType.box && _currentStep == 0) {
-        // Skip cause selection for box, jump straight to amount
-        _currentStep = 2;
-      } else {
-        _currentStep++;
-      }
-    });
-  }
-
-  void _goBack() {
-    setState(() {
-      _error = null;
-      if (_donorType == DonorType.box && _currentStep == 2) {
-        _currentStep = 0;
-      } else if (_currentStep > 0) {
-        _currentStep--;
-      }
-    });
-  }
-
   Future<void> _submit() async {
     if (_saving) return; // Enter in the notes field + button click
+    // The checks of the old steps (donor, then fund), now made on Save.
+    if (!_validateStep(0) || !_validateStep(1)) return;
     setState(() => _error = null);
 
     final amount = double.tryParse(_amountCtrl.text) ?? 0.0;
@@ -527,13 +544,10 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
                     // ── Top Header Bar ──
                     _buildHeader(t),
 
-                    // ── Step Progress Indicator ──
-                    _buildStepProgress(t),
-
                     // ── Main Step Body ──
                     Flexible(
                       child: FormKeyboardNavigation(
-                        onFormSubmit: _currentStep == 2 ? (_saving ? null : _submit) : _goNext,
+                        onFormSubmit: _saving ? null : _submit,
                         child: SingleChildScrollView(
                           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                           physics: const ClampingScrollPhysics(),
@@ -544,9 +558,7 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 if (_error != null) _buildErrorBanner(t),
-                                if (_currentStep == 0) _buildStep1Donor(t, isMobile),
-                                if (_currentStep == 1) _buildStep2Cause(t),
-                                if (_currentStep == 2) _buildStep3AmountAndReview(t),
+                                _buildOnePage(isMobile),
                               ],
                             ),
                           ),
@@ -555,7 +567,7 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
                     ),
 
                     // ── Bottom Action Navigation Footer ──
-                    _buildWizardFooter(t),
+                    _buildFooter(isMobile),
                   ],
                 ),
         ),
@@ -681,78 +693,6 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
     );
   }
 
-  Widget _buildStepProgress(RoleThemeData t) {
-    final steps = [
-      {'num': '1', 'title': 'Donor'},
-      if (_donorType != DonorType.box) {'num': '2', 'title': 'Cause'},
-      {'num': _donorType == DonorType.box ? '2' : '3', 'title': 'Payment'},
-    ];
-
-    final int effectiveIndex = (_donorType == DonorType.box && _currentStep == 2) ? 1 : _currentStep;
-
-    final c = context.comfort;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      decoration: BoxDecoration(
-        color: c.surfaceSunken,
-        border: Border(bottom: BorderSide(color: c.border)),
-      ),
-      child: Row(
-        children: List.generate(steps.length, (idx) {
-          final isCompleted = idx < effectiveIndex;
-          final isCurrent = idx == effectiveIndex;
-          final item = steps[idx];
-
-          return Expanded(
-            child: Row(
-              children: [
-                Container(
-                  width: 24,
-                  height: 24,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: isCompleted
-                        ? c.success
-                        : (isCurrent ? c.brand : c.border),
-                  ),
-                  child: Center(
-                    child: isCompleted
-                        ? Icon(Icons.check_rounded, size: 14, color: c.onBrand)
-                        : Text(
-                            item['num']!,
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                              color: isCurrent ? c.onBrand : c.textSecondary,
-                            ),
-                          ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    item['title']!,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: isCurrent ? FontWeight.bold : FontWeight.w600,
-                      color: isCurrent ? c.textPrimary : c.textSecondary,
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                if (idx < steps.length - 1)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    child: Icon(GIcons.chevronRight, size: 16, color: c.textMuted),
-                  ),
-              ],
-            ),
-          );
-        }),
-      ),
-    );
-  }
-
   Widget _buildErrorBanner(RoleThemeData t) {
     final c = context.comfort;
     return Container(
@@ -779,1010 +719,628 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
   }
 
   // ───────────────────────────────────────────────────────────────────────────
-  // Step 1: Donor Selection
+  // One page (2026-12-22): amount, donor, fund, payment, more details.
+  // The three steps (Donor → Cause → Payment) became one scrolling page; the
+  // fields, the checks and what is saved are the same.
   // ───────────────────────────────────────────────────────────────────────────
 
-  Widget _buildStep1Donor(RoleThemeData t, bool isMobile) {
-    final now = DateTime.now();
-    final isBackdated = _selectedDate.year != now.year ||
-        _selectedDate.month != now.month ||
-        _selectedDate.day != now.day;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              'Step 1: Who is making this donation?',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: c.textPrimary),
-            ),
-            InkWell(
-              onTap: () async {
-                final picked = await showGmwfDatePicker(
-                  context: context,
-                  initialDate: _selectedDate,
-                  firstDate: DateTime(2020),
-                  lastDate: DateTime.now(),
-                );
-                if (picked != null) setState(() => _selectedDate = picked);
-              },
-              borderRadius: BorderRadius.circular(8),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: isBackdated ? c.warning.withValues(alpha: 0.12) : c.brand.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                    color: isBackdated ? c.warning : c.brand.withValues(alpha: 0.25),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.calendar_today_rounded,
-                      size: 13,
-                      color: isBackdated ? c.warning : c.brand,
-                    ),
-                    const SizedBox(width: 5),
-                    Text(
-                      isBackdated ? 'Backdated: ${DateFormat('dd MMM').format(_selectedDate)}' : DateFormat('dd-MM-yyyy').format(_selectedDate),
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.bold,
-                        color: isBackdated ? c.warning : c.textPrimary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-
-        // 3 Visual Selection Cards with improved responsive layout
-        Row(
-          children: [
-            _buildBigDonorCard(
-              t: t,
-              type: DonorType.walkIn,
-              title: 'Walk-in',
-              subtitle: 'Anonymous',
-              icon: Icons.directions_walk_rounded,
-            ),
-            const SizedBox(width: 8),
-            _buildBigDonorCard(
-              t: t,
-              type: DonorType.registered,
-              title: 'Registered',
-              subtitle: 'Saved Profile',
-              icon: Icons.badge_rounded,
-            ),
-            const SizedBox(width: 8),
-            _buildBigDonorCard(
-              t: t,
-              type: DonorType.box,
-              title: 'Donation Box',
-              subtitle: 'Box Collection',
-              icon: Icons.inventory_2_rounded,
-            ),
-          ],
-        ),
-        const SizedBox(height: 16),
-
-        // Details based on choice
-        if (_donorType == DonorType.walkIn) ...[
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: c.surfaceSunken,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: c.border),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: c.brand.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: c.brand.withValues(alpha: 0.2)),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(Icons.verified_user_rounded, size: 20, color: c.brand),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Anonymous Walk-in Donor',
-                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: c.textPrimary),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              'Standard walk-in record. Fast & minimal.',
-                              style: TextStyle(fontSize: 11.5, color: c.textSecondary),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _phoneCtrl,
-                  focusNode: _phoneFocus,
-                  scrollPadding: const EdgeInsets.only(bottom: 140),
-                  textInputAction: TextInputAction.done,
-                  onFieldSubmitted: (_) => _goNext(),
-                  keyboardType: TextInputType.phone,
-                  inputFormatters: [
-                    FilteringTextInputFormatter.digitsOnly,
-                    LengthLimitingTextInputFormatter(11),
-                  ],
-                  style: TextStyle(color: c.textPrimary, fontSize: 13.5),
-                  decoration: InputDecoration(
-                    labelText: 'Phone Number (Optional for WhatsApp Receipt)',
-                    hintText: '03001234567 (11 digits)',
-                    labelStyle: TextStyle(color: c.textSecondary, fontSize: 12),
-                    prefixIcon: Icon(Icons.phone_outlined, color: c.brand, size: 20),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.border)),
-                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.border)),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ] else if (_donorType == DonorType.registered) ...[
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: c.surfaceSunken,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: c.border),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // ── Linked Donor Banner or Search Trigger Card ──
-                if (_selectedDonor != null)
-                  Container(
-                    margin: const EdgeInsets.only(bottom: 14),
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    decoration: BoxDecoration(
-                      color: c.success.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: c.success.withValues(alpha: 0.3)),
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(6),
-                          decoration: BoxDecoration(
-                            color: c.success,
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(Icons.check_rounded, color: c.onBrand, size: 14),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Flexible(
-                                    child: Text(
-                                      _selectedDonor!.name,
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.bold,
-                                        color: c.textPrimary,
-                                      ),
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                                    decoration: BoxDecoration(
-                                      color: c.success.withValues(alpha: 0.15),
-                                      borderRadius: BorderRadius.circular(4),
-                                    ),
-                                    child: Text(
-                                      'LINKED DONOR',
-                                      style: TextStyle(
-                                        fontSize: 9,
-                                        fontWeight: FontWeight.w800,
-                                        color: c.success,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              if (_selectedDonor!.phones.isNotEmpty)
-                                Text(
-                                  _selectedDonor!.phones.join(', '),
-                                  style: TextStyle(fontSize: 11, color: c.textSecondary),
-                                ),
-                            ],
-                          ),
-                        ),
-                        TextButton.icon(
-                          onPressed: _showDonorPickerDialog,
-                          icon: const Icon(Icons.search_rounded, size: 14),
-                          label: const Text('Change', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                          style: TextButton.styleFrom(
-                            foregroundColor: c.brand,
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                          ),
-                        ),
-                        IconButton(
-                          onPressed: _unlinkDonor,
-                          icon: const Icon(Icons.close_rounded, size: 16),
-                          color: c.textMuted,
-                          tooltip: 'Unlink',
-                          splashRadius: 16,
-                          padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                        ),
-                      ],
-                    ),
-                  )
-                else
-                  InkWell(
-                    onTap: _showDonorPickerDialog,
-                    borderRadius: BorderRadius.circular(10),
-                    child: Container(
-                      margin: const EdgeInsets.only(bottom: 14),
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      decoration: BoxDecoration(
-                        color: c.brand.withValues(alpha: 0.06),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: c.brand.withValues(alpha: 0.25), width: 1.2),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(Icons.search_rounded, color: c.brand, size: 20),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Search & Select Registered Donor',
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w700,
-                                    color: c.textPrimary,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  '${_registeredDonors.length} registered donors available • Tap to open search dialog',
-                                  style: TextStyle(fontSize: 11, color: c.textSecondary),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                            decoration: BoxDecoration(
-                              color: c.brand,
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              'Search',
-                              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: c.onBrand),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-
-                // ── Donor Full Name Input ──
-                TextFormField(
-                  controller: _nameCtrl,
-                  focusNode: _nameFocus,
-                  textInputAction: TextInputAction.next,
-                  onFieldSubmitted: (_) => FocusScope.of(context).requestFocus(_phoneFocus),
-                  style: TextStyle(color: c.textPrimary, fontSize: 13.5, fontWeight: FontWeight.bold),
-                  decoration: InputDecoration(
-                    labelText: 'Donor Full Name *',
-                    hintText: 'Type name or select from search...',
-                    labelStyle: TextStyle(color: c.textSecondary, fontSize: 12),
-                    prefixIcon: Icon(Icons.person_outline_rounded, color: c.brand, size: 20),
-                    suffixIcon: _selectedDonor != null
-                        ? Padding(
-                            padding: const EdgeInsetsDirectional.only(end: 10),
-                            child: Icon(Icons.verified_rounded, color: c.success, size: 18),
-                          )
-                        : null,
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.border)),
-                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.border)),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  ),
-                  validator: (v) => (v == null || v.trim().isEmpty) ? 'Donor Name is required' : null,
-                ),
-                const SizedBox(height: 12),
-
-                // ── Phone Number Input ──
-                TextFormField(
-                  controller: _phoneCtrl,
-                  focusNode: _phoneFocus,
-                  textInputAction: TextInputAction.done,
-                  onFieldSubmitted: (_) => _goNext(),
-                  keyboardType: TextInputType.phone,
-                  inputFormatters: [
-                    FilteringTextInputFormatter.digitsOnly,
-                    LengthLimitingTextInputFormatter(11),
-                  ],
-                  style: TextStyle(color: c.textPrimary, fontSize: 13.5),
-                  decoration: InputDecoration(
-                    labelText: 'Phone Number (11 digits)',
-                    hintText: '03001234567',
-                    labelStyle: TextStyle(color: c.textSecondary, fontSize: 12),
-                    prefixIcon: Icon(Icons.phone_outlined, color: c.brand, size: 20),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.border)),
-                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.border)),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  ),
-                ),
-
-                // ── Live Matching Suggestions Dropdown/List ──
-                if (_matchingSuggestions.isNotEmpty && _showSuggestions) ...[
-                  const SizedBox(height: 10),
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: c.surface,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: c.brand.withValues(alpha: 0.3)),
-                      boxShadow: [
-                        BoxShadow(
-                          color: c.textPrimary.withValues(alpha: 0.04),
-                          blurRadius: 8,
-                          offset: const Offset(0, 2),
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Icon(Icons.lightbulb_outline_rounded, size: 14, color: c.brand),
-                            const SizedBox(width: 6),
-                            Text(
-                              'Matching Registered Donors (${_matchingSuggestions.length}):',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                                color: c.brand,
-                              ),
-                            ),
-                            const Spacer(),
-                            InkWell(
-                              onTap: () => setState(() => _showSuggestions = false),
-                              child: Icon(Icons.close_rounded, size: 14, color: c.textMuted),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        ..._matchingSuggestions.map((donor) {
-                          final phoneStr = donor.phones.isNotEmpty ? donor.phones.first : '';
-                          return InkWell(
-                            onTap: () => _selectDonor(donor),
-                            borderRadius: BorderRadius.circular(8),
-                            child: Container(
-                              margin: const EdgeInsets.only(bottom: 4),
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                              decoration: BoxDecoration(
-                                color: c.surfaceSunken,
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Row(
-                                children: [
-                                  CircleAvatar(
-                                    radius: 12,
-                                    backgroundColor: c.brand.withValues(alpha: 0.2),
-                                    child: Text(
-                                      donor.name.isNotEmpty ? donor.name[0].toUpperCase() : 'D',
-                                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: c.brand),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          donor.name,
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.bold,
-                                            color: c.textPrimary,
-                                          ),
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                        if (phoneStr.isNotEmpty)
-                                          Text(
-                                            phoneStr,
-                                            style: TextStyle(fontSize: 10.5, color: c.textSecondary),
-                                          ),
-                                      ],
-                                    ),
-                                  ),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                    decoration: BoxDecoration(
-                                      color: c.brand,
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: Text(
-                                      'Select',
-                                      style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: c.onBrand),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          );
-                        }),
-                      ],
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ] else if (_donorType == DonorType.box) ...[
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: c.surfaceSunken,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: c.border),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (_availableBoxes.isEmpty)
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: c.warning.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: c.warning.withValues(alpha: 0.3)),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(Icons.info_outline_rounded, color: c.warning, size: 18),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            'No active donation boxes found for this branch. Enter box details manually:',
-                            style: TextStyle(color: c.textPrimary, fontSize: 12),
-                          ),
-                        ),
-                      ],
-                    ),
-                  )
-                else
-                  GmwfSelectField<DonationBox>(
-                    label: 'Donation box',
-                    hint: 'Select donation box',
-                    icon: Icons.inventory_2_rounded,
-                    value: _selectedBox,
-                    menuWidth: 360,
-                    items: [
-                      for (final box in _availableBoxes)
-                        GmwfSelectItem(
-                          box,
-                          '${box.boxNumber} — ${box.holderName}${box.area.isNotEmpty ? ' • ${box.area}' : ''}',
-                        ),
-                    ],
-                    onChanged: (box) {
-                      setState(() {
-                        _selectedBox = box;
-                        _nameCtrl.text = '${box.boxNumber} (${box.holderName})';
-                        _phoneCtrl.text = box.holderPhone;
-                      });
-                    },
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ],
+  InputDecoration _dec(String label, {String? hint, IconData? icon, Widget? suffix}) {
+    final border = OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.border));
+    return InputDecoration(
+      labelText: label,
+      hintText: hint,
+      labelStyle: TextStyle(color: c.textSecondary, fontSize: 12),
+      hintStyle: TextStyle(color: c.textMuted, fontSize: 12),
+      prefixIcon: icon == null ? null : Icon(icon, color: c.brand, size: 18),
+      suffixIcon: suffix,
+      isDense: true,
+      border: border,
+      enabledBorder: border,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
     );
   }
 
-  Widget _buildBigDonorCard({
-    required RoleThemeData t,
-    required DonorType type,
-    required String title,
-    required String subtitle,
-    required IconData icon,
-  }) {
-    final isSelected = _donorType == type;
-
-    return Expanded(
-      child: InkWell(
-        onTap: () => _onDonorTypeChanged(type),
-        borderRadius: BorderRadius.circular(12),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-          constraints: const BoxConstraints(minHeight: 78),
-          decoration: BoxDecoration(
-            color: isSelected ? c.brand.withValues(alpha: 0.12) : c.surfaceSunken,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: isSelected ? c.brand : c.border,
-              width: isSelected ? 2 : 1,
-            ),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, size: 22, color: isSelected ? c.brand : c.textSecondary),
-              const SizedBox(height: 4),
-              Text(
-                title,
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.bold,
-                  color: isSelected ? c.brand : c.textPrimary,
-                ),
-                textAlign: TextAlign.center,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              const SizedBox(height: 2),
-              Text(
-                subtitle,
-                style: TextStyle(fontSize: 9.5, color: c.textSecondary),
-                textAlign: TextAlign.center,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
-          ),
-        ),
-      ),
+  Widget _sectionLabel(String text, IconData icon) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(children: [
+        Icon(icon, size: 15, color: c.textSecondary),
+        const SizedBox(width: 6),
+        Text(text, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c.textSecondary)),
+      ]),
     );
   }
 
-
-  // ───────────────────────────────────────────────────────────────────────────
-  // Step 2: Cause & Category Selection
-  // ───────────────────────────────────────────────────────────────────────────
-
-  Widget _buildStep2Cause(RoleThemeData t) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Step 2: Select Project & Fund Category',
-          style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: c.textPrimary),
-        ),
-        const SizedBox(height: 12),
-
-        // Main Category Selector
-        Row(
-          children: [
-            Expanded(
-              child: _buildCategoryPill(
-                t: t,
-                title: 'GMWF Projects',
-                icon: Icons.account_tree_rounded,
-                isSelected: _category == DonationCategory.gmwf,
-                onTap: () {
-                  setState(() {
-                    _category = DonationCategory.gmwf;
-                    _gmwfSub = GmwfSubCategory.dasterkhwaan;
-                  });
-                },
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: _buildCategoryPill(
-                t: t,
-                title: 'Jamia / Masjid',
-                icon: Icons.mosque_rounded,
-                isSelected: _category == DonationCategory.jamia,
-                onTap: () {
-                  setState(() {
-                    _category = DonationCategory.jamia;
-                    _gmwfSub = null;
-                  });
-                },
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 14),
-
-        // Department Dropdown (if GMWF)
-        if (_category == DonationCategory.gmwf) ...[
-          GmwfSelectField<GmwfSubCategory>(
-            label: 'Department / Project',
-            icon: Icons.apartment_rounded,
-            value: _gmwfSub,
-            menuWidth: 320,
-            items: const [
-              GmwfSelectItem(GmwfSubCategory.dasterkhwaan, 'Dasterkhwaan (Free Food)'),
-              GmwfSelectItem(GmwfSubCategory.madrisa, 'Madrassa (Islamic Education)'),
-              GmwfSelectItem(GmwfSubCategory.school, 'School (Primary & Secondary)'),
-              GmwfSelectItem(GmwfSubCategory.dispensary, 'Dispensary (Medical Relief)'),
-              GmwfSelectItem(GmwfSubCategory.libaas, 'Libaas (Clothing Distribution)'),
-              GmwfSelectItem(GmwfSubCategory.rashan, 'Food / Rashan Bags'),
-              GmwfSelectItem(GmwfSubCategory.general, 'General Welfare & Relief'),
-            ],
-            onChanged: (sub) => setState(() => _gmwfSub = sub),
-          ),
-          const SizedBox(height: 12),
-        ],
-
-        // Sub-Type / Purpose Dropdown
-        GmwfSelectField<DonationSubtype>(
-          label: 'Purpose / Fund Type',
-          icon: Icons.label_outline_rounded,
-          value: _subtype,
-          searchAfter: 12,
-          items: const [
-            GmwfSelectItem(DonationSubtype.sadqaAtyaat, 'Sadqa & Atyaat'),
-            GmwfSelectItem(DonationSubtype.zakat, 'Zakat Eligible'),
-            GmwfSelectItem(DonationSubtype.sadqaWajiba, 'Sadqa Wajiba'),
-            GmwfSelectItem(DonationSubtype.fitrana, 'Fitrana'),
-            GmwfSelectItem(DonationSubtype.fidya, 'Fidya / Kaffarah'),
-            GmwfSelectItem(DonationSubtype.iftar, 'Iftar Support'),
-            GmwfSelectItem(DonationSubtype.construction, 'Construction'),
-            GmwfSelectItem(DonationSubtype.maintenance, 'Maintenance'),
-            GmwfSelectItem(DonationSubtype.general, 'General Contribution'),
-          ],
-          onChanged: (sub) => setState(() => _subtype = sub),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildCategoryPill({
-    required RoleThemeData t,
-    required String title,
-    required IconData icon,
-    required bool isSelected,
-    required VoidCallback onTap,
-  }) {
+  /// One labelled choice (icon + word); the chosen one is filled.
+  Widget _choice({required String label, required IconData icon, required bool selected, required VoidCallback onTap}) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 12),
+      borderRadius: BorderRadius.circular(10),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 140),
+        constraints: const BoxConstraints(minHeight: 40),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
         decoration: BoxDecoration(
-          color: isSelected ? c.brand.withValues(alpha: 0.12) : c.surfaceSunken,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: isSelected ? c.brand : c.border, width: isSelected ? 2 : 1),
+          color: selected ? c.brand.withValues(alpha: 0.12) : c.surfaceSunken,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: selected ? c.brand : c.border, width: selected ? 1.6 : 1),
         ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon, size: 20, color: isSelected ? c.brand : c.textSecondary),
-            const SizedBox(width: 8),
-            Text(
-              title,
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: isSelected ? c.brand : c.textPrimary),
+        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Icon(selected ? Icons.check_circle_rounded : icon, size: 16, color: selected ? c.brand : c.textSecondary),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                color: selected ? c.brand : c.textPrimary,
+              ),
             ),
-          ],
-        ),
+          ),
+        ]),
       ),
     );
   }
 
-  // ───────────────────────────────────────────────────────────────────────────
-  // Step 3: Amount, Payment Method & Instant Review
-  // ───────────────────────────────────────────────────────────────────────────
+  /// Choices in rows of [perRow], all the same width.
+  Widget _choiceGrid(List<Widget> choices, int perRow) {
+    final rows = <Widget>[];
+    for (var i = 0; i < choices.length; i += perRow) {
+      final part = choices.sublist(i, i + perRow > choices.length ? choices.length : i + perRow);
+      if (rows.isNotEmpty) rows.add(const SizedBox(height: 8));
+      rows.add(Row(children: [
+        for (final (j, w) in part.indexed) ...[
+          if (j > 0) const SizedBox(width: 8),
+          Expanded(child: w),
+        ],
+        // Keep a short last row in line with the rows above it.
+        for (var k = part.length; k < perRow; k++) ...[const SizedBox(width: 8), const Expanded(child: SizedBox())],
+      ]));
+    }
+    return Column(mainAxisSize: MainAxisSize.min, children: rows);
+  }
 
-  Widget _buildStep3AmountAndReview(RoleThemeData t) {
+  /// Two fields side by side; one under the other on a phone.
+  Widget _pair(bool isMobile, Widget a, Widget b) {
+    if (isMobile) {
+      return Column(mainAxisSize: MainAxisSize.min, children: [a, const SizedBox(height: 10), b]);
+    }
+    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Expanded(child: a),
+      const SizedBox(width: 10),
+      Expanded(child: b),
+    ]);
+  }
+
+  void _afterAmount() {
+    if (_donorType == DonorType.registered) {
+      FocusScope.of(context).requestFocus(_nameFocus);
+    } else if (_donorType == DonorType.walkIn) {
+      FocusScope.of(context).requestFocus(_phoneFocus);
+    } else {
+      _submit();
+    }
+  }
+
+  Widget _buildOnePage(bool isMobile) {
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          'Step 3: Enter Amount & Complete',
-          style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: c.textPrimary),
-        ),
+        _buildAmountSection(),
+        const SizedBox(height: 16),
+        _buildDonorSection(isMobile),
+        if (_donorType != DonorType.box) ...[
+          const SizedBox(height: 16),
+          _buildFundSection(isMobile),
+        ],
+        const SizedBox(height: 16),
+        _buildPaymentSection(isMobile),
         const SizedBox(height: 12),
-
-        // Prominent Amount Field
-        TextFormField(
-          controller: _amountCtrl,
-          focusNode: _amountFocus,
-          textInputAction: TextInputAction.next,
-          onFieldSubmitted: (_) => FocusScope.of(context).requestFocus(_bookReceiptNoFocus),
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d+\.?\d{0,2}'))],
-          autofocus: true,
-          style: TextStyle(
-            color: c.textPrimary,
-            fontSize: 22,
-            fontWeight: FontWeight.w900,
-          ),
-          decoration: InputDecoration(
-            labelText: 'Donation Amount (PKR) *',
-            labelStyle: TextStyle(color: c.textSecondary, fontSize: 13),
-            prefixText: 'PKR  ',
-            prefixStyle: TextStyle(color: c.brand, fontWeight: FontWeight.bold, fontSize: 18),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: c.border)),
-            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: c.border)),
-            focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: c.brand, width: 2)),
-            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          ),
-          onChanged: (_) => setState(() {}),
-        ),
-        const SizedBox(height: 10),
-
-        // Quick Preset Buttons Wrap
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: _quickAmounts.map((amt) {
-            final fmt = NumberFormat('#,##0').format(amt);
-            final isSelected = _amountCtrl.text == amt.toInt().toString();
-            return InkWell(
-              onTap: () {
-                setState(() {
-                  _amountCtrl.text = amt.toInt().toString();
-                });
-              },
-              borderRadius: BorderRadius.circular(8),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: isSelected ? c.brand : c.surfaceSunken,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: isSelected ? c.brand : c.border),
-                ),
-                child: Text(
-                  'PKR $fmt',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-                    color: isSelected ? c.onBrand : c.textPrimary,
-                  ),
-                ),
-              ),
-            );
-          }).toList(),
-        ),
-        const SizedBox(height: 14),
-
-        // Payment Method & Date in Row
-        Row(
-          children: [
-            Expanded(
-              child: GmwfSelect<String>(
-                label: 'Payment Method',
-                showLabel: false,
-                icon: Icons.payment_rounded,
-                value: _paymentMethod,
-                expand: true,
-                height: 44,
-                items: const [
-                  GmwfSelectItem('Cash', 'Cash'),
-                  GmwfSelectItem('Bank Transfer', 'Bank Transfer'),
-                  GmwfSelectItem('Cheque', 'Cheque'),
-                  GmwfSelectItem('Online', 'Online'),
-                ],
-                onChanged: (m) => setState(() => _paymentMethod = m),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: InkWell(
-                onTap: () async {
-                  final picked = await showGmwfDatePicker(
-                    context: context,
-                    initialDate: _selectedDate,
-                    firstDate: DateTime(2020),
-                    lastDate: DateTime.now(),
-                  );
-                  if (picked != null) setState(() => _selectedDate = picked);
-                },
-                borderRadius: BorderRadius.circular(10),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-                  decoration: BoxDecoration(
-                    border: Border.all(color: c.border),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(Icons.calendar_today_rounded, size: 16, color: c.brand),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('Date', style: TextStyle(fontSize: 9.5, color: c.textSecondary)),
-                            Text(
-                              DateFormat('dd-MM-yyyy').format(_selectedDate),
-                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: c.textPrimary),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-
-        // Optional manual receipt & remarks
-        Row(
-          children: [
-            Expanded(
-              child: TextFormField(
-                controller: _bookReceiptNoCtrl,
-                focusNode: _bookReceiptNoFocus,
-                textInputAction: TextInputAction.next,
-                onFieldSubmitted: (_) => FocusScope.of(context).requestFocus(_notesFocus),
-                style: TextStyle(color: c.textPrimary, fontSize: 12.5),
-                decoration: InputDecoration(
-                  labelText: 'Physical / Paper Receipt # (Optional)',
-                  hintText: 'e.g. R-4820 (Paper receipt book #)',
-                  hintStyle: TextStyle(color: c.textMuted, fontSize: 11),
-                  labelStyle: TextStyle(color: c.textSecondary, fontSize: 11),
-                  prefixIcon: Icon(Icons.receipt_long_rounded, color: c.brand, size: 16),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.border)),
-                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.border)),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-                ),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: TextFormField(
-                controller: _notesCtrl,
-                focusNode: _notesFocus,
-                textInputAction: TextInputAction.done,
-                onFieldSubmitted: (_) => _submit(),
-                style: TextStyle(color: c.textPrimary, fontSize: 12.5),
-                decoration: InputDecoration(
-                  labelText: 'Remarks / Notes (Optional)',
-                  labelStyle: TextStyle(color: c.textSecondary, fontSize: 11),
-                  prefixIcon: Icon(Icons.notes_rounded, color: c.brand, size: 16),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.border)),
-                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.border)),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 14),
-
-        // Instant Live Receipt Summary Card
-        _buildReceiptPreviewSummary(t),
+        _buildMoreDetails(isMobile),
       ],
     );
   }
 
-  Widget _buildReceiptPreviewSummary(RoleThemeData t) {
-    final donorDisplay = _donorType == DonorType.box
-        ? (_selectedBox != null ? '${_selectedBox!.boxNumber} (${_selectedBox!.holderName})' : 'Donation Box')
-        : (_nameCtrl.text.trim().isEmpty ? 'Walk-in Donor' : _nameCtrl.text.trim());
+  // ── Amount ──────────────────────────────────────────────────────────────────
 
-    final causeDisplay = _donorType == DonorType.box
-        ? 'GMWF Dasterkhwaan — Sadqa & Atyaat'
-        : (_category == DonationCategory.gmwf
-            ? 'GMWF ${_gmwfSub != null ? _gmwfSub!.name.toUpperCase() : "PROJECTS"} (${_subtype != null ? _subtype!.name : ""})'
-            : 'Jamia / Masjid (${_subtype != null ? _subtype!.name : ""})');
-
-    final amountVal = double.tryParse(_amountCtrl.text) ?? 0.0;
-    final amountDisplay = 'PKR ${NumberFormat('#,##0').format(amountVal)}';
-
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: c.success.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: c.success.withValues(alpha: 0.3)),
+  Widget _buildAmountSection() {
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+      TextFormField(
+        controller: _amountCtrl,
+        focusNode: _amountFocus,
+        textInputAction: TextInputAction.next,
+        onFieldSubmitted: (_) => _afterAmount(),
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d+\.?\d{0,2}'))],
+        autofocus: true,
+        style: TextStyle(color: c.textPrimary, fontSize: 22, fontWeight: FontWeight.w900),
+        decoration: InputDecoration(
+          labelText: 'Donation Amount (PKR) *',
+          labelStyle: TextStyle(color: c.textSecondary, fontSize: 13),
+          prefixText: 'PKR  ',
+          prefixStyle: TextStyle(color: c.brand, fontWeight: FontWeight.bold, fontSize: 18),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: c.border)),
+          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: c.border)),
+          focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: c.brand, width: 2)),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        ),
+        onChanged: (_) => setState(() {}),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.verified_rounded, size: 16, color: c.success),
-              const SizedBox(width: 6),
-              Text('Receipt Summary Preview', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: c.success)),
-            ],
-          ),
+      const SizedBox(height: 8),
+      Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: _quickAmounts.map((amt) {
+          final fmt = NumberFormat('#,##0').format(amt);
+          final isSelected = _amountCtrl.text == amt.toInt().toString();
+          return InkWell(
+            onTap: () => setState(() => _amountCtrl.text = amt.toInt().toString()),
+            borderRadius: BorderRadius.circular(8),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: isSelected ? c.brand : c.surfaceSunken,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: isSelected ? c.brand : c.border),
+              ),
+              child: Text(
+                fmt,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
+                  color: isSelected ? c.onBrand : c.textPrimary,
+                ),
+              ),
+            ),
+          );
+        }).toList(),
+      ),
+    ]);
+  }
+
+  // ── Donor ───────────────────────────────────────────────────────────────────
+
+  Widget _buildDonorSection(bool isMobile) {
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+      _sectionLabel('Who is giving?', Icons.person_outline_rounded),
+      _choiceGrid([
+        _choice(
+          label: 'Walk-in',
+          icon: Icons.directions_walk_rounded,
+          selected: _donorType == DonorType.walkIn,
+          onTap: () => _onDonorTypeChanged(DonorType.walkIn),
+        ),
+        _choice(
+          label: isMobile ? 'Registered' : 'Registered donor',
+          icon: Icons.badge_rounded,
+          selected: _donorType == DonorType.registered,
+          onTap: () => _onDonorTypeChanged(DonorType.registered),
+        ),
+        _choice(
+          label: isMobile ? 'Box' : 'Donation box',
+          icon: Icons.inventory_2_rounded,
+          selected: _donorType == DonorType.box,
+          onTap: () => _onDonorTypeChanged(DonorType.box),
+        ),
+      ], 3),
+      const SizedBox(height: 10),
+      if (_donorType == DonorType.walkIn) ...[
+        TextFormField(
+          controller: _phoneCtrl,
+          focusNode: _phoneFocus,
+          scrollPadding: const EdgeInsets.only(bottom: 140),
+          textInputAction: TextInputAction.done,
+          onFieldSubmitted: (_) => _submit(),
+          keyboardType: TextInputType.phone,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(11)],
+          style: TextStyle(color: c.textPrimary, fontSize: 13.5),
+          decoration: _dec('Phone number (optional, for the WhatsApp receipt)', hint: '03001234567', icon: Icons.phone_outlined),
+        ),
+        if (_matchingSuggestions.isNotEmpty && _showSuggestions) ...[
           const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text('Donor: $donorDisplay', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.textPrimary)),
-              Text(_paymentMethod, style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: c.textSecondary)),
-            ],
-          ),
-          const SizedBox(height: 3),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(child: Text('Cause: $causeDisplay', style: TextStyle(fontSize: 11.5, color: c.textSecondary), overflow: TextOverflow.ellipsis)),
-              Text(amountDisplay, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: c.success)),
-            ],
+          _buildSuggestions(
+            heading: _matchingSuggestions.length == 1
+                ? 'This number belongs to a registered donor'
+                : 'This number matches registered donors',
+            action: 'Use this donor',
+            onPick: _useRegisteredDonor,
           ),
         ],
+      ] else if (_donorType == DonorType.registered) ...[
+        if (_selectedDonor != null) _buildLinkedDonor(),
+        _pair(
+          isMobile,
+          TextFormField(
+            controller: _nameCtrl,
+            focusNode: _nameFocus,
+            textInputAction: TextInputAction.next,
+            onFieldSubmitted: (_) => FocusScope.of(context).requestFocus(_phoneFocus),
+            style: TextStyle(color: c.textPrimary, fontSize: 13.5, fontWeight: FontWeight.bold),
+            decoration: _dec(
+              'Donor full name *',
+              hint: 'Type a name',
+              icon: Icons.person_outline_rounded,
+              suffix: _selectedDonor != null
+                  ? Padding(
+                      padding: const EdgeInsetsDirectional.only(end: 10),
+                      child: Icon(Icons.verified_rounded, color: c.success, size: 18),
+                    )
+                  : null,
+            ),
+          ),
+          TextFormField(
+            controller: _phoneCtrl,
+            focusNode: _phoneFocus,
+            textInputAction: TextInputAction.done,
+            onFieldSubmitted: (_) => _submit(),
+            keyboardType: TextInputType.phone,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(11)],
+            style: TextStyle(color: c.textPrimary, fontSize: 13.5),
+            decoration: _dec('Phone number (11 digits)', hint: '03001234567', icon: Icons.phone_outlined),
+          ),
+        ),
+        if (_matchingSuggestions.isNotEmpty && _showSuggestions) ...[
+          const SizedBox(height: 8),
+          _buildSuggestions(
+            heading: 'Already registered (${_matchingSuggestions.length})',
+            action: 'Select',
+            onPick: _selectDonor,
+          ),
+        ],
+        if (_selectedDonor == null)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              onPressed: _showDonorPickerDialog,
+              icon: const Icon(Icons.search_rounded, size: 16),
+              label: Text('Search all ${_registeredDonors.length} registered donors'),
+            ),
+          ),
+      ] else ...[
+        if (_availableBoxes.isEmpty)
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: c.warning.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: c.warning.withValues(alpha: 0.3)),
+            ),
+            child: Row(children: [
+              Icon(Icons.info_outline_rounded, color: c.warning, size: 18),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'No active donation boxes found for this branch. It is saved as "Donation Box".',
+                  style: TextStyle(color: c.textPrimary, fontSize: 12),
+                ),
+              ),
+            ]),
+          )
+        else
+          GmwfSelectField<DonationBox>(
+            label: 'Donation box',
+            hint: 'Select donation box',
+            icon: Icons.inventory_2_rounded,
+            value: _selectedBox,
+            menuWidth: 360,
+            items: [
+              for (final box in _availableBoxes)
+                GmwfSelectItem(
+                  box,
+                  '${box.boxNumber} — ${box.holderName}${box.area.isNotEmpty ? ' • ${box.area}' : ''}',
+                ),
+            ],
+            onChanged: (box) {
+              setState(() {
+                _selectedBox = box;
+                _nameCtrl.text = '${box.boxNumber} (${box.holderName})';
+                _phoneCtrl.text = box.holderPhone;
+              });
+            },
+          ),
+        const SizedBox(height: 6),
+        Text(
+          'A box collection is always saved under GMWF · Dasterkhwaan · Sadqa & Atyaat.',
+          style: TextStyle(fontSize: 11.5, color: c.textMuted),
+        ),
+      ],
+    ]);
+  }
+
+  /// "Ali Raza · 7 gifts · last PKR 5,000 on 03-12-2026", from the gifts read
+  /// once when the window opened.
+  String _giftLine(DonorRecord donor) {
+    final g = _donorGifts[donor.id];
+    if (g == null || g.count == 0) return 'No gifts recorded on this PC yet';
+    final last = DateTime.tryParse(g.lastDate);
+    final when = last == null ? g.lastDate : DateFormat('dd-MM-yyyy').format(last);
+    final amount = g.lastAmount > 0 ? 'PKR ${NumberFormat('#,##0').format(g.lastAmount)}' : 'goods';
+    return '${g.count} gift${g.count == 1 ? '' : 's'} · last $amount on $when';
+  }
+
+  Widget _buildLinkedDonor() {
+    final donor = _selectedDonor!;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: c.success.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: c.success.withValues(alpha: 0.3)),
       ),
+      child: Row(children: [
+        Icon(Icons.verified_rounded, color: c.success, size: 20),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            Text(
+              '${donor.name} · registered donor',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: c.textPrimary),
+            ),
+            Text(
+              [if (donor.phones.isNotEmpty) donor.phones.join(', '), _giftLine(donor)].join(' · '),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 11, color: c.textSecondary),
+            ),
+          ]),
+        ),
+        TextButton(onPressed: _showDonorPickerDialog, child: const Text('Change')),
+        TextButton(onPressed: _unlinkDonor, child: const Text('Unlink')),
+      ]),
     );
   }
 
-  // ───────────────────────────────────────────────────────────────────────────
-  // Bottom Footer with Step Navigation
-  // ───────────────────────────────────────────────────────────────────────────
-
-  Widget _buildWizardFooter(RoleThemeData t) {
-    final isLastStep = _currentStep == 2;
-    final c = context.comfort;
-
+  Widget _buildSuggestions({
+    required String heading,
+    required String action,
+    required void Function(DonorRecord) onPick,
+  }) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+      padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        border: Border(top: BorderSide(color: c.border, width: 1)),
+        color: c.surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: c.brand.withValues(alpha: 0.3)),
       ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          if (_currentStep > 0)
-            TextButton.icon(
-              onPressed: _saving ? null : _goBack,
-              icon: const Icon(GIcons.back, size: 16),
-              label: const Text('Back'),
-            )
-          else
-            TextButton(
-              onPressed: _saving ? null : () => Navigator.pop(context),
-              child: const Text('Cancel'),
-            ),
-          const SizedBox(width: 12),
-          Flexible(
-            child: FilledButton.icon(
-              onPressed: _saving ? null : (isLastStep ? _submit : _goNext),
-              icon: _saving
-                  ? SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: c.onBrand),
-                    )
-                  : Icon(
-                      isLastStep ? Icons.check_circle_rounded : GIcons.forward,
-                      size: 18,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        Row(children: [
+          Icon(Icons.people_alt_rounded, size: 14, color: c.brand),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(heading, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: c.brand)),
+          ),
+          TextButton(
+            onPressed: () => setState(() => _showSuggestions = false),
+            style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+            child: const Text('Hide'),
+          ),
+        ]),
+        const SizedBox(height: 4),
+        for (final donor in _matchingSuggestions)
+          InkWell(
+            onTap: () => onPick(donor),
+            borderRadius: BorderRadius.circular(8),
+            child: Container(
+              margin: const EdgeInsets.only(bottom: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(color: c.surfaceSunken, borderRadius: BorderRadius.circular(8)),
+              child: Row(children: [
+                CircleAvatar(
+                  radius: 13,
+                  backgroundColor: c.brand.withValues(alpha: 0.2),
+                  child: Text(
+                    donor.name.isNotEmpty ? donor.name[0].toUpperCase() : 'D',
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: c.brand),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                    Text(
+                      [donor.name, if (donor.phones.isNotEmpty) donor.phones.first].join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: c.textPrimary),
                     ),
-              label: Text(
-                _saving ? 'Saving...' : (isLastStep ? 'Record & Issue Receipt' : 'Next Step'),
-                overflow: TextOverflow.ellipsis,
-              ),
+                    Text(
+                      _giftLine(donor),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 11, color: c.textSecondary),
+                    ),
+                  ]),
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(color: c.brand, borderRadius: BorderRadius.circular(6)),
+                  child: Text(action, style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: c.onBrand)),
+                ),
+              ]),
             ),
           ),
-        ],
+      ]),
+    );
+  }
+
+  // ── Fund ────────────────────────────────────────────────────────────────────
+
+  Widget _buildFundSection(bool isMobile) {
+    final purpose = GmwfSelectField<DonationSubtype>(
+      label: 'Purpose / Fund Type',
+      icon: Icons.label_outline_rounded,
+      value: _subtype,
+      searchAfter: 12,
+      items: const [
+        GmwfSelectItem(DonationSubtype.sadqaAtyaat, 'Sadqa & Atyaat'),
+        GmwfSelectItem(DonationSubtype.zakat, 'Zakat Eligible'),
+        GmwfSelectItem(DonationSubtype.sadqaWajiba, 'Sadqa Wajiba'),
+        GmwfSelectItem(DonationSubtype.fitrana, 'Fitrana'),
+        GmwfSelectItem(DonationSubtype.fidya, 'Fidya / Kaffarah'),
+        GmwfSelectItem(DonationSubtype.iftar, 'Iftar Support'),
+        GmwfSelectItem(DonationSubtype.construction, 'Construction'),
+        GmwfSelectItem(DonationSubtype.maintenance, 'Maintenance'),
+        GmwfSelectItem(DonationSubtype.general, 'General Contribution'),
+      ],
+      onChanged: (sub) => setState(() => _subtype = sub),
+    );
+    final department = GmwfSelectField<GmwfSubCategory>(
+      label: 'Department / Project',
+      icon: Icons.apartment_rounded,
+      value: _gmwfSub,
+      menuWidth: 320,
+      items: const [
+        GmwfSelectItem(GmwfSubCategory.dasterkhwaan, 'Dasterkhwaan (Free Food)'),
+        GmwfSelectItem(GmwfSubCategory.madrisa, 'Madrassa (Islamic Education)'),
+        GmwfSelectItem(GmwfSubCategory.school, 'School (Primary & Secondary)'),
+        GmwfSelectItem(GmwfSubCategory.dispensary, 'Dispensary (Medical Relief)'),
+        GmwfSelectItem(GmwfSubCategory.libaas, 'Libaas (Clothing Distribution)'),
+        GmwfSelectItem(GmwfSubCategory.rashan, 'Food / Rashan Bags'),
+        GmwfSelectItem(GmwfSubCategory.general, 'General Welfare & Relief'),
+      ],
+      onChanged: (sub) => setState(() => _gmwfSub = sub),
+    );
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+      _sectionLabel('Which fund?', Icons.volunteer_activism_rounded),
+      _choiceGrid([
+        _choice(
+          label: 'GMWF Projects',
+          icon: Icons.account_tree_rounded,
+          selected: _category == DonationCategory.gmwf,
+          onTap: () => setState(() {
+            _category = DonationCategory.gmwf;
+            _gmwfSub = GmwfSubCategory.dasterkhwaan;
+          }),
+        ),
+        _choice(
+          label: 'Jamia / Masjid',
+          icon: Icons.mosque_rounded,
+          selected: _category == DonationCategory.jamia,
+          onTap: () => setState(() {
+            _category = DonationCategory.jamia;
+            _gmwfSub = null;
+          }),
+        ),
+      ], 2),
+      const SizedBox(height: 10),
+      if (_category == DonationCategory.gmwf) _pair(isMobile, department, purpose) else purpose,
+    ]);
+  }
+
+  // ── Payment ─────────────────────────────────────────────────────────────────
+
+  Widget _buildPaymentSection(bool isMobile) {
+    const methods = <(String, IconData)>[
+      ('Cash', Icons.payments_rounded),
+      ('Bank Transfer', Icons.account_balance_rounded),
+      ('Cheque', Icons.receipt_rounded),
+      ('Online', Icons.language_rounded),
+    ];
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+      _sectionLabel('How was it paid?', Icons.payment_rounded),
+      _choiceGrid([
+        for (final (name, icon) in methods)
+          _choice(
+            label: name,
+            icon: icon,
+            selected: _paymentMethod == name,
+            onTap: () => setState(() => _paymentMethod = name),
+          ),
+      ], isMobile ? 2 : 4),
+    ]);
+  }
+
+  // ── More details (paper receipt number, notes) ──────────────────────────────
+
+  Widget _buildMoreDetails(bool isMobile) {
+    final filled = _bookReceiptNoCtrl.text.trim().isNotEmpty || _notesCtrl.text.trim().isNotEmpty;
+    final open = _moreOpen || filled;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+      InkWell(
+        onTap: filled ? null : () => setState(() => _moreOpen = !_moreOpen),
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Row(children: [
+            Icon(open ? Icons.expand_less_rounded : Icons.expand_more_rounded, size: 18, color: c.brand),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                open ? 'More details' : 'More details · paper receipt number, notes',
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: c.brand),
+              ),
+            ),
+          ]),
+        ),
       ),
+      if (open) ...[
+        const SizedBox(height: 6),
+        _pair(
+          isMobile,
+          TextFormField(
+            controller: _bookReceiptNoCtrl,
+            focusNode: _bookReceiptNoFocus,
+            textInputAction: TextInputAction.next,
+            onFieldSubmitted: (_) => FocusScope.of(context).requestFocus(_notesFocus),
+            style: TextStyle(color: c.textPrimary, fontSize: 12.5),
+            decoration: _dec('Paper receipt number (optional)', hint: 'e.g. R-4820', icon: Icons.receipt_long_rounded),
+          ),
+          TextFormField(
+            controller: _notesCtrl,
+            focusNode: _notesFocus,
+            textInputAction: TextInputAction.done,
+            onFieldSubmitted: (_) => _submit(),
+            style: TextStyle(color: c.textPrimary, fontSize: 12.5),
+            decoration: _dec('Remarks / notes (optional)', icon: Icons.notes_rounded),
+          ),
+        ),
+      ],
+    ]);
+  }
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // Footer: what will be saved, Cancel, Save
+  // ───────────────────────────────────────────────────────────────────────────
+
+  Widget _buildFooter(bool isMobile) {
+    final c = context.comfort;
+    final amount = double.tryParse(_amountCtrl.text) ?? 0.0;
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: isMobile ? 14 : 20, vertical: 12),
+      decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border, width: 1))),
+      child: Row(children: [
+        if (!isMobile)
+          Expanded(
+            child: Text(
+              amount > 0 ? 'PKR ${NumberFormat('#,##0').format(amount)} · $_paymentMethod' : 'Enter the amount to save',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: amount > 0 ? c.textPrimary : c.textMuted),
+            ),
+          ),
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        const SizedBox(width: 8),
+        Flexible(
+          flex: isMobile ? 1 : 0,
+          child: FilledButton.icon(
+            onPressed: _saving ? null : _submit,
+            icon: _saving
+                ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: c.onBrand))
+                : const Icon(Icons.check_circle_rounded, size: 18),
+            label: Text(_saving ? 'Saving...' : 'Save and issue receipt', overflow: TextOverflow.ellipsis),
+          ),
+        ),
+      ]),
     );
   }
 
@@ -1877,13 +1435,7 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
                       tooltip: 'Copy Receipt Number',
                       onPressed: () {
                         Clipboard.setData(ClipboardData(text: receiptNumberDisplay));
-                        AppToast.showSnackBar(context, 
-                          const SnackBar(
-                            content: Text('Receipt number copied to clipboard!'),
-                            duration: Duration(seconds: 2),
-                            behavior: SnackBarBehavior.floating,
-                          ),
-                        );
+                        GmwfNotify.done(context, 'Receipt number copied to clipboard!');
                       },
                     ),
                   ],

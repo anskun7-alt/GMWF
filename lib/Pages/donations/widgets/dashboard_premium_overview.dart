@@ -5,29 +5,20 @@
 // the four big KPI cards became one slim OfficeErpStatStrip plus one muted
 // breakdown line; the coloured action pills became compact outlined buttons
 // ([actionButtons], placed in the page header by the dashboard).
-// Figures are computed exactly as before. Colours come from context.comfort only.
+// 2026-12-22: the figures answer the daily questions (today, this month against
+// last month, how it came in, where it goes, what waits) and are kept until the
+// donations box changes (DonationOverviewCache). Colours come from context.comfort only.
 
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:intl/intl.dart';
 import 'package:gmwf/widgets/erp/office_erp.dart';
 import '../../../models/donation_models.dart';
-import '../../../services/donations_local_storage.dart';
+import '../../../services/donations/donation_overview_figures.dart';
+import 'package:gmwf/widgets/charts/gmwf_bar_charts.dart';
 import '../donations_shared.dart';
 import '../donors_registry.dart';
 import '../global_audit_trail.dart';
-
-/// The overview figures (same rules as the old KPI cards).
-class _OverviewFigures {
-  double total = 0, received = 0, pending = 0;
-  double gmwfTotal = 0, jamiaTotal = 0, boxTotal = 0;
-  double cashTotal = 0, bankTotal = 0;
-  int receivedCount = 0, pendingCount = 0, count = 0;
-  double topAmount = 0;
-  String topDonor = '—';
-  bool overall = false;
-  double get avgAmount => count > 0 ? (total / count).roundToDouble() : 0.0;
-}
 
 /// One overview action (button or menu entry).
 class DonationOverviewAction {
@@ -72,45 +63,6 @@ class DashboardPremiumOverview extends StatelessWidget {
     this.isSyncing = false,
     this.showActions = true,
   });
-
-  _OverviewFigures _compute() {
-    final f = _OverviewFigures();
-    // Overall historical records stored permanently in local Hive.
-    final allLocal = DonationsLocalStorage.getAllDonations(branchId).where((d) => d.syncStatus != 'deleted').toList();
-    // Use the full local archive whenever available so the figures show the overall total.
-    final pool = allLocal.length >= currentDonations.length ? allLocal : currentDonations;
-    f.overall = allLocal.length > currentDonations.length;
-    f.count = pool.length;
-    for (final d in pool) {
-      final amt = d.amount > 0 ? d.amount : (d.probableAmount ?? 0.0);
-      f.total += amt;
-      if (amt > f.topAmount) {
-        f.topAmount = amt;
-        f.topDonor = d.donorName.isNotEmpty ? d.donorName : 'Anonymous';
-      }
-      final cat = d.categoryId.toLowerCase();
-      if (cat.contains('box')) {
-        f.boxTotal += amt;
-      } else if (cat.contains('jamia')) {
-        f.jamiaTotal += amt;
-      } else {
-        f.gmwfTotal += amt;
-      }
-      if (d.paymentMethod.toLowerCase().contains('cash')) {
-        f.cashTotal += amt;
-      } else {
-        f.bankTotal += amt;
-      }
-      if (d.status == DonationStatus.received) {
-        f.received += amt;
-        f.receivedCount++;
-      } else {
-        f.pending += amt;
-        f.pendingCount++;
-      }
-    }
-    return f;
-  }
 
   /// The overview actions (none for Office Boy, as before). Order and
   /// conditions are unchanged. The dashboard shows them in its toolbar.
@@ -169,50 +121,67 @@ class DashboardPremiumOverview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.comfort;
-    final f = _compute();
+    final f = DonationOverviewCache.forBranch(branchId);
     final fmt = NumberFormat('#,##0');
-    final topDonor = f.topDonor.isNotEmpty && f.topDonor != '—' ? f.topDonor : 'Highest single';
+    String pkr(double v) => 'PKR ${fmt.format(v)}';
+    final change = f.monthChangePercent;
 
     final strip = OfficeErpStatStrip([
       OfficeErpStat(
-        label: f.overall ? 'Total Volume · overall' : 'Total Volume',
-        value: 'PKR ${fmt.format(f.total)}',
-        caption: '${f.count} recs',
-        icon: Icons.account_balance_wallet_rounded,
+        label: 'Today',
+        value: pkr(f.today),
+        caption: f.todayCount == 0 ? 'No receipts yet' : '${f.todayCount} receipt${f.todayCount == 1 ? '' : 's'}',
+        icon: Icons.today_rounded,
       ),
       OfficeErpStat(
-        label: 'Received',
-        value: 'PKR ${fmt.format(f.received)}',
-        caption: '${f.receivedCount} verified',
-        icon: Icons.check_circle_rounded,
+        label: 'This month',
+        value: pkr(f.month),
+        caption: '${f.monthCount} receipts · all time ${pkr(f.allTime)}',
+        icon: Icons.calendar_month_rounded,
         color: c.success,
       ),
       OfficeErpStat(
-        label: 'Pending',
-        value: 'PKR ${fmt.format(f.pending)}',
-        caption: '${f.pendingCount} pending',
+        label: 'To verify',
+        value: pkr(f.toVerify),
+        caption: f.toVerifyCount == 0 ? 'Nothing waiting' : '${f.toVerifyCount} not marked received',
         icon: Icons.hourglass_top_rounded,
-        color: f.pendingCount == 0 ? c.textSecondary : c.warning,
+        color: f.toVerifyCount == 0 ? c.textSecondary : c.warning,
       ),
       OfficeErpStat(
-        label: 'Peak Record',
-        value: 'PKR ${fmt.format(f.topAmount)}',
-        caption: f.count > 0 ? topDonor : 'No records',
-        icon: Icons.emoji_events_rounded,
-        color: c.textSecondary,
+        label: 'Not uploaded yet',
+        value: '${f.waitingUpload}',
+        caption: f.waitingUpload == 0 ? 'Everything is uploaded' : 'Saved on this PC, waiting',
+        icon: f.waitingUpload == 0 ? Icons.cloud_done_rounded : Icons.cloud_upload_rounded,
+        color: f.waitingUpload == 0 ? c.textSecondary : c.info,
       ),
     ]);
 
-    final breakdown = Padding(
-      padding: const EdgeInsetsDirectional.only(start: Gsp.sp1, top: Gsp.sp2),
-      child: Text(
-        'GMWF PKR ${fmt.format(f.gmwfTotal)}  ·  Jamia PKR ${fmt.format(f.jamiaTotal)}  ·  Boxes PKR ${fmt.format(f.boxTotal)}'
-        '  ·  Cash PKR ${fmt.format(f.cashTotal)}  ·  Bank/Online PKR ${fmt.format(f.bankTotal)}'
-        '  ·  Avg / Receipt PKR ${fmt.format(f.avgAmount)}',
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-        style: GText.caption(c.textMuted),
-      ),
+    final trend = _OverviewPanel(
+      title: 'Last 14 days',
+      trailing: change == null
+          ? Text('No figures last month', style: GText.caption(c.textMuted))
+          : GmwfChangeBadge(
+              change: change,
+              format: (v) => '${v.toStringAsFixed(v >= 10 ? 0 : 1)}%',
+              suffix: 'vs last month',
+            ),
+      child: _DayBars(days: f.lastDays, format: pkr),
+    );
+    final how = _OverviewPanel(
+      title: 'How it came in · this month',
+      child: _ShareBar(parts: [
+        _Share('Cash', f.monthCash, c.success),
+        _Share('Bank / online', f.monthBank, c.info),
+        _Share('Goods', f.monthGoods, c.warning),
+      ], format: pkr),
+    );
+    final where = _OverviewPanel(
+      title: 'Where it goes · this month',
+      child: _ShareBar(parts: [
+        _Share('GMWF', f.monthGmwf, c.brand),
+        _Share('Jamia', f.monthJamia, c.warning),
+        _Share('Boxes', f.monthBoxes, c.info),
+      ], format: pkr),
     );
 
     final actions = showActions ? actionButtons(context) : const <Widget>[];
@@ -225,8 +194,178 @@ class DashboardPremiumOverview extends StatelessWidget {
           const SizedBox(height: Gsp.sp3),
         ],
         strip,
-        breakdown,
+        const SizedBox(height: Gsp.sp2),
+        LayoutBuilder(builder: (context, box) {
+          // Three panels side by side on a desktop; narrower screens keep
+          // fewer, so the list keeps the screen.
+          if (box.maxWidth >= 900) {
+            return IntrinsicHeight(
+              child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Expanded(flex: 5, child: trend),
+                const SizedBox(width: Gsp.sp2),
+                Expanded(flex: 4, child: how),
+                const SizedBox(width: Gsp.sp2),
+                Expanded(flex: 4, child: where),
+              ]),
+            );
+          }
+          if (box.maxWidth >= 560) {
+            return IntrinsicHeight(
+              child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Expanded(child: how),
+                const SizedBox(width: Gsp.sp2),
+                Expanded(child: where),
+              ]),
+            );
+          }
+          return how;
+        }),
       ],
     );
+  }
+}
+
+/// A small titled box under the figures.
+class _OverviewPanel extends StatelessWidget {
+  const _OverviewPanel({required this.title, required this.child, this.trailing});
+  final String title;
+  final Widget child;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.comfort;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(Gsp.sp3, Gsp.sp2, Gsp.sp3, Gsp.sp2),
+      decoration: BoxDecoration(color: c.surface, borderRadius: OfficeErp.radius, border: Border.all(color: c.border)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+        Row(children: [
+          Expanded(
+            child: Text(title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GText.caption(c.textSecondary).copyWith(fontWeight: FontWeight.w600)),
+          ),
+          if (trailing != null) trailing!,
+        ]),
+        const SizedBox(height: Gsp.sp2),
+        child,
+      ]),
+    );
+  }
+}
+
+class _Share {
+  const _Share(this.label, this.amount, this.color);
+  final String label;
+  final double amount;
+  final Color color;
+}
+
+/// One bar split by share, with the names and amounts under it.
+class _ShareBar extends StatelessWidget {
+  const _ShareBar({required this.parts, required this.format});
+  final List<_Share> parts;
+  final String Function(double) format;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.comfort;
+    final total = parts.fold<double>(0, (a, p) => a + p.amount);
+    final shown = parts.where((p) => p.amount > 0).toList();
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+      ClipRRect(
+        borderRadius: BorderRadius.circular(999),
+        child: SizedBox(
+          height: 10,
+          child: total <= 0
+              ? ColoredBox(color: c.surfaceSunken)
+              : Row(children: [
+                  for (final (i, p) in shown.indexed) ...[
+                    if (i > 0) const SizedBox(width: 2),
+                    Expanded(flex: (p.amount / total * 1000).round().clamp(1, 1000), child: ColoredBox(color: p.color)),
+                  ],
+                ]),
+        ),
+      ),
+      const SizedBox(height: Gsp.sp2),
+      if (total <= 0)
+        Text('Nothing recorded this month yet', style: GText.caption(c.textMuted))
+      else
+        Wrap(spacing: Gsp.sp3, runSpacing: 2, children: [
+          for (final p in parts)
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(color: p.amount > 0 ? p.color : c.border, shape: BoxShape.circle)),
+              const SizedBox(width: 5),
+              Text(p.label, style: GText.caption(c.textSecondary)),
+              const SizedBox(width: 4),
+              Text(
+                p.amount > 0 ? '${(p.amount / total * 100).round()}% · ${format(p.amount)}' : '0',
+                style: GText.caption(c.textPrimary).copyWith(fontWeight: FontWeight.w600),
+              ),
+            ]),
+        ]),
+    ]);
+  }
+}
+
+/// One slim bar per day, today last and at full strength.
+class _DayBars extends StatelessWidget {
+  const _DayBars({required this.days, required this.format});
+  final List<DonationDayTotal> days;
+  final String Function(double) format;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.comfort;
+    final top = days.fold<double>(0, (a, d) => d.amount > a ? d.amount : a);
+    if (days.isEmpty || top <= 0) {
+      return SizedBox(
+        height: 44,
+        child: Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: Text('Nothing recorded in the last 14 days', style: GText.caption(c.textMuted)),
+        ),
+      );
+    }
+    final dm = DateFormat('d MMM');
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+      SizedBox(
+        height: 34,
+        child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          for (final (i, d) in days.indexed) ...[
+            if (i > 0) const SizedBox(width: 3),
+            Expanded(
+              child: Tooltip(
+                message: '${dm.format(d.day)}: ${format(d.amount)} · ${d.count} receipt${d.count == 1 ? '' : 's'}',
+                child: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: FractionallySizedBox(
+                    heightFactor: d.amount <= 0 ? 0.06 : (d.amount / top).clamp(0.08, 1.0),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: d.amount <= 0
+                            ? c.border
+                            : (i == days.length - 1 ? c.brand : c.brand.withValues(alpha: 0.45)),
+                        borderRadius: const BorderRadius.vertical(top: Radius.circular(3)),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ]),
+      ),
+      const SizedBox(height: 3),
+      Row(children: [
+        Text(dm.format(days.first.day), style: GText.caption(c.textMuted)),
+        const Spacer(),
+        Text('Today', style: GText.caption(c.textMuted)),
+      ]),
+    ]);
   }
 }

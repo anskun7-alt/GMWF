@@ -12,12 +12,13 @@
 // Colours come from context.comfort only.
 
 import 'package:gmwf/utils/quiet_log.dart';
+import 'package:gmwf/widgets/gmwf_notify.dart';
 import 'package:gmwf/utils/dispose_after_close.dart';
 import 'package:flutter/material.dart';
+import 'package:gmwf/services/donations/donation_overview_figures.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf/widgets/gmwf_loading.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
-import 'package:gmwf/design/components/app_toast.dart';
 import 'package:gmwf/widgets/erp/office_erp.dart';
 import 'package:flutter/foundation.dart' show listEquals, kIsWeb;
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -227,30 +228,11 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
         final msg = isHQOrAdmin
             ? 'Sync Complete: $count donations saved permanently to local storage.'
             : 'Sync Complete: $count of your collected donations saved locally.';
-        AppToast.showSnackBar(context, 
-          SnackBar(
-            content: Row(
-              children: [
-                Icon(Icons.check_circle_rounded, color: context.comfort.onBrand, size: 18),
-                const SizedBox(width: 8),
-                Expanded(child: Text(msg)),
-              ],
-            ),
-            backgroundColor: context.comfort.success,
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-          ),
-        );
+        GmwfNotify.done(context, msg);
       }
     } catch (e) {
       if (mounted) {
-        AppToast.showSnackBar(context, 
-          SnackBar(
-            content: Text('Sync error: $e'),
-            backgroundColor: context.comfort.danger,
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
+        GmwfNotify.failed(context, 'Sync error: $e');
       }
     } finally {
       if (mounted) setState(() => _isLocalSyncing = false);
@@ -712,9 +694,21 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
       ),
       OfficeErpColumn(
         label: 'Status',
-        width: 112,
+        width: 132,
         sortValue: (d) => (d.isGoods ? DonationStatus.received : d.status),
-        cell: (d) => donationStatusChip(context, d),
+        cell: (d) => DonationOverviewFigures.isWaitingUpload(d)
+            ? Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                donationStatusChip(context, d),
+                const SizedBox(height: 2),
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(Icons.cloud_upload_rounded, size: 12, color: c.info),
+                  const SizedBox(width: 3),
+                  Flexible(
+                    child: Text('Waiting to upload', maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.caption(c.info)),
+                  ),
+                ]),
+              ])
+            : donationStatusChip(context, d),
       ),
       OfficeErpColumn(
         label: 'Branch',
@@ -764,8 +758,7 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
 
   void _runExport(String type, List<DonationRecord> list) {
     if (list.isEmpty) {
-      AppToast.showSnackBar(context, 
-          const SnackBar(content: Text('No data found for the selected range')));
+      GmwfNotify.warn(context, 'No data found for the selected range');
       return;
     }
     if (type == 'EXCEL') {
@@ -836,9 +829,7 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
       final file = File(outputFile);
       if (!kIsWeb && !Platform.isAndroid && !Platform.isIOS) await file.writeAsBytes(bytes);
       if (mounted) {
-        AppToast.showSnackBar(context, SnackBar(
-            content: Text('Report saved to: $outputFile'),
-            backgroundColor: context.comfort.success));
+        GmwfNotify.done(context, 'Report saved to: $outputFile');
       }
     }
   }
@@ -878,10 +869,7 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
         }
       } catch (e) {
         if (mounted) {
-          AppToast.showSnackBar(context, SnackBar(
-            content: Text('Invalid JSON file format: $e'),
-            backgroundColor: context.comfort.danger,
-          ));
+          GmwfNotify.failed(context, 'Invalid JSON file format: $e');
         }
         return;
       }
@@ -1312,19 +1300,13 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
         }
       } catch (e) {
         if (mounted) {
-          AppToast.showSnackBar(context, SnackBar(
-            content: Text('Error parsing Excel file: $e'),
-            backgroundColor: context.comfort.danger,
-          ));
+          GmwfNotify.failed(context, 'Error parsing Excel file: $e');
         }
         return;
       }
     } else {
       if (mounted) {
-        AppToast.showSnackBar(context, SnackBar(
-          content: const Text('Unsupported file format. Please upload a JSON or Excel file.'),
-          backgroundColor: context.comfort.danger,
-        ));
+        GmwfNotify.failed(context, 'Unsupported file format. Please upload a JSON or Excel file.');
       }
       return;
     }
@@ -1332,10 +1314,7 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
     final total = recordsList.length;
     if (total == 0) {
       if (mounted) {
-        AppToast.showSnackBar(context, SnackBar(
-          content: const Text('No records found in selected JSON/Excel file.'),
-          backgroundColor: context.comfort.warning,
-        ));
+        GmwfNotify.warn(context, 'No records found in selected JSON/Excel file.');
       }
       return;
     }
@@ -1513,10 +1492,7 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
       if (mounted) {
         // Cancel already closed the progress dialog; popping again would close this screen.
         if (progressOpen) Navigator.of(context, rootNavigator: true).pop();
-        AppToast.showSnackBar(context, SnackBar(
-          content: Text('Import complete! Processed $total records: $imported new, $skipped updated/overwritten in $targetBranchName branch.'),
-          backgroundColor: context.comfort.success,
-        ));
+        GmwfNotify.done(context, 'Import complete! Processed $total records: $imported new, $skipped updated/overwritten in $targetBranchName branch.');
         setState(() {
           _initStream();
         });

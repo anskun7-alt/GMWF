@@ -13,6 +13,7 @@
 // storage are unchanged. Colours come from context.comfort only.
 
 import 'package:gmwf/widgets/gmwf_loading.dart';
+import 'package:gmwf/widgets/gmwf_notify.dart';
 import 'package:gmwf/utils/quiet_log.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
@@ -26,7 +27,6 @@ import '../../services/donations_local_storage.dart';
 import '../../theme/role_theme_provider.dart';
 import '../../theme/app_theme.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
-import 'package:gmwf/design/components/app_toast.dart';
 import '../../widgets/erp/office_erp.dart';
 import '../../widgets/gmwf_empty_state.dart';
 import 'package:gmwf/widgets/gmwf_dialog.dart';
@@ -283,9 +283,7 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
           child: OutlinedButton.icon(
             onPressed: () async {
               if (_boxes.isEmpty) {
-                AppToast.showSnackBar(context,
-                  const SnackBar(content: Text('No donation boxes to export')),
-                );
+                GmwfNotify.warn(context, 'No donation boxes to export');
                 return;
               }
               await DonationBoxStorage.exportAllBoxesYearlyReport(
@@ -906,24 +904,15 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
                       onPressed: () async {
                               final boxNum = numberCtrl.text.trim().toUpperCase();
                               if (boxNum.isEmpty) {
-                                AppToast.showSnackBar(ctx, 
-                                  SnackBar(content: const Text('Box number is required'), backgroundColor: context.comfort.danger),
-                                );
+                                GmwfNotify.failed(ctx, 'Box number is required');
                                 return;
                               }
                               if (nameCtrl.text.trim().isEmpty) {
-                                AppToast.showSnackBar(ctx, 
-                                  SnackBar(content: const Text('Holder name is required'), backgroundColor: context.comfort.danger),
-                                );
+                                GmwfNotify.failed(ctx, 'Holder name is required');
                                 return;
                               }
                               if (DonationBoxStorage.isBoxNumberTaken(boxNum)) {
-                                AppToast.showSnackBar(ctx, 
-                                  SnackBar(
-                                    content: Text('Box number "$boxNum" has already been assigned in the past. Box numbers can never be reused.'),
-                                    backgroundColor: context.comfort.danger,
-                                  ),
-                                );
+                                GmwfNotify.failed(ctx, 'Box number "$boxNum" has already been assigned in the past. Box numbers can never be reused.');
                                 return;
                               }
                               final box = DonationBoxStorage.createBox(
@@ -940,9 +929,7 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
                               if (ctx.mounted) Navigator.pop(ctx);
                               _refresh();
                               if (mounted) {
-                                AppToast.showSnackBar(context, 
-                                  SnackBar(content: Text('Box ${box.boxNumber} registered'), backgroundColor: context.comfort.success),
-                                );
+                                GmwfNotify.done(context, 'Box ${box.boxNumber} registered');
                               }
                             },
                     ),
@@ -1097,30 +1084,19 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
                           onPressed: () async {
                                   final cleanNum = numberCtrl.text.trim().toUpperCase();
                                   if (cleanNum.isEmpty) {
-                                    AppToast.showSnackBar(ctx, 
-                                      SnackBar(content: const Text('Box number cannot be empty'), backgroundColor: context.comfort.danger),
-                                    );
+                                    GmwfNotify.failed(ctx, 'Box number cannot be empty');
                                     return;
                                   }
                                   if (cleanNum != box.boxNumber.toUpperCase() && DonationBoxStorage.isBoxNumberTaken(cleanNum, excludeBoxId: box.id)) {
-                                    AppToast.showSnackBar(ctx, 
-                                      SnackBar(
-                                        content: Text('Box number "$cleanNum" has already been assigned in the past. Box numbers can never be reused.'),
-                                        backgroundColor: context.comfort.danger,
-                                      ),
-                                    );
+                                    GmwfNotify.failed(ctx, 'Box number "$cleanNum" has already been assigned in the past. Box numbers can never be reused.');
                                     return;
                                   }
                                   if (nameCtrl.text.trim().isEmpty) {
-                                    AppToast.showSnackBar(ctx, 
-                                      SnackBar(content: const Text('Holder name is required'), backgroundColor: context.comfort.danger),
-                                    );
+                                    GmwfNotify.failed(ctx, 'Holder name is required');
                                     return;
                                   }
                                   if (reasonCtrl.text.trim().isEmpty) {
-                                    AppToast.showSnackBar(ctx, 
-                                      SnackBar(content: const Text('Please provide a reason for editing for audit trail'), backgroundColor: context.comfort.danger),
-                                    );
+                                    GmwfNotify.failed(ctx, 'Please provide a reason for editing for audit trail');
                                     return;
                                   }
 
@@ -1157,9 +1133,7 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
                                   if (ctx.mounted) Navigator.pop(ctx);
                                   _refresh();
                                   if (mounted) {
-                                    AppToast.showSnackBar(context, 
-                                      SnackBar(content: Text('Box ${updated.boxNumber} updated successfully'), backgroundColor: context.comfort.success),
-                                    );
+                                    GmwfNotify.done(context, 'Box ${updated.boxNumber} updated successfully');
                                   }
                                 },
                         ),
@@ -1247,16 +1221,12 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
                         onPressed: () async {
                                 if (saving) return;
                                 if (selectedDate.isAfter(DateTime.now())) {
-                                  AppToast.showSnackBar(ctx, 
-                                    SnackBar(content: const Text('Cannot record donation box openings for future dates'), backgroundColor: context.comfort.danger),
-                                  );
+                                  GmwfNotify.failed(ctx, 'Cannot record donation box openings for future dates');
                                   return;
                                 }
                                 final amt = double.tryParse(amountCtrl.text.trim().replaceAll(',', ''));
                                 if (amt == null || amt < 0) {
-                                  AppToast.showSnackBar(ctx, 
-                                    SnackBar(content: const Text('Enter a valid amount'), backgroundColor: context.comfort.danger),
-                                  );
+                                  GmwfNotify.failed(ctx, 'Enter a valid amount');
                                   return;
                                 }
                                 saving = true;
@@ -1318,12 +1288,7 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
                                 if (ctx.mounted) Navigator.pop(ctx);
                                 _refresh();
                                 if (mounted) {
-                                  AppToast.showSnackBar(context, 
-                                    SnackBar(
-                                      content: Text('Box ${box.boxNumber} opened — PKR ${NumberFormat('#,##0').format(amt)}'),
-                                      backgroundColor: context.comfort.success,
-                                    ),
-                                  );
+                                  GmwfNotify.done(context, 'Box ${box.boxNumber} opened — PKR ${NumberFormat('#,##0').format(amt)}');
                                 }
                               },
                       ),
@@ -1468,12 +1433,7 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
                                     _showAssignReplacementBoxDialog(updatedBox);
                                   } else {
                                     if (mounted) {
-                                      AppToast.showSnackBar(context, 
-                                        SnackBar(
-                                          content: Text('Incident logged for ${box.boxNumber}. Historical collections preserved.'),
-                                          backgroundColor: context.comfort.warning,
-                                        ),
-                                      );
+                                      GmwfNotify.warn(context, 'Incident logged for ${box.boxNumber}. Historical collections preserved.');
                                     }
                                   }
                                 },
@@ -1547,18 +1507,11 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
                       onPressed: () async {
                               final newBoxNo = boxNumCtrl.text.trim().toUpperCase();
                               if (newBoxNo.isEmpty) {
-                                AppToast.showSnackBar(ctx, 
-                                  SnackBar(content: const Text('Please enter a new box number'), backgroundColor: context.comfort.danger),
-                                );
+                                GmwfNotify.failed(ctx, 'Please enter a new box number');
                                 return;
                               }
                               if (DonationBoxStorage.isBoxNumberTaken(newBoxNo)) {
-                                AppToast.showSnackBar(ctx, 
-                                  SnackBar(
-                                    content: Text('Box number "$newBoxNo" has already been assigned in the past. An assigned box number can never be reused.'),
-                                    backgroundColor: context.comfort.danger,
-                                  ),
-                                );
+                                GmwfNotify.failed(ctx, 'Box number "$newBoxNo" has already been assigned in the past. An assigned box number can never be reused.');
                                 return;
                               }
 
@@ -1576,12 +1529,7 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
                               _refresh();
 
                               if (mounted) {
-                                AppToast.showSnackBar(context, 
-                                  SnackBar(
-                                    content: Text('Replacement Box ${created.boxNumber} successfully registered and linked!'),
-                                    backgroundColor: context.comfort.success,
-                                  ),
-                                );
+                                GmwfNotify.done(context, 'Replacement Box ${created.boxNumber} successfully registered and linked!');
                               }
                             },
                     ),
@@ -1687,13 +1635,7 @@ class _BoxDetailPanelState extends State<_BoxDetailPanel> {
   void _copyPhone() {
     final box = widget.box;
     Clipboard.setData(ClipboardData(text: box.holderPhone));
-    AppToast.showSnackBar(context,
-      SnackBar(
-        content: Text('Copied ${box.holderPhone} to clipboard'),
-        duration: const Duration(seconds: 2),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+    GmwfNotify.done(context, 'Copied ${box.holderPhone} to clipboard');
   }
 
   @override
@@ -1933,9 +1875,7 @@ class _BoxDetailPanelState extends State<_BoxDetailPanel> {
                             onPressed: () async {
                               await DonationBoxStorage.exportBoxYearlyReport(widget.box, _reportYear);
                               if (ctx.mounted) {
-                                AppToast.showSnackBar(ctx,
-                                  SnackBar(content: const Text('Report exported'), backgroundColor: ctx.comfort.success),
-                                );
+                                GmwfNotify.done(ctx, 'Report exported');
                               }
                             },
                           ),

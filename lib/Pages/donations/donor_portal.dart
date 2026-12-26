@@ -7,9 +7,9 @@
 // and audit logging are unchanged.
 
 import 'package:gmwf/widgets/gmwf_logout.dart';
+import 'package:gmwf/widgets/gmwf_notify.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
-import 'package:gmwf/design/components/app_toast.dart';
 import 'package:gmwf/widgets/erp/office_erp.dart';
 import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -220,7 +220,7 @@ class _DonorPortalState extends State<DonorPortal> {
   }
 
   void _showSnack(String msg) {
-    AppToast.showSnackBar(context, SnackBar(content: Text(msg)));
+    GmwfNotify.info(context, msg);
   }
 
   // ── Layout ──────────────────────────────────────────────────────────────────

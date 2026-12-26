@@ -1,4 +1,6 @@
 import 'package:gmwf/utils/quiet_log.dart';
+import 'package:gmwf/widgets/gmwf_loading.dart';
+import 'package:gmwf/widgets/gmwf_notify.dart';
 import 'package:gmwf/services/branch_records.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' as gui show GPalette;
@@ -1409,7 +1411,7 @@ Future<void> downloadTransactionsLedgerPdf(List<DonationRecord> donations, Strin
       final file = File(outputFile);
       if (!kIsWeb && !Platform.isAndroid && !Platform.isIOS) await file.writeAsBytes(bytes);
       if (context.mounted) {
-        AppToast.showSnackBar(context, SnackBar(content: Text('Ledger saved to: $outputFile'), backgroundColor: context.comfort.success));
+        GmwfNotify.done(context, 'Ledger saved to: $outputFile');
       }
     }
   } catch (e) {
@@ -1594,13 +1596,7 @@ void _showPdfLoadingDialog(BuildContext context, String message) {
 }
 
 void _showPdfErrorSnackBar(BuildContext context, String error) {
-  AppToast.showSnackBar(context, SnackBar(
-    content: Text(error, style: const TextStyle(fontWeight: FontWeight.w600)),
-    backgroundColor: context.comfort.danger,
-    behavior: SnackBarBehavior.floating,
-    margin: const EdgeInsets.all(16),
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(DS.rMd)),
-  ));
+  GmwfNotify.failed(context, error);
 }
 
 class _ShareBtn extends StatelessWidget {
@@ -2824,7 +2820,12 @@ Future<void> directWhatsAppPdf(BuildContext context, Map<String, dynamic> donati
   showDialog(
     context: context,
     barrierDismissible: false,
-    builder: (ctx) => Center(child: CircularProgressIndicator(color: ctx.comfort.brand)),
+    builder: (ctx) => Dialog(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 320),
+        child: const GmwfLoading(message: 'Preparing the receipt PDF…'),
+      ),
+    ),
   );
 
   try {
@@ -2839,7 +2840,7 @@ Future<void> directWhatsAppPdf(BuildContext context, Map<String, dynamic> donati
   } catch (e) {
     if (context.mounted) {
       Navigator.pop(context);
-      AppToast.showSnackBar(context, SnackBar(content: Text('PDF Error: $e'), backgroundColor: context.comfort.danger));
+      GmwfNotify.failed(context, 'PDF Error: $e');
     }
   }
 }
@@ -3033,7 +3034,7 @@ Future<void> _handlePdfShare(BuildContext context, Map<String, dynamic> donation
   } catch (e) {
     if (context.mounted) {
       Navigator.pop(context);
-      AppToast.showSnackBar(context, SnackBar(content: Text('PDF Error: $e'), backgroundColor: context.comfort.danger));
+      GmwfNotify.failed(context, 'PDF Error: $e');
     }
   }
 }

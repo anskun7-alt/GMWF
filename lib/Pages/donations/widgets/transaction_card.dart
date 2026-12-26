@@ -10,9 +10,9 @@
 // lifetime total. Colours come from context.comfort only.
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_notify.dart';
 import 'package:gmwf/widgets/sync_state_chip.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
-import 'package:gmwf/design/components/app_toast.dart';
 import 'package:gmwf/widgets/erp/office_erp.dart';
 import 'package:gmwf/widgets/gmwf_dialog.dart' show GmwfDialog, GmwfIconTile, GmwfPrimaryButton;
 import 'package:gmwf/widgets/gmwf_menu_button.dart';
@@ -221,9 +221,11 @@ class _DonationDetailPanelState extends State<DonationDetailPanel> {
     );
     if (!nav.mounted) return;
     _close();
-    AppToast.showSnackBar(nav.context, SnackBar(
-      content: Text(marked ? 'Marked as Received' : 'Could not find this donation on this PC — sync and try again'),
-    ));
+    if (marked) {
+      GmwfNotify.done(nav.context, 'Marked as Received');
+    } else {
+      GmwfNotify.failed(nav.context, 'Could not find this donation on this PC — sync and try again');
+    }
   }
 
   void _editDonor() {
@@ -236,7 +238,7 @@ class _DonationDetailPanelState extends State<DonationDetailPanel> {
     if (matches.isNotEmpty) {
       showEditDonorDialog(nav.context, matches.first);
     } else {
-      AppToast.showSnackBar(nav.context, const SnackBar(content: Text('Donor details not available locally')));
+      GmwfNotify.warn(nav.context, 'Donor details not available locally');
     }
   }
 
@@ -279,15 +281,11 @@ class _DonationDetailPanelState extends State<DonationDetailPanel> {
       error = e;
     }
     if (nav.mounted) {
-      final c = nav.context.comfort;
-      AppToast.showSnackBar(nav.context,
-        SnackBar(
-          content: Text(done
-              ? 'Donation deleted'
-              : 'Not deleted: ${error ?? 'this donation was not found on this PC. Refresh and try again.'}'),
-          backgroundColor: done ? c.success : c.danger,
-        ),
-      );
+      if (done) {
+        GmwfNotify.done(nav.context, 'Donation deleted');
+      } else {
+        GmwfNotify.failed(nav.context, 'Not deleted: ${error ?? 'this donation was not found on this PC. Refresh and try again.'}');
+      }
     }
   }
 
@@ -457,9 +455,7 @@ class _DeleteDonationDialogState extends State<_DeleteDonationDialog> {
   void _submit() {
     final reason = _reason.text.trim();
     if (reason.isEmpty) {
-      AppToast.showSnackBar(context,
-        SnackBar(content: const Text('Please provide a reason for deletion'), backgroundColor: context.comfort.warning),
-      );
+      GmwfNotify.warn(context, 'Please provide a reason for deletion');
       return;
     }
     Navigator.pop(context, reason);

@@ -4,7 +4,8 @@
 // Allows selecting a donor and generates a slip based on their weekly donations.
 
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/components/app_toast.dart';
+import 'package:gmwf/widgets/gmwf_notify.dart';
+import 'package:gmwf/widgets/gmwf_loading.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:intl/intl.dart';
 
@@ -232,10 +233,9 @@ class _BankSlipDialogState extends State<BankSlipDialog> {
   }
 
   void _save() async {
-    final c = context.comfort;
     if (!(_formKey.currentState?.validate() ?? false)) return;
     if (_dateCtrl.text.trim().isEmpty) {
-      AppToast.showSnackBar(context, const SnackBar(content: Text('Enter the deposit date as dd-mm-yyyy.')));
+      GmwfNotify.warn(context, 'Enter the deposit date as dd-mm-yyyy.');
       return;
     }
 
@@ -265,28 +265,11 @@ class _BankSlipDialogState extends State<BankSlipDialog> {
 
       if (mounted) {
         Navigator.pop(context);
-        AppToast.showSnackBar(context, 
-          SnackBar(
-            content: Row(children: [
-              Icon(Icons.check_circle_rounded, color: c.onBrand, size: 16),
-              const SizedBox(width: 8),
-              const Text('Bank slip saved & PDF generated!'),
-            ]),
-            backgroundColor: c.success,
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(DS.rMd)),
-          ),
-        );
+        GmwfNotify.done(context, 'Bank slip saved & PDF generated!');
       }
     } catch (e) {
       if (mounted) {
-        AppToast.showSnackBar(context, 
-          SnackBar(
-            content: Text('Error: $e'),
-            backgroundColor: c.danger,
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
+        GmwfNotify.failed(context, 'Error: $e');
       }
     }
   }
@@ -557,10 +540,7 @@ class _SlipForm extends StatelessWidget {
 
           // Summary card
           if (loading)
-            const Center(child: Padding(
-              padding: EdgeInsets.all(32),
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ))
+            const GmwfLoading(message: 'Adding up this week\'s donations…')
           else ...[
             Container(
               width: double.infinity,

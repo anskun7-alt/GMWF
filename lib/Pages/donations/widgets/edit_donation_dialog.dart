@@ -9,11 +9,11 @@
 // • Updates Firestore + local storage atomically
 
 import 'dart:async';
+import 'package:gmwf/widgets/gmwf_notify.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' show GIcons;
 import 'package:gmwf/design/tokens/comfort_colors.dart';
-import 'package:gmwf/design/components/app_toast.dart';
 import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:intl/intl.dart';
@@ -233,18 +233,7 @@ class _EditDonationDialogState extends State<EditDonationDialog> {
 
       if (mounted) {
         Navigator.pop(context, true); // true = refresh needed
-        AppToast.showSnackBar(context, 
-          SnackBar(
-            content: Row(children: [
-              Icon(Icons.check_circle_rounded, color: context.comfort.onBrand, size: 16),
-              const SizedBox(width: 8),
-              const Text('Donation updated successfully'),
-            ]),
-            backgroundColor: context.comfort.brand,
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-          ),
-        );
+        GmwfNotify.done(context, 'Donation updated successfully');
       }
     } catch (e) {
       setState(() {
