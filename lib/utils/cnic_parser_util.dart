@@ -10,6 +10,9 @@ class CnicParsedResult {
   /// Urdu name when the card shows both scripts ([name] is then English).
   final String nameUrdu;
 
+  /// Father's / husband's name in Urdu, when the app read it from the card.
+  final String fatherNameUrdu;
+
   /// Date of birth as dd-mm-yyyy, or ''.
   final String dob;
   final String rawText;
@@ -21,16 +24,23 @@ class CnicParsedResult {
   final String phone;
   final MobileProblem phoneProblem;
 
+  /// Other CNIC numbers the reader got from the same picture (comma
+  /// separated). Not empty = two reads of one card disagree on a digit, so
+  /// the number must be compared with the card before it is saved.
+  final String cnicDoubt;
+
   const CnicParsedResult({
     required this.cnic,
     required this.name,
     this.nameUrdu = '',
+    this.fatherNameUrdu = '',
     this.fatherName = '',
     this.dob = '',
     this.rawText = '',
     this.isSuccess = false,
     this.phone = '',
     this.phoneProblem = MobileProblem.none,
+    this.cnicDoubt = '',
   });
 
   factory CnicParsedResult.empty() => const CnicParsedResult(
@@ -477,8 +487,35 @@ class CnicParserUtil {
   /// from a phone app such as Google Lens): name, father / husband name,
   /// CNIC number and date of birth, with English or Urdu labels. Returns
   /// isSuccess = false when it finds no CNIC number.
+  /// Line the photo reader adds when its reads of one card gave different
+  /// CNIC numbers: "CNIC-ALSO-READ-AS: 34201-0000000-0".
+  static const cnicDoubtLabel = 'CNIC-ALSO-READ-AS:';
+
+  /// Lines the photo reader adds for the Urdu it read from the card itself
+  /// (the Urdu line reader): "URDU-NAME: محمد انس".
+  static const urduNameLabel = 'URDU-NAME:';
+  static const urduFatherLabel = 'URDU-FATHER:';
+
   static CnicParsedResult parseCardFrontText(String raw) {
-    final text = fixCnicLookAlikes(toAsciiDigits(raw));
+    final doubts = <String>{};
+    var readUrduName = '', readUrduFather = '';
+    raw = raw.split('\n').where((l) {
+      final t = l.trim();
+      if (t.startsWith(urduNameLabel)) {
+        if (readUrduName.isEmpty) readUrduName = t.substring(urduNameLabel.length).trim();
+        return false;
+      }
+      if (t.startsWith(urduFatherLabel)) {
+        if (readUrduFather.isEmpty) readUrduFather = t.substring(urduFatherLabel.length).trim();
+        return false;
+      }
+      if (!l.trim().startsWith(cnicDoubtLabel)) return true;
+      for (final m in RegExp(r'\d{5}-\d{7}-\d').allMatches(l)) {
+        doubts.add(m.group(0)!);
+      }
+      return false;
+    }).join('\n');
+    final text = fixLostDateDot(fixCnicLookAlikes(toAsciiDigits(raw)));
     final lines =
         text.split(RegExp(r'[\r\n|]+')).map((l) => _trimJunk(l.trim())).where((l) => l.isNotEmpty).toList();
 
@@ -516,6 +553,12 @@ class CnicParserUtil {
       final hadEnglishName = nameEn.isNotEmpty;
       final lab = _labelOf(line);
       if (lab != null) {
+        // "Date of Issue" / "Date of Expiry" reached with the birth date
+        // still not found: the dates after them are not the birth date
+        // (2026-12-22: the issue date was saved as the date of birth).
+        if (lab.$1 == 'other' && RegExp(r'issue|expiry|اجراء|تنسیخ', caseSensitive: false).hasMatch(line)) {
+          pending.remove('dob');
+        }
         _handleLabel(lab, pending, apply);
         justReadEnglishName = !hadEnglishName && nameEn.isNotEmpty;
         continue;
@@ -537,6 +580,9 @@ class CnicParserUtil {
       for (var i = 0; i < lines.length; i++) {
         final l = lines[i].toLowerCase();
         if (title < 0) {
+          // Not the BACK of the card ("Registrar General of Pakistan": the
+          // lines after it are an address or noise, never the name).
+          if (l.contains('registrar')) break;
           if (l.contains('identity card') || l.contains('pakistan')) title = i;
           continue;
         }
@@ -560,14 +606,22 @@ class CnicParserUtil {
 
     if (dob.isEmpty) dob = _earliestDate(text);
 
+    if (nameUr.isEmpty) nameUr = readUrduName;
+    // The father's name in Urdu: its own field beside an English one; the
+    // only father's name when the card gave no English one.
+    final fatherUr = hasUrdu(father) ? '' : readUrduFather;
+    if (father.isEmpty && readUrduFather.isNotEmpty) father = readUrduFather;
+
     return CnicParsedResult(
       cnic: cnic,
       name: nameEn.isNotEmpty ? nameEn : nameUr,
       nameUrdu: nameEn.isNotEmpty ? nameUr : '',
       fatherName: father,
+      fatherNameUrdu: father == readUrduFather ? '' : fatherUr,
       dob: dob,
       rawText: text,
       isSuccess: cnic.isNotEmpty,
+      cnicDoubt: (doubts..remove(cnic)).join(', '),
     );
   }
 
@@ -611,6 +665,12 @@ class CnicParserUtil {
     }
     return used;
   }
+
+  /// A date whose reader lost one dot: "24.042002" / "2404.2002" →
+  /// "24.04.2002". Only 8 digits standing alone with one separator.
+  static String fixLostDateDot(String text) => text
+      .replaceAllMapped(RegExp(r'(?<![\d.\-/])(\d{2})[.\-/](\d{2})(\d{4})(?![\d.\-/])'), (m) => '${m[1]}.${m[2]}.${m[3]}')
+      .replaceAllMapped(RegExp(r'(?<![\d.\-/])(\d{2})(\d{2})[.\-/](\d{4})(?![\d.\-/])'), (m) => '${m[1]}.${m[2]}.${m[3]}');
 
   static final _dateRe = RegExp(r'(\d{1,2})[.\-/ ](\d{1,2})[.\-/ ](\d{4})');
 

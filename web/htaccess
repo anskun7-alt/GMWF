@@ -1,6 +1,8 @@
 <IfModule mod_mime.c>
   AddType application/javascript .js
   AddType application/json .json
+  AddType application/wasm .wasm
+  AddType application/javascript .mjs
   AddType text/css .css
   AddType image/png .png
   AddType image/svg+xml .svg

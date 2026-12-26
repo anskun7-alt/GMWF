@@ -5,6 +5,7 @@
 list(APPEND FLUTTER_PLUGIN_LIST
   bitsdojo_window_linux
   file_selector_linux
+  flutter_onnxruntime
   flutter_secure_storage_linux
   printing
   screen_retriever_linux

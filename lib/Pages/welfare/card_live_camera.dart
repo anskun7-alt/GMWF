@@ -34,6 +34,7 @@ import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:hive_flutter/hive_flutter.dart';
 
 import '../../services/card_photo_reader.dart';
+import '../../services/urdu_line_reader.dart';
 import '../../utils/cnic_parser_util.dart';
 
 /// Opens the camera; returns what was read, or null.
@@ -158,6 +159,7 @@ class _CardLiveCameraDialogState extends State<_CardLiveCameraDialog> with Widge
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     CardPhotoReader.warmUp();
+    UrduLineReader.warmUp();
     _start();
   }
 
@@ -297,12 +299,14 @@ class _CardLiveCameraDialogState extends State<_CardLiveCameraDialog> with Widge
       cnic: r.cnic,
       name: r.name,
       nameUrdu: r.nameUrdu,
+      fatherNameUrdu: r.fatherNameUrdu,
       fatherName: r.fatherName,
       dob: r.dob,
       rawText: r.rawText,
       isSuccess: r.isSuccess,
       phone: p.phone,
       phoneProblem: p.problem,
+      cnicDoubt: r.cnicDoubt,
     );
   }
 
@@ -650,6 +654,7 @@ class _CardLiveCameraDialogState extends State<_CardLiveCameraDialog> with Widge
     }
 
     final best = _bestPhone();
+    if (phone) return _phoneScreen(context, c, ctrl, preview, best.phone, hasSome);
     return Dialog(
       insetPadding: EdgeInsets.all(phone ? Gsp.sp2 : Gsp.sp4),
       clipBehavior: Clip.antiAlias,
@@ -699,14 +704,15 @@ class _CardLiveCameraDialogState extends State<_CardLiveCameraDialog> with Widge
                 const SizedBox(height: Gsp.sp2),
                 row('CNIC', _found.cnic, CardMarkKind.cnic),
                 row('Name', _found.name, CardMarkKind.name),
+                if (_found.nameUrdu.isNotEmpty) row('Name (Urdu)', _found.nameUrdu, CardMarkKind.urdu),
                 row('Father / husband', _found.fatherName, CardMarkKind.father),
                 row('Date of birth', _found.dob, CardMarkKind.dob),
                 row('Phone (on copy)', best.phone, CardMarkKind.phone),
                 if (_shot != null) ...[const SizedBox(height: Gsp.sp2), _readPicture(c)],
                 const SizedBox(height: Gsp.sp1),
                 Text(
-                    'English text and barcode / QR are read. Urdu is not read (no reader for the Nastaliq on cards): '
-                    'type an Urdu name yourself.',
+                    'English text and barcode / QR are read. The Urdu name is read when the card is sharp and upright: '
+                    'always compare it with the card.',
                     style: GText.caption(c.textMuted)),
               ]),
             ),
@@ -733,6 +739,188 @@ class _CardLiveCameraDialogState extends State<_CardLiveCameraDialog> with Widge
             ),
           ],
         )),
+      ),
+    );
+  }
+
+  /// Phones: the whole screen (2026-12-22, user: "in the mobile the user
+  /// interface is bad"). Picture on top filling what is left, what was found
+  /// as a small grid, and the buttons always at the bottom within reach of the
+  /// thumb. No scrolling to reach a button, no reader's raw text.
+  Widget _phoneScreen(BuildContext context, GComfortColors c, CameraController? ctrl, Widget preview, String phoneNo,
+      bool hasSome) {
+    Widget found(String label, String value, CardMarkKind kind) => Container(
+          padding: const EdgeInsets.symmetric(horizontal: Gsp.sp2, vertical: 6),
+          decoration: BoxDecoration(
+            color: value.isEmpty ? c.surfaceSunken : _markColors[kind]!.withValues(alpha: 0.10),
+            borderRadius: BorderRadius.circular(Gr.r2),
+            border: Border.all(color: value.isEmpty ? c.border : _markColors[kind]!.withValues(alpha: 0.5)),
+          ),
+          child: Row(children: [
+            Icon(value.isEmpty ? Icons.radio_button_unchecked_rounded : GIcons.checkCircle,
+                size: 16, color: value.isEmpty ? c.textMuted : _markColors[kind]),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.caption(c.textSecondary)),
+                Text(value.isEmpty ? 'Not read yet' : value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: value.isEmpty ? GText.body2(c.textMuted) : GText.body2Bold(c.textPrimary)),
+              ]),
+            ),
+          ]),
+        );
+
+    final status = _error != null
+        ? ''
+        : !widget.auto
+            ? 'Fill the frame with the card, then press Take photo.'
+            : _tries == 0
+                ? 'Starting to read…'
+                : _found.cnic.isEmpty
+                    ? 'Reading… hold the card still and fill the frame.'
+                    : 'Card found. Reading the rest…';
+    final note = _lastNote ?? _codeNote;
+
+    Widget overlayButton({required IconData icon, required String label, VoidCallback? onTap}) => Material(
+          color: Colors.black.withValues(alpha: 0.55),
+          borderRadius: BorderRadius.circular(22),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(22),
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(icon, size: 18, color: Colors.white),
+                const SizedBox(width: 6),
+                Text(label, style: GText.caption(Colors.white).copyWith(fontWeight: FontWeight.w600)),
+              ]),
+            ),
+          ),
+        );
+
+    CameraDescription? other;
+    if (_cameras.length > 1 && _camera != null) {
+      other = _cameras[(_cameras.indexOf(_camera!) + 1) % _cameras.length];
+    }
+
+    return Dialog.fullscreen(
+      backgroundColor: c.surface,
+      child: SafeArea(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp4, 6, 4, 6),
+            child: Row(children: [
+              Expanded(
+                child: Text(widget.auto ? 'Scan the card' : 'Photo of the card',
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.body1Bold(c.textPrimary)),
+              ),
+              TextButton.icon(
+                onPressed: () => _finish(cancel: true),
+                icon: const Icon(GIcons.close, size: 18),
+                label: const Text('Close'),
+              ),
+            ]),
+          ),
+          Expanded(
+            child: ClipRect(
+              child: ColoredBox(
+                color: Colors.black,
+                child: Stack(fit: StackFit.expand, children: [
+                  preview,
+                  if (_error == null)
+                    PositionedDirectional(
+                      top: Gsp.sp2,
+                      start: Gsp.sp2,
+                      end: Gsp.sp2,
+                      child: Row(children: [
+                        overlayButton(
+                          icon: Icons.flip_rounded,
+                          label: _mirror ? 'Flipped' : 'Flip picture',
+                          onTap: _toggleMirror,
+                        ),
+                        const Spacer(),
+                        if (other != null)
+                          overlayButton(
+                            icon: Icons.cameraswitch_rounded,
+                            label: 'Other camera',
+                            onTap: _busy ? null : () => _open(other!),
+                          ),
+                      ]),
+                    ),
+                ]),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(Gsp.sp3, Gsp.sp2, Gsp.sp3, Gsp.sp3),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+              if (status.isNotEmpty)
+                Row(children: [
+                  Icon(_found.cnic.isEmpty ? Icons.document_scanner_rounded : GIcons.checkCircle,
+                      size: 16, color: _found.cnic.isEmpty ? c.brand : c.success),
+                  const SizedBox(width: 6),
+                  Expanded(child: Text(status, style: GText.caption(c.textSecondary))),
+                ]),
+              if (note != null) ...[
+                const SizedBox(height: 4),
+                Text(note, maxLines: 3, overflow: TextOverflow.ellipsis, style: GText.caption(_busy ? c.info : c.warning)),
+              ],
+              if (_found.cnicDoubt.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text('The number was also read as ${_found.cnicDoubt}. Compare it with the card.',
+                    style: GText.caption(c.warning)),
+              ],
+              const SizedBox(height: Gsp.sp2),
+              found('CNIC', _found.cnic, CardMarkKind.cnic),
+              const SizedBox(height: 6),
+              Row(children: [
+                Expanded(child: found('Name', _found.name, CardMarkKind.name)),
+                const SizedBox(width: 6),
+                Expanded(child: found('Father / husband', _found.fatherName, CardMarkKind.father)),
+              ]),
+              const SizedBox(height: 6),
+              Row(children: [
+                Expanded(child: found('Date of birth', _found.dob, CardMarkKind.dob)),
+                const SizedBox(width: 6),
+                Expanded(child: found('Phone on copy', phoneNo, CardMarkKind.phone)),
+              ]),
+              const SizedBox(height: 4),
+              Text(
+                  _found.nameUrdu.isNotEmpty
+                      ? 'Urdu name read: ${_found.nameUrdu}. Compare it with the card.'
+                      : 'The Urdu name is read when the card is sharp. If it is not, type it in the form.',
+                  style: GText.caption(_found.nameUrdu.isNotEmpty ? c.textPrimary : c.textMuted)),
+              const SizedBox(height: Gsp.sp2),
+              Row(children: [
+                if (!widget.auto) ...[
+                  Expanded(
+                    child: SizedBox(
+                      height: 50,
+                      child: FilledButton.icon(
+                        onPressed: (ctrl == null || _error != null || _busy) ? null : () => _readOnce(manual: true),
+                        icon: const Icon(Icons.photo_camera_rounded, size: 20),
+                        label: Text(_busy ? 'Reading…' : 'Take photo', maxLines: 1, overflow: TextOverflow.ellipsis),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: Gsp.sp2),
+                ],
+                Expanded(
+                  child: SizedBox(
+                    height: 50,
+                    child: (widget.auto ? FilledButton.icon : OutlinedButton.icon)(
+                      onPressed: hasSome ? () => _finish() : null,
+                      icon: const Icon(GIcons.checkCircle, size: 20),
+                      label: const Text('Use this', maxLines: 1, overflow: TextOverflow.ellipsis),
+                    ),
+                  ),
+                ),
+              ]),
+            ]),
+          ),
+        ]),
       ),
     );
   }

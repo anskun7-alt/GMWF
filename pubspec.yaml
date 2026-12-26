@@ -101,6 +101,7 @@ dependencies:
   camera_windows: ^0.3.0+1
   flutter_zxing: ^3.1.1
   google_mlkit_text_recognition: ^0.16.0
+  flutter_onnxruntime: ^1.10.0
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -157,4 +158,5 @@ flutter:
     - assets/animations/
     - assets/qr/
     - assets/fonts/
+    - assets/models/
     - assets/Banks Logos/

@@ -38,6 +38,7 @@ import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart
 
 import '../utils/cnic_parser_util.dart';
 import '../utils/quiet_log.dart';
+import 'urdu_line_reader.dart';
 
 class CardPhotoReadResult {
   const CardPhotoReadResult({required this.text, this.error = ''});
@@ -242,6 +243,8 @@ ${_scriptBody()}
   static Future<CardTextRead> readLines(String imagePath, {bool allPasses = false}) async {
     if (isPhone) return _readLinesPhone(imagePath);
     if (!isAvailable) return const CardTextRead(error: 'Reading a card photo works in the Windows app only.');
+    // Windows opens the file by its full path with backslashes only.
+    imagePath = File(imagePath).absolute.path.replaceAll('/', '\\');
     if (!File(imagePath).existsSync()) return const CardTextRead(error: 'The photo file was not found.');
     try {
       final out = await _WinOcrWorker.read(imagePath, allPasses);
@@ -387,7 +390,21 @@ ${_scriptBody()}
     const none = (codeFound: false, read: CnicParsedResult(cnic: '', name: ''));
     if (!canReadCode) return none;
     try {
-      final code = await Isolate.run(() => _readCodeInBackground(imagePath));
+      var code = await Isolate.run(() => _readCodeInBackground(imagePath));
+      if (!code.valid) {
+        // A small code in a phone photo (2026-12-22): cut to the card and
+        // enlarge, then try once more.
+        final copy = await Isolate.run(() => cleanCopySync(imagePath, colour: true, long: 2400));
+        if (copy != null) {
+          try {
+            code = await Isolate.run(() => _readCodeInBackground(copy));
+          } finally {
+            try {
+              File(copy).deleteSync();
+            } catch (_) {}
+          }
+        }
+      }
       if (!code.valid) return none;
       var parsed = CnicParserUtil.parsePdf417Barcode(code.text ?? '');
       if (!parsed.isSuccess && code.raw != null) {
@@ -488,7 +505,6 @@ ${_scriptBody()}
   }
 
   /// Black-and-white copy (local-average threshold), used for poor photos.
-  @visibleForTesting
   static img.Image blackAndWhite(img.Image pic) {
     final g = img.normalize(img.grayscale(img.Image.from(pic)), min: 0, max: 255);
     final w = g.width, h = g.height;
@@ -542,14 +558,19 @@ ${_scriptBody()}
     if (mirror || boxAspect != null) prepared = await prepareStill(path, boxAspect: boxAspect, mirror: mirror);
     final p = prepared ?? path;
     var read = await readLines(p, allPasses: !quick);
-    if (!quick && !_hasCnic(read.text)) {
+    read = await _withUrdu(p, read);
+    // Not everything found (2026-12-22: small card in a phone photo, the
+    // father's name and the rest were lost): read cleaned copies too.
+    // Also when everything English was found but the picture had to be
+    // turned for it (then there are no places to find the Urdu name by).
+    if (!quick && (_score(read.text) < 5 || (UrduLineReader.isAvailable && !_hasUrduName(read.text)))) {
       // Photocopies / soft photos (user's example 2026-12-10: a copy lying
       // sideways on a desk): cut to the paper, enlarge, black and white, and
       // read that copy turned each way, with Windows and with Tesseract.
       final better = await _readCleanCopies(p);
       if (better != null) {
         final joined = joinReads([read.text, better.text]);
-        if (_score(joined) > _score(read.text)) {
+        if (_score(joined) > _score(read.text) || (_hasUrduName(joined) && !_hasUrduName(read.text))) {
           read = CardTextRead(
               lines: [for (final l in const LineSplitter().convert(joined)) CardTextLine(l)], upright: false);
         }
@@ -566,41 +587,71 @@ ${_scriptBody()}
     return (res: res, blurry: blurry, sharpness: sharp, preparedPath: prepared, read: read);
   }
 
+  static bool _hasUrduName(String text) {
+    if (text.isEmpty) return false;
+    final r = CnicParserUtil.parseCardFrontText(text);
+    return r.nameUrdu.isNotEmpty || CnicParserUtil.hasUrdu(r.name);
+  }
+
   static bool _hasCnic(String text) => text.isNotEmpty && CnicParserUtil.parseCardFrontText(text).cnic.isNotEmpty;
 
   /// Reads cleaned copies of [path] (see [cleanCopySync]) turned 0 / 270 /
-  /// 90 (a portrait picture tries the turned ones first) with the Windows
-  /// reader and Tesseract; the read with most card details, or null. Boxes
-  /// are dropped: they belong to the cleaned copy, not the photo.
+  /// 90 (a portrait picture tries the turned ones first). For each turn:
+  ///   1. the colour copy (cut to the card, enlarged) with this device's own
+  ///      reader (Windows, or ML Kit on a phone): fast, and the best read of
+  ///      a real card photographed small;
+  ///   2. only when that gave no CNIC: the black-and-white copy with the
+  ///      Windows reader and Tesseract (photocopies), then a larger one.
+  /// Stops at the first turn that gives the CNIC. Returns the joined read
+  /// (boxes dropped: they belong to the copies, not the photo), or null.
   static Future<CardTextRead?> _readCleanCopies(String path) async {
     if (kIsWeb) return null;
-    final reads = <({String text, int score})>[];
-    var bestScore = 0;
+    final texts = <String>[];
     final made = <String>[];
+    int total() => _score(joinReads(texts));
+    Future<void> add(String? copy, {bool own = true, bool tess = false}) async {
+      if (copy == null) return;
+      made.add(copy);
+      if (own && (isAvailable || isPhone)) {
+        final t = (await _withUrdu(copy, await readLines(copy))).text;
+        if (_score(t) > 0) texts.add(t);
+      }
+      if (tess && TesseractReader.isInstalled) {
+        final plain = await TesseractReader.read(copy);
+        var t = plain.ok ? plain.text : '';
+        // The card's number found on this copy and no Urdu name yet: read
+        // the copy once more for the place of each line, and the Urdu names
+        // from there (a photocopy the Windows reader cannot read at all).
+        if (_hasCnic(t) && !_hasUrduName(joinReads([...texts, t]))) {
+          final placed = await _withUrdu(copy, await TesseractReader.readLines(copy),
+              known: CnicParserUtil.parseCardFrontText(joinReads([...texts, t])));
+          final urdu = placed.lines.map((l) => l.text).where((l) =>
+              l.startsWith(CnicParserUtil.urduNameLabel) || l.startsWith(CnicParserUtil.urduFatherLabel));
+          if (urdu.isNotEmpty) t = [t, ...urdu].join('\n');
+        }
+        if (_score(t) > 0) texts.add(t);
+      }
+    }
+
     try {
       final portrait = await Isolate.run(() {
         final pic = img.decodeImage(File(path).readAsBytesSync());
         return pic != null && img.bakeOrientation(pic).height > pic.width * 1.1;
       });
       for (final turn in portrait ? const [270, 90, 0] : const [0, 270, 90]) {
-        final copy = await Isolate.run(() => cleanCopySync(path, turn: turn));
-        if (copy == null) continue;
-        made.add(copy);
-        final texts = <String>[];
-        if (isAvailable) texts.add((await readLines(copy)).text);
-        if (TesseractReader.isInstalled) {
-          final t = await TesseractReader.read(copy);
-          if (t.ok) texts.add(t.text);
+        await add(await Isolate.run(() => cleanCopySync(path, turn: turn, colour: true, long: 2000)));
+        if (total() >= 5) break;
+        if (!_hasCnic(joinReads(texts))) {
+          await add(await Isolate.run(() => cleanCopySync(path, turn: turn)), tess: true);
+          if (_hasCnic(joinReads(texts)) && total() < 5 && TesseractReader.isInstalled) {
+            await add(await Isolate.run(() => cleanCopySync(path, turn: turn, long: 3000)), own: false, tess: true);
+          }
         }
-        for (final t in texts) {
-          final sc = _score(t);
-          if (sc > 0) reads.add((text: t, score: sc));
-          bestScore = math.max(bestScore, _score(joinReads([for (final r in reads) r.text])));
-        }
-        if (bestScore >= 5) break; // CNIC + name + one more: good enough
+        if (_hasCnic(joinReads(texts))) break; // this is the way up: no other turn
       }
-    } catch (_) {
+    } catch (e, st) {
       // Keep what the normal read gave.
+      logQuiet(e, st, 'card_photo_reader#clean_copies');
     } finally {
       for (final m in made) {
         try {
@@ -608,8 +659,8 @@ ${_scriptBody()}
         } catch (_) {}
       }
     }
-    if (reads.isEmpty) return null;
-    final joined = joinReads([for (final r in reads) r.text]);
+    if (texts.isEmpty) return null;
+    final joined = joinReads(texts);
     return CardTextRead(lines: [for (final l in const LineSplitter().convert(joined)) CardTextLine(l)], upright: false);
   }
 
@@ -617,7 +668,6 @@ ${_scriptBody()}
   /// found (the read with most details first, the others fill what it
   /// lacks) as plain labelled lines, then the best read's own text (for a
   /// phone number written on the copy).
-  @visibleForTesting
   static String joinReads(List<String> texts) {
     final sorted = [...texts]..sort((a, b) => _score(b).compareTo(_score(a)));
     CnicParsedResult? acc;
@@ -626,36 +676,100 @@ ${_scriptBody()}
       acc = acc == null ? r : mergeReads(acc, r);
     }
     if (acc == null) return '';
+    // The name: the one most reads agree on; a line of many very short
+    // "words" is noise from a poor copy ("EEE NER EE CE AN ENE").
+    final parsedAll = [for (final t in sorted) CnicParserUtil.parseCardFrontText(t)];
+    final name = bestName([for (final r in parsedAll) r.name]);
+    final father = bestName([for (final r in parsedAll) r.fatherName]);
+    acc = CnicParsedResult(
+      cnic: acc.cnic,
+      name: name,
+      nameUrdu: acc.nameUrdu,
+      fatherName: father,
+      fatherNameUrdu: acc.fatherNameUrdu,
+      dob: acc.dob,
+      cnicDoubt: acc.cnicDoubt,
+    );
+    // Reads that disagree on the number: say so (a wrong digit cannot be
+    // told from a right one, the person at the desk must compare).
+    final mainCnic = acc.cnic;
+    final cnics = <String>{
+      for (final t in sorted) CnicParserUtil.parseCardFrontText(t).cnic,
+      ...acc.cnicDoubt.split(', '),
+    }..removeWhere((x) => x.isEmpty || x == mainCnic);
     return [
+      if (cnics.isNotEmpty) '${CnicParserUtil.cnicDoubtLabel} ${cnics.join(', ')}',
       if (acc.name.isNotEmpty) ...['Name', acc.name],
-      if (acc.fatherName.isNotEmpty) ...['Father Name', acc.fatherName],
+      if (acc.nameUrdu.isNotEmpty) '${CnicParserUtil.urduNameLabel} ${acc.nameUrdu}',
+      if (acc.fatherName.isNotEmpty && !CnicParserUtil.hasUrdu(acc.fatherName)) ...['Father Name', acc.fatherName],
+      if (acc.fatherNameUrdu.isNotEmpty)
+        '${CnicParserUtil.urduFatherLabel} ${acc.fatherNameUrdu}'
+      else if (CnicParserUtil.hasUrdu(acc.fatherName))
+        '${CnicParserUtil.urduFatherLabel} ${acc.fatherName}',
       if (acc.cnic.isNotEmpty) ...['Identity Number', acc.cnic],
       if (acc.dob.isNotEmpty) ...['Date of Birth', acc.dob],
       if (sorted.isNotEmpty) sorted.first,
     ].join('\n');
   }
 
+  /// The most believable of several reads of one name: more reads agreeing
+  /// wins; words of one or two letters and long runs of words count against.
+  /// The first read wins a tie. Empty when none.
+  @visibleForTesting
+  static String bestName(List<String> names) {
+    final seen = <String, int>{};
+    for (final n in names) {
+      final k = n.trim();
+      if (k.isNotEmpty) seen[k] = (seen[k] ?? 0) + 1;
+    }
+    var best = '';
+    var bestScore = -1 << 30;
+    for (final e in seen.entries) {
+      final words = e.key.split(RegExp(r'\s+'));
+      final short = words.where((w) => w.length <= 2).length;
+      // Two to four proper words read like a name; one word with hardly a
+      // vowel ("NARMSS") reads like noise from a poor copy.
+      final proper = words.length >= 2 && words.length <= 4 && short == 0;
+      final vowels = RegExp('[AEIOU]', caseSensitive: false).allMatches(e.key).length;
+      final odd = vowels * 4 < e.key.replaceAll(' ', '').length;
+      final score = e.value * 10 - short * 4 - (words.length > 4 ? (words.length - 4) * 3 : 0) + (proper ? 6 : 0) - (odd ? 6 : 0);
+      if (score > bestScore) {
+        bestScore = score;
+        best = e.key;
+      }
+    }
+    return best;
+  }
+
   /// A copy made for reading a poor photo: turned by [turn] degrees, cut to
   /// the light paper when it lies on a darker background, enlarged so the
   /// card is about 1800 px wide, and black and white. Null if unreadable.
   @visibleForTesting
-  static String? cleanCopySync(String path, {int turn = 0}) {
-    var pic = img.decodeImage(File(path).readAsBytesSync());
-    if (pic == null) return null;
-    pic = img.bakeOrientation(pic);
+  static String? cleanCopySync(String path, {int turn = 0, bool colour = false, int long = 1800}) {
+    final first = img.decodeImage(File(path).readAsBytesSync());
+    if (first == null) return null;
+    final pic = cleanCopyImage(img.bakeOrientation(first), turn: turn, colour: colour, long: long);
+    final out = '${path}_clean$turn${colour ? 'c' : 'b'}$long.png';
+    File(out).writeAsBytesSync(img.encodePng(pic));
+    return out;
+  }
+
+  /// The cleaned copy of an upright picture, in memory (the web has no
+  /// files): turned, cut to the paper, enlarged to [long], and black and
+  /// white unless [colour].
+  static img.Image cleanCopyImage(img.Image pic, {int turn = 0, bool colour = false, int long = 1800}) {
     if (turn % 360 != 0) pic = img.copyRotate(pic, angle: turn);
     final cut = paperRect(pic);
     if (cut != null) pic = img.copyCrop(pic, x: cut.x, y: cut.y, width: cut.w, height: cut.h);
-    final long = math.max(pic.width, pic.height);
-    if (long < 1800) {
-      final k = 1800 / long;
+    final side = math.max(pic.width, pic.height);
+    if (side < long) {
+      final k = long / side;
       pic = img.copyResize(pic,
           width: (pic.width * k).round(), height: (pic.height * k).round(), interpolation: img.Interpolation.cubic);
     }
-    pic = blackAndWhite(pic);
-    final out = '${path}_clean$turn.png';
-    File(out).writeAsBytesSync(img.encodePng(pic));
-    return out;
+    // Colour copy: only cut and enlarged. A plastic card in a phone photo
+    // reads best this way (black and white loses the thin letters).
+    return colour ? pic : blackAndWhite(pic);
   }
 
   /// Where the light paper is, when it lies on a darker background: rows and
@@ -736,11 +850,17 @@ ${_scriptBody()}
       name: pick(a.name, b.name),
       nameUrdu: pick(a.nameUrdu, b.nameUrdu),
       fatherName: pick(a.fatherName, b.fatherName),
+      fatherNameUrdu: pick(a.fatherNameUrdu, b.fatherNameUrdu),
       dob: pick(a.dob, b.dob),
       rawText: [a.rawText, b.rawText].where((t) => t.isNotEmpty).join('\n---\n'),
       isSuccess: cnic.isNotEmpty,
       phone: phoneFromA ? a.phone : b.phone,
       phoneProblem: phoneFromA ? a.phoneProblem : b.phoneProblem,
+      cnicDoubt: {
+        ...a.cnicDoubt.split(', '),
+        ...b.cnicDoubt.split(', '),
+        if (a.cnic.isNotEmpty && b.cnic.isNotEmpty && a.cnic != b.cnic) b.cnic,
+      }.where((x) => x.isNotEmpty && x != cnic).join(', '),
     );
   }
 
@@ -748,6 +868,146 @@ ${_scriptBody()}
   static bool isComplete(CnicParsedResult r) => r.cnic.isNotEmpty && r.name.isNotEmpty;
 
   // ── What was read where ──
+
+  /// Where the Urdu name and the Urdu father's name are printed on the
+  /// picture of [read]: under each English name, right-aligned, down to the
+  /// next label, and never as far right as the photograph. Null = not found.
+  static ({Rect? name, Rect? father}) urduRegions(CardTextRead read, CnicParsedResult parsed) {
+    if (!read.hasBoxes) return (name: null, father: null);
+    String letters(String s) => s.toUpperCase().replaceAll(RegExp(r'[^A-Z]'), '');
+    final placed = [
+      for (final l in read.lines)
+        if (l.rect != null) l,
+    ];
+    // The line a name is printed on: the whole name, else (a poor copy read
+    // in pieces) the line holding most of its words. [not]: a line already
+    // taken (father and child often share a word).
+    Rect? lineOf(String english, {Rect? not, double below = 0}) {
+      final want = letters(english);
+      if (want.isEmpty || CnicParserUtil.hasUrdu(english)) return null;
+      bool ok(CardTextLine l) => l.rect != not && l.rect!.top >= below;
+      for (final l in placed) {
+        if (ok(l) && letters(l.text).contains(want)) return l.rect;
+      }
+      final words = english.toUpperCase().split(RegExp(r'[^A-Z]+')).where((w) => w.length >= 4).toList();
+      Rect? best;
+      var bestN = 0;
+      for (final l in placed) {
+        if (!ok(l)) continue;
+        final t = letters(l.text);
+        final n = words.where(t.contains).length;
+        if (n > bestN) {
+          bestN = n;
+          best = l.rect;
+        }
+      }
+      return best;
+    }
+
+    // Labels printed on the card: only these end a band (a poor copy gives
+    // junk lines everywhere, and the Urdu itself is often read as junk).
+    final label = RegExp(r'father|husband|gender|country|identity|date of', caseSensitive: false);
+    // By the card's own layout (measured on the 2020 smart card, in heights
+    // of the English name line): the Urdu line sits 0.3 to 2.5 heights under
+    // the English one and ends 13.2 heights right of where it starts.
+    Rect? band(Rect eng, double from, double to) {
+      final h = eng.height;
+      final top = eng.bottom + h * from;
+      var bottom = eng.bottom + h * to;
+      for (final l in placed) {
+        final t = l.rect!.top;
+        if (t > top + h * 0.8 && t < bottom && label.hasMatch(l.text)) bottom = t - h * 0.05;
+      }
+      bottom = math.min(bottom, read.height.toDouble());
+      final right = math.min(read.width.toDouble(), eng.left + h * 13.2);
+      if (bottom - top < h * 0.8 || right - eng.left < h * 3) return null;
+      return Rect.fromLTRB(eng.left, top, right, bottom);
+    }
+
+    final nameLine = lineOf(parsed.name);
+    final fatherLine = lineOf(parsed.fatherName, not: nameLine, below: nameLine?.bottom ?? 0);
+    return (
+      name: nameLine == null ? null : band(nameLine, 0.3, 2.5),
+      // The father's English line not found (misread on a copy): it is
+      // printed 4 heights under the name line, its Urdu under that.
+      father: fatherLine != null
+          ? band(fatherLine, 0.3, 2.5)
+          : nameLine == null
+              ? null
+              : band(nameLine, 4.3, 6.5),
+    );
+  }
+
+  /// The Urdu lines of [regions] cut from [pic] and made ready for the Urdu
+  /// reader (null where no writing was found). Runs off the screen thread.
+  static ({List<Float32List> name, List<Float32List> father}) urduTensorsSync(
+      img.Image pic, ({Rect? name, Rect? father}) regions) {
+    // Several cuts of one line (2026-12-23, poor cards): the writing trimmed
+    // tight, the same in black and white, and the whole strip. The reader
+    // reads each and the answer most cuts agree on is kept.
+    List<Float32List> one(Rect? r) {
+      if (r == null) return const [];
+      final x = r.left.round().clamp(0, pic.width - 1), y = r.top.round().clamp(0, pic.height - 1);
+      final w = math.min(pic.width - x, r.width.round()), h = math.min(pic.height - y, r.height.round());
+      if (w < 16 || h < 10) return const [];
+      final strip = img.copyCrop(pic, x: x, y: y, width: w, height: h);
+      final tight = UrduLineReader.tighten(strip);
+      if (tight == null) return const [];
+      final bw = UrduLineReader.tighten(blackAndWhite(strip));
+      // The strip from where the writing starts (Urdu is on the right).
+      final from = (strip.width - tight.width * 1.6).round().clamp(0, strip.width - 1);
+      final wide = img.copyCrop(strip, x: from, y: 0, width: strip.width - from, height: strip.height);
+      return [
+        UrduLineReader.tensorOf(tight),
+        if (bw != null) UrduLineReader.tensorOf(bw),
+        UrduLineReader.tensorOf(wide),
+      ];
+    }
+
+    return (name: one(regions.name), father: one(regions.father));
+  }
+
+  /// [read] with the Urdu name / father's name read from the same picture
+  /// added as labelled lines (see [CnicParserUtil.urduNameLabel]). The read
+  /// is returned as it is when the picture has no boxes, no English name to
+  /// find the place by, or no Urdu reader.
+  static Future<CardTextRead> _withUrdu(String path, CardTextRead read, {CnicParsedResult? known}) async {
+    if (kIsWeb || !read.hasBoxes || !UrduLineReader.isAvailable) return read;
+    try {
+      // [known]: the names another read of the same copy already gave (this
+      // read only has to say where they are printed).
+      var parsed = CnicParserUtil.parseCardFrontText(read.text);
+      if (known != null) parsed = mergeReads(known, parsed);
+      if (parsed.nameUrdu.isNotEmpty && parsed.fatherNameUrdu.isNotEmpty) return read;
+      final regions = urduRegions(read, parsed);
+      if (regions.name == null && regions.father == null) return read;
+      final tensors = await Isolate.run(() {
+        final pic = img.decodeImage(File(path).readAsBytesSync());
+        if (pic == null) return (name: const <Float32List>[], father: const <Float32List>[]);
+        final up = img.bakeOrientation(pic);
+        // The boxes belong to a picture of the read's size.
+        if (up.width != read.width || up.height != read.height) {
+          return (name: const <Float32List>[], father: const <Float32List>[]);
+        }
+        return urduTensorsSync(up, regions);
+      });
+      final extra = <CardTextLine>[];
+      if (tensors.name.isNotEmpty && parsed.nameUrdu.isEmpty) {
+        final t = await UrduLineReader.readName(tensors.name, english: parsed.name);
+        if (t.isNotEmpty) extra.add(CardTextLine('${CnicParserUtil.urduNameLabel} $t', rect: regions.name));
+      }
+      if (tensors.father.isNotEmpty && parsed.fatherNameUrdu.isEmpty) {
+        final t = await UrduLineReader.readName(tensors.father, english: parsed.fatherName);
+        if (t.isNotEmpty) extra.add(CardTextLine('${CnicParserUtil.urduFatherLabel} $t', rect: regions.father));
+      }
+      if (extra.isEmpty) return read;
+      return CardTextRead(
+          lines: [...read.lines, ...extra], width: read.width, height: read.height, upright: read.upright);
+    } catch (e, st) {
+      logQuiet(e, st, 'card_photo_reader#urdu');
+      return read;
+    }
+  }
 
   /// Boxes around the fields of [parsed] on the picture of [read] (only when
   /// the picture was read upright). Also marks where the Urdu name / father
@@ -949,6 +1209,70 @@ class TesseractReader {
   static String languages(String exePath) {
     final data = '${File(exePath).parent.path}\\tessdata';
     return File('$data\\urd.traineddata').existsSync() ? 'eng+urd' : 'eng';
+  }
+
+  /// Like [read], with the place of every line (Tesseract's word table).
+  static Future<CardTextRead> readLines(String imagePath) async {
+    final e = exe;
+    if (e == null) return const CardTextRead(error: 'Tesseract is not on this PC.');
+    try {
+      final res = await Process.run(
+        e,
+        [imagePath, 'stdout', '-l', 'eng', '--psm', '11', '--tessdata-dir', '${File(e).parent.path}\\tessdata', 'tsv'],
+        stdoutEncoding: utf8,
+        stderrEncoding: utf8,
+      ).timeout(const Duration(seconds: 30));
+      return linesOfTsv(res.stdout.toString());
+    } catch (err) {
+      return CardTextRead(error: 'Tesseract could not read the photo ($err).');
+    }
+  }
+
+  /// Tesseract's word table as lines with places. Words on one row are one
+  /// line (sparse reading gives each group of words on its own).
+  @visibleForTesting
+  static CardTextRead linesOfTsv(String tsv) {
+    var width = 0, height = 0;
+    final words = <({String text, Rect rect})>[];
+    for (final row in const LineSplitter().convert(tsv).skip(1)) {
+      final c = row.split('\t');
+      if (c.length < 12) continue;
+      final l = double.tryParse(c[6]), t = double.tryParse(c[7]), w = double.tryParse(c[8]), h = double.tryParse(c[9]);
+      if (l == null || t == null || w == null || h == null) continue;
+      if (c[0] == '1') {
+        width = w.round();
+        height = h.round();
+        continue;
+      }
+      final text = c.sublist(11).join(' ').trim();
+      if (c[0] != '5' || text.isEmpty || (double.tryParse(c[10]) ?? 0) < 20) continue;
+      words.add((text: text, rect: Rect.fromLTWH(l, t, w, h)));
+    }
+    words.sort((a, b) => a.rect.center.dy.compareTo(b.rect.center.dy));
+    final rows = <List<({String text, Rect rect})>>[];
+    for (final w in words) {
+      final row = rows.where((r) {
+        final box = r.map((e) => e.rect).reduce((a, b) => a.expandToInclude(b));
+        final h = math.min(box.height, w.rect.height);
+        return (box.center.dy - w.rect.center.dy).abs() < h * 0.5 &&
+            w.rect.left - box.right < h * 2.2 &&
+            box.left - w.rect.right < h * 2.2;
+      }).firstOrNull;
+      if (row == null) {
+        rows.add([w]);
+      } else {
+        row.add(w);
+      }
+    }
+    final lines = <CardTextLine>[];
+    for (final r in rows) {
+      r.sort((a, b) => a.rect.left.compareTo(b.rect.left));
+      lines.add(CardTextLine(r.map((e) => e.text).join(' '),
+          rect: r.map((e) => e.rect).reduce((a, b) => a.expandToInclude(b)), words: r));
+    }
+    lines.sort((a, b) => a.rect!.top.compareTo(b.rect!.top));
+    if (lines.isEmpty) return const CardTextRead(error: CardPhotoReader.noTextMessage);
+    return CardTextRead(lines: lines, width: width, height: height);
   }
 
   static Future<CardPhotoReadResult> read(String imagePath) async {

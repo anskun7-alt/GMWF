@@ -33,6 +33,8 @@ import '../../utils/formatters.dart';
 import '../../services/ramadan_welfare_service.dart';
 import '../../services/ramadan_year.dart';
 import '../../services/card_photo_reader.dart';
+import '../../services/card_bytes_reader.dart';
+import '../../services/card_bytes_engine.dart';
 import 'card_live_camera.dart';
 import 'package:gmwf/widgets/gmwf_dialog.dart' show confirmGmwf;
 import 'package:gmwf/widgets/photo_viewer.dart' show GmwfPhotoViewer;
@@ -65,6 +67,10 @@ class _RamadanWelfareScreenState extends State<RamadanWelfareScreen> {
   String _selectedCampaign = 'rations'; // 'rations', 'libaas'
   final _cnicCtrl = TextEditingController();
   final _nameCtrl = TextEditingController();
+
+  /// The name in Urdu. A person has an English name, an Urdu name, or both
+  /// (user, 2026-12-22): at least one of the two is needed.
+  final _nameUrduCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
   final _notesCtrl = TextEditingController();
   final _fatherCtrl = TextEditingController();
@@ -160,6 +166,7 @@ class _RamadanWelfareScreenState extends State<RamadanWelfareScreen> {
     _phoneCtrl.removeListener(_onFieldChanged);
     _cnicCtrl.dispose();
     _nameCtrl.dispose();
+    _nameUrduCtrl.dispose();
     _phoneCtrl.dispose();
     _notesCtrl.dispose();
     _fatherCtrl.dispose();
@@ -237,15 +244,18 @@ class _RamadanWelfareScreenState extends State<RamadanWelfareScreen> {
   void _applyRead(CnicParsedResult r) {
     if (!mounted) return;
     final cnic = CnicParserUtil.normalizeCnic(CnicParserUtil.toAsciiDigits(r.cnic));
+    // English and Urdu each go to their own box; a card that gave only an
+    // Urdu name fills only the Urdu box.
     var name = r.name.trim();
     var urdu = r.nameUrdu.trim();
-    if (name.isEmpty && urdu.isNotEmpty) {
-      name = urdu;
-      urdu = '';
+    if (CnicParserUtil.hasUrdu(name)) {
+      if (urdu.isEmpty) urdu = name;
+      name = '';
     }
     setState(() {
       _cnicCtrl.text = cnic.length == 13 ? CnicParserUtil.formatCnic(cnic) : r.cnic;
-      _nameCtrl.text = CnicParserUtil.hasUrdu(name) ? name : name.toUpperCase();
+      _nameCtrl.text = name.toUpperCase();
+      _nameUrduCtrl.text = urdu;
       _fatherCtrl.text = r.fatherName.trim();
       _dobCtrl.text = RegExp(r'^\d{2}-\d{2}-\d{4}$').hasMatch(r.dob.trim()) ? r.dob.trim() : '';
       // A number written on the copy (sometimes by hand) is filled in but
@@ -268,14 +278,25 @@ class _RamadanWelfareScreenState extends State<RamadanWelfareScreen> {
         MobileProblem.several =>
           'More than one number is written on the copy. Ask the person which one is theirs and type it.',
       };
+      // Two reads of this card gave different numbers: one digit is wrong
+      // somewhere, and only a person looking at the card can tell which.
+      if (r.cnicDoubt.isNotEmpty) {
+        final more = _readWarning.isEmpty ? '' : '\n$_readWarning';
+        _readWarning = 'The CNIC was hard to read: it was also read as ${r.cnicDoubt}. '
+            "Compare the number, the name and the father's name with the card before Enter.$more";
+      }
+      // The Urdu name is the app's own reading of the card's script: right
+      // most of the time, never certain.
+      if (urdu.isNotEmpty) {
+        final more = _readWarning.isEmpty ? '' : '\n$_readWarning';
+        _readWarning = 'The Urdu name was read from the card by the app. Compare it with the card.$more';
+      }
       _notesCtrl.clear();
-      _cardCnic = _cnicCtrl.text;
-      _cardNameUrdu = urdu;
       _fromCard = true;
     });
     _onFieldChanged();
     if (_duplicateData != null) return; // banner says it; the next card can come
-    if (_nameCtrl.text.isEmpty) {
+    if (_nameCtrl.text.isEmpty && _nameUrduCtrl.text.isEmpty) {
       _nameFocus.requestFocus();
     } else {
       _phoneFocus.requestFocus();
@@ -289,12 +310,10 @@ class _RamadanWelfareScreenState extends State<RamadanWelfareScreen> {
   /// Empties the form (Esc): skip this card and go on with the next one.
   void _clearEntry() {
     setState(() {
-      for (final c in [_cnicCtrl, _nameCtrl, _phoneCtrl, _notesCtrl, _fatherCtrl, _dobCtrl]) {
+      for (final c in [_cnicCtrl, _nameCtrl, _nameUrduCtrl, _phoneCtrl, _notesCtrl, _fatherCtrl, _dobCtrl]) {
         c.clear();
       }
       _duplicateData = null;
-      _cardCnic = '';
-      _cardNameUrdu = '';
       _fromCard = false;
       _phoneFromCopy = false;
       _readWarning = '';
@@ -307,18 +326,19 @@ class _RamadanWelfareScreenState extends State<RamadanWelfareScreen> {
   bool get _cameraPaused =>
       CnicParserUtil.normalizeCnic(_cnicCtrl.text).length == 13 && _duplicateData == null && !_isSaving;
 
-  // The Urdu name read from a card (the form shows one name); saved with the
-  // next entry while the CNIC is still the one read.
-  String _cardCnic = '';
-  String _cardNameUrdu = '';
-
-  bool _cardCnicMatches(String cnic) =>
-      _cardCnic.isNotEmpty && CnicParserUtil.normalizeCnic(_cardCnic) == CnicParserUtil.normalizeCnic(cnic);
-
   Future<void> _submitRegistration() async {
     if (_isSaving) return;
     final cnic = _cnicCtrl.text.trim();
-    final name = _nameCtrl.text.trim();
+    // English box and Urdu box; Urdu typed into the English box counts as Urdu.
+    var english = _nameCtrl.text.trim();
+    var urduName = _nameUrduCtrl.text.trim();
+    if (CnicParserUtil.hasUrdu(english)) {
+      if (urduName.isEmpty) urduName = english;
+      english = '';
+    }
+    // Stored as before: `name` is the English name, or the Urdu one when there
+    // is no English; `nameUrdu` only when the person has both.
+    final name = english.isNotEmpty ? english : urduName;
     final phone = _phoneCtrl.text.trim();
     final father = _fatherCtrl.text.trim();
     final dob = _dobCtrl.text.trim();
@@ -329,7 +349,7 @@ class _RamadanWelfareScreenState extends State<RamadanWelfareScreen> {
       return;
     }
     if (name.isEmpty) {
-      _showError('Please enter the beneficiary full name.');
+      _showError('Type the name in English or in Urdu. At least one is needed.');
       _nameFocus.requestFocus();
       return;
     }
@@ -374,20 +394,18 @@ class _RamadanWelfareScreenState extends State<RamadanWelfareScreen> {
         // Father / birth date are form fields now (seen and corrected there);
         // the Urdu name read from a card only while the CNIC is the read one.
         fatherName: father,
-        nameUrdu: _cardCnicMatches(cnic) ? _cardNameUrdu : '',
+        nameUrdu: english.isNotEmpty ? urduName : '',
         dateOfBirth: dob,
       );
 
       if (mounted) {
         setState(() {
           _isSaving = false;
-          for (final c in [_cnicCtrl, _nameCtrl, _phoneCtrl, _notesCtrl, _fatherCtrl, _dobCtrl]) {
+          for (final c in [_cnicCtrl, _nameCtrl, _nameUrduCtrl, _phoneCtrl, _notesCtrl, _fatherCtrl, _dobCtrl]) {
             c.clear();
           }
           _duplicateData = null;
-          _cardCnic = '';
-          _cardNameUrdu = '';
-          _fromCard = false;
+                  _fromCard = false;
           _phoneFromCopy = false;
           _readWarning = '';
           _savedHere++;
@@ -786,8 +804,8 @@ class _RamadanWelfareScreenState extends State<RamadanWelfareScreen> {
                         const SizedBox(width: Gsp.sp2),
                         Expanded(
                           child: Text(
-                            _nameCtrl.text.isEmpty
-                                ? 'Read from the card. The name is not readable (Urdu only, or written over): type it, then the phone, then Enter.'
+                            _nameCtrl.text.isEmpty && _nameUrduCtrl.text.isEmpty
+                                ? 'Read from the card. The name could not be read (Urdu only, or written over): type it in English or Urdu, then the phone, then Enter.'
                                 : _phoneFromCopy
                                     ? 'Read from the card and the copy. Confirm the phone with the person, then Enter.'
                                     : 'Read from the card. Compare with the card, type the phone, then Enter.',
@@ -838,10 +856,27 @@ class _RamadanWelfareScreenState extends State<RamadanWelfareScreen> {
                       focusNode: _nameFocus,
                       style: GText.body1(c.textPrimary),
                       upperCase: true,
-                      label: 'Full Name (Name on Card) *',
-                      hint: 'e.g. MUHAMMAD ZEESHAN / محمد ذیشان',
+                      label: 'Name in English',
+                      hint: 'e.g. MUHAMMAD ZEESHAN',
                       icon: GIcons.profile,
                       onSubmitted: () => _phoneFocus.requestFocus(),
+                    ),
+                    const SizedBox(height: Gsp.sp2),
+                    _AutoDirField(
+                      controller: _nameUrduCtrl,
+                      style: GText.body1(c.textPrimary),
+                      label: 'Name in Urdu  ·  اردو نام',
+                      hint: 'محمد ذیشان',
+                      icon: GIcons.profile,
+                      onSubmitted: () => _phoneFocus.requestFocus(),
+                    ),
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(start: Gsp.sp1, top: 4),
+                      child: Text(
+                        'Fill the name the card shows: English, Urdu, or both. At least one is needed. '
+                        'The app tries to read the Urdu name from a card photo: always compare it with the card.',
+                        style: GText.caption(c.textMuted),
+                      ),
                     ),
                     const SizedBox(height: Gsp.sp3),
 
@@ -1470,6 +1505,47 @@ class _CnicScanDialogState extends State<_CnicScanDialog> {
   // ── Photo of the card FRONT, read by Windows (English only) ──
   bool _reading = false;
 
+  // Web: the browser's readers (null in the apps) and what they are doing.
+  final CardBytesEngine? _webEngine = kIsWeb ? browserCardEngine() : null;
+  String _webStep = '';
+
+  /// Web: a photo from the phone's camera or a chosen file, read in the
+  /// browser (text, Urdu name, or the code on the back).
+  Future<void> _webPhoto(ImageSource source) async {
+    final engine = _webEngine;
+    if (engine == null) return;
+    _settle?.cancel();
+    try {
+      final x = await ImagePicker().pickImage(source: source, maxWidth: 2600, maxHeight: 2600, imageQuality: 95);
+      if (x == null || !mounted) return;
+      setState(() {
+        _reading = true;
+        _problem = null;
+        _webStep = 'Opening the photo…';
+      });
+      final r = await CardBytesReader.read(await x.readAsBytes(), engine, onStep: (s) {
+        if (mounted) setState(() => _webStep = s);
+      });
+      if (!mounted || _done) return;
+      if (r.error.isNotEmpty) {
+        setState(() {
+          _reading = false;
+          _problem = r.error;
+        });
+        return;
+      }
+      _done = true;
+      Navigator.pop(context, r.read);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _reading = false;
+          _problem = 'The photo could not be opened ($e).';
+        });
+      }
+    }
+  }
+
   Future<void> _readPhoto(String path) async {
     _settle?.cancel();
     setState(() {
@@ -1607,7 +1683,7 @@ class _CnicScanDialogState extends State<_CnicScanDialog> {
           _scanNote(c, 'The code gives the CNIC number. The name usually has to be typed.'),
           const SizedBox(height: 4),
           _scanNote(c, 'Pasting the FRONT text (for example from Google Lens) also fills the name, father / husband name and date of birth.'),
-          if (CardPhotoReader.isPhone || CardPhotoReader.isAvailable) ...[
+          if (CardPhotoReader.isPhone || CardPhotoReader.isAvailable || _webEngine != null) ...[
             const SizedBox(height: Gsp.sp3),
             Row(children: [
               Expanded(child: Divider(color: c.border)),
@@ -1643,9 +1719,29 @@ class _CnicScanDialogState extends State<_CnicScanDialog> {
                 ),
               ]),
           ],
+          if (_webEngine != null) ...[
+            _scanStep(c, '2', 'Photo of the card',
+                'Front: reads the details and the Urdu name. Back: reads the code. The reader is downloaded the first time.'),
+            const SizedBox(height: Gsp.sp2),
+            if (_reading)
+              _readingRow(c)
+            else
+              _buttonRow([
+                FilledButton.icon(
+                  onPressed: () => _webPhoto(ImageSource.camera),
+                  icon: const Icon(Icons.photo_camera_rounded, size: 18),
+                  label: const Text('Take photo'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => _webPhoto(ImageSource.gallery),
+                  icon: const Icon(Icons.image_search_rounded, size: 18),
+                  label: const Text('Choose photo'),
+                ),
+              ]),
+          ],
           if (CardPhotoReader.isAvailable) ...[
             _scanStep(c, '2', 'Photo of the FRONT of the card',
-                'Reads the English text only. Type an Urdu name yourself.'),
+                'Reads the English details and the Urdu name. Always compare the Urdu name with the card.'),
             const SizedBox(height: Gsp.sp2),
             if (_reading)
               _readingRow(c)
@@ -1729,7 +1825,9 @@ class _CnicScanDialogState extends State<_CnicScanDialog> {
   Widget _readingRow(GComfortColors c) => Row(children: [
         SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: c.brand)),
         const SizedBox(width: Gsp.sp2),
-        Text('Reading the photo…', style: GText.caption(c.textSecondary)),
+        Expanded(
+          child: Text(_webStep.isEmpty ? 'Reading the photo…' : _webStep, style: GText.caption(c.textSecondary)),
+        ),
       ]);
 
   /// Buttons of one width and one height (44) on one line; stacked full width
