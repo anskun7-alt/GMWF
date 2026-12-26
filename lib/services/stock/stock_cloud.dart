@@ -424,10 +424,35 @@ class StockCloud {
     }
   }
 
+  /// A wipe deletes every cloud stock document of the pool, so a live document last changed
+  /// well before the wipe is a leftover the delete missed (or an old PC put back). Taking it in
+  /// brought wiped stock back on one desk only: Haji Camp reception held ~30 such batches that
+  /// the server and the doctor did not have (2026-12-24). One day of slack for PC clocks.
+  /// A document with no change time is never judged by this rule.
+  @visibleForTesting
+  static bool isPreWipeLeftover({required int? docUpdatedAtMs, required int? wipedAtMs}) {
+    if (docUpdatedAtMs == null || wipedAtMs == null || wipedAtMs <= 0) return false;
+    return docUpdatedAtMs < wipedAtMs - const Duration(days: 1).inMilliseconds;
+  }
+
+  static final Set<String> _leftoverNoted = {};
+
   /// One cloud stock document → ledger.
   static Future<void> applyCloudDoc(StockPool pool, String id, Map<String, dynamic> data) async {
     if (data['deleted'] == true) {
       await StockLedger.markDeleted(pool.key, id);
+      return;
+    }
+    final up = data['updatedAt'];
+    if (isPreWipeLeftover(
+      docUpdatedAtMs: up is Timestamp ? up.millisecondsSinceEpoch : null,
+      wipedAtMs: StockLedger.poolWipedAtMs(pool.key),
+    )) {
+      if (_leftoverNoted.add('${pool.key}|$id')) {
+        try {
+          SyncLog.write('stock: cloud copy of $id (${pool.key}) is from before the wipe, not taken in');
+        } catch (e, st) { logQuiet(e, st, 'stock_cloud#leftover'); }
+      }
       return;
     }
     // A live cloud copy of a batch removed here that holds nothing new is an old copy whose

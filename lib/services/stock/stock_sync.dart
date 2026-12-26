@@ -291,6 +291,23 @@ class StockSync {
     } catch (e, st) { logQuiet(e, st, 'stock_sync#1'); }
   }
 
+  @visibleForTesting
+  static final StockRepeatAnswerGate repeatGate = StockRepeatAnswerGate();
+
+  static final Map<String, DateTime> _preWipeNoted = {};
+
+  /// One sync-log line per sender per hour for movements dropped because they are older than
+  /// the pool's wipe (it was one line per message: 5,579 lines on one server).
+  static void _notePreWipeMoves(String sender, int count) {
+    final now = DateTime.now();
+    final last = _preWipeNoted[sender];
+    if (last != null && now.difference(last) < const Duration(hours: 1)) return;
+    _preWipeNoted[sender] = now;
+    try {
+      SyncLog.write('stock: $count movement(s) made before the pool was wiped were not applied (from $sender)');
+    } catch (e, st) { logQuiet(e, st, 'stock_sync#prewipe'); }
+  }
+
   // ── Incoming LAN messages (desks AND server) ─────────────────────────────────
 
   /// Handles a stock LAN message. Returns true if [eventType] was a stock event.
@@ -311,10 +328,11 @@ class StockSync {
         for (final m in moves) {
           if (_wipingPools.contains(m.pool)) continue;
           // A movement made before this pool's wipe never brings wiped stock back
-          // (movement ids already dedupe everything else).
+          // (movement ids already dedupe everything else). It is only dropped: the sender is
+          // not behind on wipes because of it, so it gets no full stock list in answer (older
+          // desks re-send such movements every minute until they are 21 days old).
           if (StockLedger.isBeforeWipe(m)) {
             droppedPreWipe++;
-            stalePools.add(m.pool);
             continue;
           }
           final myWipe = StockLedger.poolWipeId(m.pool);
@@ -337,10 +355,13 @@ class StockSync {
           }
           allowed.add(m);
         }
+        if (droppedPreWipe > 0) {
+          _notePreWipeMoves(senderClientId.isEmpty ? 'server' : senderClientId, droppedPreWipe);
+        }
         if (stalePools.isNotEmpty) {
           try {
             SyncLog.write('stock moves from an older wipe NOT applied (pools: ${stalePools.join(', ')}, '
-                'pre-wipe moves: $droppedPreWipe, from ${senderClientId.isEmpty ? 'server' : senderClientId})');
+                'from ${senderClientId.isEmpty ? 'server' : senderClientId})');
           } catch (e, st) { logQuiet(e, st, 'stock_sync#2'); }
           if (isServer && socketId.isNotEmpty) {
             final b = (message['branchId'] ?? moves.first.branch).toString();
@@ -916,6 +937,18 @@ class StockSync {
     }
     final reason = (data['reason'] ?? '').toString();
     final device = (data['device'] ?? message['_senderUsername'] ?? data['clientId'] ?? '').toString();
+    // The desk's own few-minute check: when the last answer changed nothing (same desk total,
+    // same server total), the same answer is not sent again for 30 minutes. A difference the
+    // answer cannot settle (a batch only the desk holds and keeps) made the server send the
+    // whole stock list every 45 seconds all day, which slowed the desks (2026-12-24).
+    // A manual, weekly, refresh or forced check is always answered.
+    if (reason == 'auto') {
+      final who = (data['clientId'] ?? socketId).toString();
+      differing.removeWhere((pool) {
+        if (needsWipe.containsKey(pool)) return false;
+        return !repeatGate.shouldAnswer(who, pool, '${pools[pool]}', StockLedger.checksum(pool));
+      });
+    }
     // A weekly or manual check that found nothing is reported too ("all matched").
     if ((reason == 'weekly' || reason == 'manual') && differing.isEmpty) {
       for (final pool in pools.keys) {
@@ -1179,4 +1212,27 @@ class StockDriftLog {
     list.sort((a, b) => (b['at'] ?? '').toString().compareTo((a['at'] ?? '').toString()));
     return list;
   }
+}
+
+/// Remembers the last stock-check answer per desk and pool. An answer that changed nothing
+/// (the desk sends the same total again and the server's total is the same too) is not
+/// repeated before [quiet] has passed.
+class StockRepeatAnswerGate {
+  StockRepeatAnswerGate({this.quiet = const Duration(minutes: 30)});
+
+  final Duration quiet;
+  final Map<String, ({String desk, String server, DateTime at})> _last = {};
+
+  bool shouldAnswer(String who, String pool, String deskSum, String serverSum, {DateTime? now}) {
+    final t = now ?? DateTime.now();
+    final key = '$who|$pool';
+    final last = _last[key];
+    if (last != null && last.desk == deskSum && last.server == serverSum && t.difference(last.at) < quiet) {
+      return false;
+    }
+    _last[key] = (desk: deskSum, server: serverSum, at: t);
+    return true;
+  }
+
+  void clear() => _last.clear();
 }

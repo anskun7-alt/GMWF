@@ -592,10 +592,11 @@ class CloudDb {
         user = FirebaseAuth.instance.currentUser;
       } catch (e, st) { logQuiet(e, st, 'cloud_db#6'); }
       if (user == null) {
-        try {
-          await FirebaseAuth.instance.signInAnonymously().timeout(const Duration(seconds: 4));
-          user = FirebaseAuth.instance.currentUser;
-        } catch (e, st) { logQuiet(e, st, 'cloud_db#7'); }
+        // Through the guard (2026-12-24): it asks once, and never again when anonymous sign-in
+        // is switched off in the project or Firebase has blocked this PC. Asking here on every
+        // REST call got whole desks blocked by Firebase ("too-many-requests").
+        await FirebaseSessionGuard.tryAnonymous(limit: const Duration(seconds: 4), reason: 'cloud_db');
+        user = FirebaseAuth.instance.currentUser;
       }
     }
     if (user == null) return const {};

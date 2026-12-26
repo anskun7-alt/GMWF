@@ -310,6 +310,9 @@ class _MyTasksPanelState extends State<MyTasksPanel> {
   Future<void> _load() async {
     try {
       await DutyStorageService.ensureInitialized();
+      // Desk logins do not open the loans box at start; the task figures read it, and without
+      // it "My tasks" failed with "Box not found" and stayed empty (2026-12-24).
+      await LocalStorageService.ensureBoxOpen(LocalStorageService.financeLoansBox);
       final emp = MyTasks.employeeFor(widget.userData);
       if (DutyRules.isTaskFreeEmployee(emp, accountRole: widget.userData['role'])) {
         if (mounted) {

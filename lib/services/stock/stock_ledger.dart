@@ -490,14 +490,23 @@ class StockLedger {
       return hardDeleteItem(poolKey, medicineId);
     }
     if (holdsStock(poolKey, medicineId)) {
-      try {
-        SyncLog.write('[stock] kept ${poolKey.trim().toLowerCase()}/${medicineId.trim()} on remote delete: '
-            'still holds stock here');
-      } catch (e, st) { logQuiet(e, st, 'stock_ledger#11'); }
+      // One line per batch per 6 hours (it was one per check: up to 836 lines per desk).
+      final k = itemKey(poolKey.trim().toLowerCase(), medicineId.trim());
+      final now = DateTime.now();
+      final last = _keptNoted[k];
+      if (last == null || now.difference(last) >= const Duration(hours: 6)) {
+        _keptNoted[k] = now;
+        try {
+          SyncLog.write('[stock] kept ${poolKey.trim().toLowerCase()}/${medicineId.trim()} on remote delete: '
+              'still holds stock here');
+        } catch (e, st) { logQuiet(e, st, 'stock_ledger#11'); }
+      }
       return false;
     }
     return hardDeleteItem(poolKey, medicineId);
   }
+
+  static final Map<String, DateTime> _keptNoted = {};
 
   /// Permanently deletes a single batch record and all its local ledger movements from Hive
   /// (used for Higher Authority permanent deletions and unbarcoded medicine cleanup).
@@ -809,6 +818,10 @@ class StockLedger {
           : _openFor(e.key, it is Map ? it : null);
       for (final m in list) {
         if (branch != null && m.branch != branch) continue;
+        // Made before the pool's wipe: the server refuses it every time, so offering it again
+        // is only noise (Haji Camp desks re-sent such movements 5,500 times in 8 days, and got
+        // the whole stock list back each time, 2026-12-24).
+        if (isBeforeWipe(m)) continue;
         out.add(m);
       }
     }

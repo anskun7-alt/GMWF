@@ -652,7 +652,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
         _reservedQuantities = reserved;
         _relinkRepeatedMeds();
       });
-      _activeDialogSetState?.call(() {});
+      _refreshOpenDialog();
     }
   }
 
@@ -789,11 +789,24 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
     return reserved;
   }
 
+  /// Redraws the medicine picker when it is open. The picker can close while a stock reload is
+  /// still running; its redraw hook then belongs to a closed window and calling it threw
+  /// "Null check operator used on a null value" (Haji Camp doctor desk, 2026-12-21).
+  void _refreshOpenDialog() {
+    final redraw = _activeDialogSetState;
+    if (redraw == null) return;
+    try {
+      redraw(() {});
+    } catch (_) {
+      if (identical(_activeDialogSetState, redraw)) _activeDialogSetState = null;
+    }
+  }
+
   Future<void> _buildReservedQuantities() async {
     final reserved = await _computeReservedQuantities();
     if (mounted) {
       setState(() => _reservedQuantities = reserved);
-      _activeDialogSetState?.call(() {});
+      _refreshOpenDialog();
     }
   }
 
